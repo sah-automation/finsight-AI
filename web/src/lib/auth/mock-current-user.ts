@@ -38,6 +38,16 @@ export class MockCurrentUserClient implements CurrentUserClient {
         bank_statement: ['read', 'upload'],
       },
     }],
+    ['restricted@testcompany.com', {
+      company_id: 'aacd404c-30bf-49ec-8675-985b1c308a2e',
+      company_name: 'Test Company',
+      company_display_name: 'Test Company',
+      role: 'restricted_reviewer',
+      role_id: 'restricted_reviewer',
+      role_name: 'Restricted Reviewer',
+      permissions: [],
+      category_permissions: {},
+    }],
   ]);
 
   addUser(email: string, user: CurrentUser): void {

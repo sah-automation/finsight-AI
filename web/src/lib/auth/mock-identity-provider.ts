@@ -20,6 +20,12 @@ export class MockIdentityProvider implements IdentityProvider {
       password: 'password123',  // pragma: allowlist secret
       permissions: ['finance_manager'],
     });
+    // No capabilities at all: signs in, then lands on a forbidden URL so the
+    // access-denied screen can be seen (and snapshotted) locally.
+    this.users.set('restricted@testcompany.com', {
+      password: 'password123',  // pragma: allowlist secret
+      permissions: [],
+    });
   }
 
   addUser(email: string, password: string, permissions: string[] = []): void {
