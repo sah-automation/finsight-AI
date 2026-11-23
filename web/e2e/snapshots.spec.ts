@@ -1,0 +1,86 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import { expect, test, type Page } from '@playwright/test';
+
+/**
+ * Approved UI snapshots for the app shell, sign-in and access-denied screens.
+ *
+ * Every test runs once per width project (390, 768, 1280) and rewrites
+ * `snapshots/<screen>/<width>.png`. There is no pixel-diff threshold: a human
+ * approves the PNGs in `snapshots/APPROVALS.md` (ADR-0014).
+ */
+const PNG_SIGNATURE = '89504e470d0a1a0a'; // pragma: allowlist secret
+
+/** Waits for fonts and the first paint to settle before capturing. */
+async function settle(page: Page): Promise<void> {
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(200);
+}
+
+/** Captures the page and proves the file is a PNG of the project's width. */
+async function capture(page: Page, screen: string): Promise<void> {
+  const width = page.viewportSize()?.width;
+  expect(width, 'each project fixes the viewport width').toBeDefined();
+
+  const file = path.join(__dirname, '..', 'snapshots', screen, `${width}.png`);
+  await page.screenshot({ path: file, fullPage: true, animations: 'disabled' });
+
+  const bytes = await readFile(file);
+  expect(bytes.subarray(0, 8).toString('hex')).toBe(PNG_SIGNATURE);
+  expect(bytes.readUInt32BE(16), 'captured at the project width').toBe(width);
+  expect(bytes.length, 'the capture is not blank').toBeGreaterThan(10_000);
+}
+
+async function signIn(
+  page: Page,
+  email: string,
+  password: string,
+): Promise<void> {
+  await page.goto('/sign-in');
+  await page.getByLabel('Work email').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL((url) => !url.pathname.startsWith('/sign-in'));
+}
+
+test('sign-in screen', async ({ page }) => {
+  await page.goto('/sign-in');
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+
+  await settle(page);
+  await capture(page, 'sign-in');
+});
+
+test('app shell', async ({ page }) => {
+  await signIn(page, 'admin@testcompany.com', 'YourPassword123!');
+  await expect(page).toHaveURL(/\/ask$/);
+  await expect(page.getByRole('main')).toBeVisible();
+
+  const width = page.viewportSize()!.width;
+  if (width >= 900) {
+    await expect(
+      page.getByRole('navigation', { name: 'Primary navigation' }),
+    ).toBeVisible();
+  } else {
+    await expect(page.getByRole('button', { name: 'Open menu' })).toBeVisible();
+  }
+
+  await settle(page);
+  await capture(page, 'app-shell');
+});
+
+test('access-denied screen', async ({ page }) => {
+  await signIn(page, 'restricted@testcompany.com', 'password123');
+
+  await page.goto('/ask');
+  await expect(page).toHaveURL(/\/permission-denied$/);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'You don’t have access to this.' }),
+  ).toBeVisible();
+
+  await settle(page);
+  await capture(page, 'access-denied');
+});
