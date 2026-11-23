@@ -131,4 +131,20 @@ describe('Shell command menu', () => {
     expect(screen.queryByRole('link', { name: 'Users' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Audit log' })).toBeNull();
   });
+
+  it('focuses the question box with / and ignores shortcuts while typing', async () => {
+    const user = userEvent.setup();
+    render(
+      <Shell user={USER as never}>
+        <textarea aria-label="Question" data-shell-question />
+      </Shell>,
+    );
+
+    const question = screen.getByRole('textbox', { name: 'Question' });
+    await user.keyboard('/');
+    expect(question).toHaveFocus();
+
+    await user.keyboard('?');
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
+  });
 });
