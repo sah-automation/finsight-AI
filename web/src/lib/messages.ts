@@ -50,6 +50,8 @@ export const messages = {
     openMenu: 'Open menu',
     closeMenu: 'Close menu',
     navigationMenu: 'Navigation menu',
+    collapseSidebar: 'Collapse sidebar',
+    expandSidebar: 'Expand sidebar',
     commandMenu: 'Command menu',
     goTo: 'Go to',
     help: 'Help',

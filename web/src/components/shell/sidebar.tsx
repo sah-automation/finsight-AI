@@ -1,8 +1,9 @@
 import type { RefObject } from 'react';
-import { Menu, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Menu, Search } from 'lucide-react';
 import Link from 'next/link';
 
 import type { CurrentUser } from '@/lib/auth/current-user';
+import { cn } from '@/lib/cn';
 import { messages } from '@/lib/messages';
 
 import { NavLinks } from './nav-links';
@@ -10,27 +11,72 @@ import { UserMenu } from './user-menu';
 
 export interface SidebarProps {
   user: CurrentUser;
+  collapsed: boolean;
   onOpenCommand?: () => void;
+  onToggleCollapsed: () => void;
 }
 
-export function Sidebar({ user, onOpenCommand }: SidebarProps) {
+export function Sidebar({
+  user,
+  collapsed,
+  onOpenCommand,
+  onToggleCollapsed,
+}: SidebarProps) {
   return (
-    <aside className="hidden w-60 shrink-0 flex-col border-r border-line bg-surface shell:flex">
-      <div className="px-4 py-5">
-        <p className="text-sm font-semibold tracking-tight text-primary">{messages.productName}</p>
-        <p className="mt-1 truncate text-xs text-muted">{user.company_name}</p>
+    <aside
+      className={cn(
+        'relative hidden shrink-0 flex-col border-r border-line bg-surface shell:flex',
+        collapsed ? 'w-16' : 'w-60',
+      )}
+    >
+      <button
+        type="button"
+        aria-label={
+          collapsed ? messages.shell.expandSidebar : messages.shell.collapseSidebar
+        }
+        aria-expanded={!collapsed}
+        aria-controls="shell-sidebar"
+        onClick={onToggleCollapsed}
+        className="absolute -right-3 top-3 z-10 flex size-6 items-center justify-center rounded-full border border-line bg-surface text-secondary shadow-popover hover:text-primary"
+      >
+        {collapsed ? (
+          <ChevronRight aria-hidden="true" className="size-3" strokeWidth={1.5} />
+        ) : (
+          <ChevronLeft aria-hidden="true" className="size-3" strokeWidth={1.5} />
+        )}
+      </button>
+      <div id="shell-sidebar" className={cn('px-4 py-5', collapsed && 'px-2')}>
+        <div className="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="flex size-8 shrink-0 items-center justify-center rounded-md bg-inverse text-sm font-semibold text-inverse-text"
+          >
+            F
+          </span>
+          {!collapsed ? (
+            <p className="text-sm font-semibold tracking-tight text-primary">
+              {messages.productName}
+            </p>
+          ) : null}
+        </div>
+        {!collapsed ? (
+          <p className="mt-1 truncate text-xs text-muted">{user.company_name}</p>
+        ) : null}
       </div>
       <button
         type="button"
         aria-label={messages.shell.searchPagesAndActions}
         onClick={onOpenCommand}
-        className="mx-2 mb-2 flex min-h-11 items-center gap-3 rounded-md px-3 text-sm text-secondary hover:bg-subtle hover:text-primary"
+        className={cn(
+          'mx-2 mb-2 flex min-h-11 items-center gap-3 rounded-md px-3 text-sm text-secondary hover:bg-subtle hover:text-primary',
+          collapsed && 'justify-center px-0',
+        )}
       >
         <Search aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.5} />
-        <span>{messages.shell.search}</span>
+        {!collapsed ? <span>{messages.shell.search}</span> : null}
       </button>
       <div className="flex-1 px-2 py-2">
-        <NavLinks permissions={user.permissions ?? []} />
+        <NavLinks permissions={user.permissions ?? []} collapsed={collapsed} />
       </div>
       <div className="border-t border-line p-2">
         <UserMenu user={user} />

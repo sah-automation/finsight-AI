@@ -27,10 +27,11 @@ const icons: Record<NavigationId, LucideIcon> = {
 
 export interface NavLinksProps {
   permissions: readonly string[];
+  collapsed?: boolean;
   onNavigate?: () => void;
 }
 
-export function NavLinks({ permissions, onNavigate }: NavLinksProps) {
+export function NavLinks({ permissions, collapsed = false, onNavigate }: NavLinksProps) {
   const pathname = usePathname();
   const items = navigationFor(permissions);
 
@@ -49,16 +50,18 @@ export function NavLinks({ permissions, onNavigate }: NavLinksProps) {
               <Link
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
+                title={collapsed ? messages.navigation[item.id] : undefined}
                 onClick={onNavigate}
                 className={cn(
                   'flex min-h-11 items-center gap-3 rounded-md px-3 text-sm transition-colors duration-150',
+                  collapsed && 'justify-center px-0',
                   active
                     ? 'bg-accent-subtle font-medium text-accent'
                     : 'text-secondary hover:bg-subtle hover:text-primary',
                 )}
               >
                 <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.5} />
-                <span>{messages.navigation[item.id]}</span>
+                {!collapsed ? <span>{messages.navigation[item.id]}</span> : null}
               </Link>
             </li>
           );

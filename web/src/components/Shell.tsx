@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CommandMenu } from '@/components/shell/command-menu';
 import { MobileDrawer } from '@/components/shell/mobile-drawer';
 import { ShortcutDialog } from '@/components/shell/shortcut-dialog';
+import { useSidebarPreference } from '@/components/shell/sidebar-preference';
 import { MobileHeader, Sidebar } from '@/components/shell/sidebar';
 import type { CurrentUser } from '@/lib/auth/current-user';
 import { capabilitiesFor } from '@/lib/auth/permissions';
@@ -30,6 +31,7 @@ export function Shell({ user, children }: ShellProps) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const [sidebarCollapsed, toggleSidebar] = useSidebarPreference();
   const permissions = capabilitiesFor(user);
 
   useEffect(() => {
@@ -71,7 +73,12 @@ export function Shell({ user, children }: ShellProps) {
         {messages.navigation.skipToContent}
       </a>
       <div className="mx-auto flex min-h-screen w-full max-w-app">
-        <Sidebar user={user} onOpenCommand={() => setCommandOpen(true)} />
+        <Sidebar
+          user={user}
+          collapsed={sidebarCollapsed}
+          onOpenCommand={() => setCommandOpen(true)}
+          onToggleCollapsed={toggleSidebar}
+        />
         <div className="flex min-w-0 flex-1 flex-col">
           <MobileHeader
             drawerOpen={drawerOpen}
