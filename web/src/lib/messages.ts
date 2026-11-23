@@ -93,6 +93,10 @@ export const messages = {
   },
   permission: {
     denied: 'You don’t have access to this.',
+    body:
+      'Your role, {role}, can’t open this page. If you think this is a mistake, ask your administrator.',
+    goToHome: 'Go to {page}',
+    goBack: 'Go back',
   },
   ask: {
     empty: 'Ask a question about this company’s documents.',
