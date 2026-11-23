@@ -1,0 +1,34 @@
+# Snapshot approvals
+
+Approved UI snapshots for the screens in this folder, captured at **390, 768 and
+1280 px**. ADR-0014 and `docs/plans/phase2/phase2_spec.md` §5.2: visual acceptance
+is token and structure parity plus human review — **there is no pixel-diff
+threshold**.
+
+Re-capture with:
+
+```sh
+cd web && npm run test:snapshots
+```
+
+Playwright drives `next dev` with the local mock identity provider and rewrites
+every PNG below using the system Google Chrome. A re-captured PNG is unapproved
+until its row is updated here.
+
+| Screen | Folder | Widths (px) | Approver | Date | Browser |
+| --- | --- | --- | --- | --- | --- |
+| Sign in | `sign-in/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-24 | Google Chrome 158.0.8127.36 (macOS) |
+| App shell (signed in, Ask) | `app-shell/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-24 | Google Chrome 158.0.8127.36 (macOS) |
+| Access denied (forbidden URL) | `access-denied/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-24 | Google Chrome 158.0.8127.36 (macOS) |
+
+Notes on these captures:
+
+- All three run against the development mocks (`admin@testcompany.com` for the
+  app shell, `restricted@testcompany.com` for access denied), so no backend or
+  Cognito account is needed.
+- `app-shell` is the signed-in Ask screen: at 390 and 768 the phone header and
+  drawer chrome show, at 1280 the sidebar shows.
+- `access-denied` is reached by signing in as a capability-free account and
+  visiting `/ask`, which redirects to `/permission-denied`.
+- Screens delivered by later Phase 2 issues get their own rows here when their
+  snapshots land.
