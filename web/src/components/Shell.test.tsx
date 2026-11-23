@@ -159,4 +159,29 @@ describe('Shell command menu', () => {
     await user.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
     expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
   });
+
+  it('uses the current-user actions alias for every authorized surface', async () => {
+    const user = userEvent.setup();
+    render(
+      <Shell
+        user={
+          {
+            ...USER,
+            permissions: [],
+            permission_actions: [],
+            actions: ['read'],
+          } as never
+        }
+      >
+        <h1>Ask</h1>
+      </Shell>,
+    );
+
+    expect(screen.getByRole('link', { name: 'Ask' })).toBeInTheDocument();
+
+    await user.keyboard('{Control>}k{/Control}');
+    expect(
+      screen.getByRole('option', { name: /Ask/ }),
+    ).toBeInTheDocument();
+  });
 });
