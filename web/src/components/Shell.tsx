@@ -49,6 +49,22 @@ export function Shell({ user, children }: ShellProps) {
         return;
       }
       if (
+        event.key === '/' &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !isTypingTarget(event.target)
+      ) {
+        const question = document.querySelector<HTMLTextAreaElement>(
+          '[data-shell-question]',
+        );
+        if (question) {
+          event.preventDefault();
+          question.focus();
+        }
+        return;
+      }
+      if (
         event.key === '?' &&
         !event.metaKey &&
         !event.ctrlKey &&

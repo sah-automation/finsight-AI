@@ -567,7 +567,7 @@ export function AskScreen({
               {examples.map((example) => <Button key={example} type="button" variant="secondary" onClick={() => void sendMessage(example)}>{example}</Button>)}
             </div>
             <div className="rounded-lg border border-line bg-surface p-4 text-left">
-              <textarea aria-label="Question" placeholder={messages.ask.empty} value={question} onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleKeyDown} rows={3} className="w-full resize-none border-0 bg-transparent text-base text-primary outline-none" />
+              <textarea data-shell-question aria-label="Question" placeholder={messages.ask.empty} value={question} onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleKeyDown} rows={3} className="w-full resize-none border-0 bg-transparent text-base text-primary outline-none" />
               <div className="mt-3 flex justify-end">
                 <Button type="button" variant="primary" onClick={() => void sendMessage(question)} disabled={streaming}>Ask</Button>
               </div>
@@ -691,7 +691,7 @@ export function AskScreen({
 
             <div className="sticky bottom-0 rounded-lg border border-line bg-surface p-3">
               <div className="flex gap-2">
-                <textarea aria-label="Question" placeholder={messages.ask.empty} value={question} onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleKeyDown} rows={2} disabled={streaming} className="flex-1 resize-none border-0 bg-transparent text-base text-primary outline-none disabled:opacity-50" />
+                <textarea data-shell-question aria-label="Question" placeholder={messages.ask.empty} value={question} onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleKeyDown} rows={2} disabled={streaming} className="flex-1 resize-none border-0 bg-transparent text-base text-primary outline-none disabled:opacity-50" />
                 <Button type="button" variant="primary" onClick={() => void sendMessage(question)} disabled={streaming || !question.trim()}>Ask</Button>
                 {streaming ? <Button type="button" variant="secondary" onClick={handleStop}>Stop</Button> : null}
               </div>
