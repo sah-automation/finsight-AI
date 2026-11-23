@@ -221,4 +221,35 @@ describe('Shell command menu', () => {
 
     expect(options.at(-1)).toHaveAttribute('aria-selected', 'true');
   });
+
+  it('shows the command-key hint and the mobile product mark', () => {
+    render(
+      <Shell user={USER as never}>
+        <h1>Ask</h1>
+      </Shell>,
+    );
+
+    const search = screen.getAllByRole('button', {
+      name: 'Search pages and actions',
+    })[0]!;
+    expect(within(search).getByText(/Ctrl K|⌘ K/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('link', { name: 'FinSight AI' })).getByText('F'),
+    ).toBeInTheDocument();
+  });
+
+  it('hides user text when the desktop sidebar is collapsed', async () => {
+    const user = userEvent.setup();
+    render(
+      <Shell user={USER as never}>
+        <h1>Ask</h1>
+      </Shell>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+
+    const account = screen.getByLabelText('Account menu');
+    expect(within(account).queryByText('Northwind Traders Ltd')).toBeNull();
+    expect(within(account).queryByText('Executive Leadership')).toBeNull();
+  });
 });
