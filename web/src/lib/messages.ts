@@ -47,6 +47,8 @@ export const messages = {
   shell: {
     search: 'Search',
     searchPagesAndActions: 'Search pages and actions',
+    openMenu: 'Open menu',
+    closeMenu: 'Close menu',
     commandMenu: 'Command menu',
     goTo: 'Go to',
     help: 'Help',
@@ -54,6 +56,15 @@ export const messages = {
     noMatchingCommands: 'No matching commands.',
     commandHint: 'Up and down to move, Enter to open, Esc to close',
     keyboardShortcuts: 'Keyboard shortcuts',
+    shortcutHelp: {
+      focusQuestion: 'Focus the question box (Ask page)',
+      closePanels: 'Close a panel, menu or dialog',
+      nextCitation: 'Next citation in the source viewer',
+      previousCitation: 'Previous citation in the source viewer',
+      openCommandMenu: 'Open the command menu',
+      showHelp: 'Show this help',
+      close: 'Close shortcuts help',
+    },
     settingsSections: {
       profile: 'Profile',
       notifications: 'Notifications',

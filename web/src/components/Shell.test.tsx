@@ -59,7 +59,9 @@ describe('Shell command menu', () => {
       </Shell>,
     );
 
-    await user.click(screen.getAllByRole('button', { name: 'Search pages and actions' })[0]);
+    await user.click(
+      screen.getAllByRole('button', { name: 'Search pages and actions' })[0]!,
+    );
     expect(screen.getByRole('dialog', { name: 'Command menu' })).toBeInTheDocument();
 
     await user.keyboard('{Escape}');

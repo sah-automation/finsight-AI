@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 
 import { CommandMenu } from '@/components/shell/command-menu';
+import { ShortcutDialog } from '@/components/shell/shortcut-dialog';
 import { MobileHeader, Sidebar } from '@/components/shell/sidebar';
 import type { CurrentUser } from '@/lib/auth/current-user';
 import { capabilitiesFor } from '@/lib/auth/permissions';
@@ -13,15 +14,39 @@ export interface ShellProps {
   children: React.ReactNode;
 }
 
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.tagName === 'INPUT' ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT' ||
+    target.isContentEditable
+  );
+}
+
 export function Shell({ user, children }: ShellProps) {
   const [commandOpen, setCommandOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const permissions = capabilitiesFor(user);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
+        setShortcutsOpen(false);
         setCommandOpen((open) => !open);
+        return;
+      }
+      if (
+        event.key === '?' &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !isTypingTarget(event.target)
+      ) {
+        event.preventDefault();
+        setCommandOpen(false);
+        setShortcutsOpen(true);
       }
     };
     document.addEventListener('keydown', handleKeyDown);
@@ -37,9 +62,9 @@ export function Shell({ user, children }: ShellProps) {
         {messages.navigation.skipToContent}
       </a>
       <div className="mx-auto flex min-h-screen w-full max-w-app">
-        <Sidebar user={user} />
+        <Sidebar user={user} onOpenCommand={() => setCommandOpen(true)} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <MobileHeader user={user} />
+          <MobileHeader user={user} onOpenCommand={() => setCommandOpen(true)} />
           <main
             id="main-content"
             className="flex-1 px-4 py-6 sm:px-6 shell:px-8 shell:py-8"
@@ -53,8 +78,14 @@ export function Shell({ user, children }: ShellProps) {
           open
           permissions={permissions}
           onClose={() => setCommandOpen(false)}
-          onOpenShortcuts={() => undefined}
+          onOpenShortcuts={() => {
+            setCommandOpen(false);
+            setShortcutsOpen(true);
+          }}
         />
+      ) : null}
+      {shortcutsOpen ? (
+        <ShortcutDialog open onClose={() => setShortcutsOpen(false)} />
       ) : null}
     </>
   );
