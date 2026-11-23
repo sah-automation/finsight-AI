@@ -4,7 +4,7 @@
 
 COVERAGE_MIN ?= 50
 
-.PHONY: help install install-dev install-hooks format lint typecheck imports vulture secrets pre-commit check ci test test-unit test-integration test-golden test-contract test-architecture test-switches test-security arch-test ratchet coverage coverage-html config-check docs-check migrate migration docker-up docker-down infra-synth infra-test lambda-build docker-build clean update-deps coverage-domain coverage-application coverage-packages coverage-diff web-typecheck web-lint web-test web-build web-api-check web-verify sizes
+.PHONY: help install install-dev install-hooks format lint typecheck imports vulture secrets pre-commit check ci test test-unit test-integration test-golden test-contract test-architecture test-switches test-security arch-test ratchet coverage coverage-html config-check docs-check migrate migration docker-up docker-down infra-synth infra-test lambda-build docker-build clean update-deps coverage-domain coverage-application coverage-packages coverage-diff web-typecheck web-lint web-test web-build web-api-check web-verify web-snapshots sizes
 
 # Default target
 help:
@@ -59,6 +59,7 @@ help:
 	@echo "  web-test     - Run the web tests"
 	@echo "  web-build    - Build the web application"
 	@echo "  web-api-check- Check the generated web API client against OpenAPI"
+	@echo "  web-snapshots - Re-capture the approved UI snapshots (Playwright)"
 	@echo "  web-verify   - Run all web quality checks"
 	@echo "  coverage       - Generate coverage report and enforce the floor (COVERAGE_MIN, default 24)"
 	@echo "  coverage-html  - Generate HTML coverage report"
@@ -284,6 +285,9 @@ web-build:
 
 web-api-check:
 		cd web && npm run api:check
+
+web-snapshots:
+		cd web && npm run test:snapshots
 
 web-verify: web-api-check web-typecheck web-lint web-test web-build
 	@echo "✓ Web quality checks passed"
