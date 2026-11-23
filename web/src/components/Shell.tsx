@@ -31,7 +31,7 @@ export function Shell({ user, children }: ShellProps) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const [sidebarCollapsed, toggleSidebar] = useSidebarPreference();
+  const [sidebarCollapsed, toggleSidebar, expandSidebar] = useSidebarPreference();
   const permissions = capabilitiesFor(user);
 
   useEffect(() => {
@@ -77,6 +77,7 @@ export function Shell({ user, children }: ShellProps) {
           user={user}
           collapsed={sidebarCollapsed}
           onOpenCommand={() => setCommandOpen(true)}
+          onExpandSidebar={expandSidebar}
           onToggleCollapsed={toggleSidebar}
         />
         <div className="flex min-w-0 flex-1 flex-col">

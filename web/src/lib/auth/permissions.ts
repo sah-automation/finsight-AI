@@ -66,10 +66,10 @@ const navigation: readonly NavigationItem[] = [
 ];
 
 const settingsSections: readonly SettingsSection[] = [
-  { id: 'profile', href: '/settings/profile' },
-  { id: 'notifications', href: '/settings/notifications' },
-  { id: 'users', href: '/settings/users', requiredAction: 'manage_users' },
-  { id: 'audit', href: '/settings/audit', requiredAction: 'view_audit_log' },
+  { id: 'profile', href: '/settings#profile' },
+  { id: 'notifications', href: '/settings#notifications' },
+  { id: 'users', href: '/settings#users', requiredAction: 'manage_users' },
+  { id: 'audit', href: '/settings#audit', requiredAction: 'view_audit_log' },
 ];
 
 /**
@@ -106,7 +106,7 @@ export function canManageSettings(permissions: readonly string[]): boolean {
 }
 
 export function canAccessSettings(permissions: readonly string[]): boolean {
-  return hasPermission(permissions, ['manage_settings', 'manage_users', 'view_audit_log']);
+  return settingsSectionsFor(permissions).length > 0;
 }
 
 export function canViewAudit(permissions: readonly string[]): boolean {

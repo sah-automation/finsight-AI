@@ -33,7 +33,7 @@ export interface NavLinksProps {
 
 export function NavLinks({ permissions, collapsed = false, onNavigate }: NavLinksProps) {
   const pathname = usePathname();
-  const items = navigationFor(permissions);
+  const items = navigationFor(permissions).filter((item) => item.id !== 'settings');
 
   if (items.length === 0) {
     return <p className="px-2 text-sm text-muted">{messages.permission.denied}</p>;

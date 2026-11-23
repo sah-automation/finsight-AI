@@ -22,12 +22,17 @@ function getServerSnapshot(): boolean {
   return false;
 }
 
-export function useSidebarPreference(): readonly [boolean, () => void] {
+export function useSidebarPreference(): readonly [boolean, () => void, () => void] {
   const collapsed = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const toggle = useCallback(() => {
     const next = !getSnapshot();
     window.localStorage.setItem(STORAGE_KEY, next ? '1' : '0');
     listeners.forEach((listener) => listener());
   }, []);
-  return [collapsed, toggle] as const;
+  const expand = useCallback(() => {
+    if (!getSnapshot()) return;
+    window.localStorage.setItem(STORAGE_KEY, '0');
+    listeners.forEach((listener) => listener());
+  }, []);
+  return [collapsed, toggle, expand] as const;
 }

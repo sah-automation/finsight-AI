@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Search, X } from 'lucide-react';
 
 import { NavLinks } from '@/components/shell/nav-links';
+import { SettingsNavigation } from '@/components/shell/settings-navigation';
 import { UserMenu } from '@/components/shell/user-menu';
 import type { CurrentUser } from '@/lib/auth/current-user';
 import { messages } from '@/lib/messages';
@@ -87,6 +88,10 @@ export function MobileDrawer({ user, onClose, onOpenCommand }: MobileDrawerProps
         </button>
         <div className="flex-1 overflow-y-auto px-2 py-2">
           <NavLinks permissions={user.permissions ?? []} onNavigate={onClose} />
+          <SettingsNavigation
+            permissions={user.permissions ?? []}
+            onNavigate={onClose}
+          />
         </div>
         <div className="border-t border-line p-2">
           <UserMenu user={user} />

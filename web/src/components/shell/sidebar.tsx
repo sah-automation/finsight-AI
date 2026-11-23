@@ -7,12 +7,14 @@ import { cn } from '@/lib/cn';
 import { messages } from '@/lib/messages';
 
 import { NavLinks } from './nav-links';
+import { SettingsNavigation } from './settings-navigation';
 import { UserMenu } from './user-menu';
 
 export interface SidebarProps {
   user: CurrentUser;
   collapsed: boolean;
   onOpenCommand?: () => void;
+  onExpandSidebar: () => void;
   onToggleCollapsed: () => void;
 }
 
@@ -20,6 +22,7 @@ export function Sidebar({
   user,
   collapsed,
   onOpenCommand,
+  onExpandSidebar,
   onToggleCollapsed,
 }: SidebarProps) {
   return (
@@ -77,6 +80,11 @@ export function Sidebar({
       </button>
       <div className="flex-1 px-2 py-2">
         <NavLinks permissions={user.permissions ?? []} collapsed={collapsed} />
+        <SettingsNavigation
+          permissions={user.permissions ?? []}
+          collapsed={collapsed}
+          onExpandSidebar={onExpandSidebar}
+        />
       </div>
       <div className="border-t border-line p-2">
         <UserMenu user={user} />
