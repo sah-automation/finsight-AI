@@ -50,4 +50,22 @@ describe('Shell command menu', () => {
     expect(within(dialog).queryByRole('option', { name: /Upload document/ })).toBeNull();
     expect(within(dialog).queryByRole('option', { name: /Users/ })).toBeNull();
   });
+
+  it('opens from Search and shows the keyboard shortcut help', async () => {
+    const user = userEvent.setup();
+    render(
+      <Shell user={USER as never}>
+        <h1>Ask</h1>
+      </Shell>,
+    );
+
+    await user.click(screen.getAllByRole('button', { name: 'Search pages and actions' })[0]);
+    expect(screen.getByRole('dialog', { name: 'Command menu' })).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    await user.keyboard('?');
+    const shortcuts = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(within(shortcuts).getByText('Focus the question box (Ask page)')).toBeInTheDocument();
+    expect(within(shortcuts).getByText('Open the command menu')).toBeInTheDocument();
+  });
 });
