@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 
 import { InlineNotice } from '@/components/ui/inline-notice';
-import { landingPath } from '@/lib/auth/permissions';
+import { capabilitiesFor, landingPath } from '@/lib/auth/permissions';
 import { getServerSession } from '@/lib/auth/server-session';
 import { messages } from '@/lib/messages';
 
@@ -20,7 +20,7 @@ interface SignInPageProps {
 export default async function SignInPage({ searchParams }: SignInPageProps) {
   const state = await getServerSession();
   if (state.status === 'active') {
-    redirect(landingPath(state.user.permissions ?? []));
+    redirect(landingPath(capabilitiesFor(state.user)));
   }
 
   const params = await searchParams;

@@ -11,6 +11,7 @@ import { messages } from '@/lib/messages';
 
 export interface MobileDrawerProps {
   user: CurrentUser;
+  permissions: readonly string[];
   onClose: () => void;
   onOpenCommand: () => void;
   onOpenShortcuts: () => void;
@@ -38,6 +39,7 @@ function trapFocus(event: React.KeyboardEvent<HTMLElement>): void {
 
 export function MobileDrawer({
   user,
+  permissions,
   onClose,
   onOpenCommand,
   onOpenShortcuts,
@@ -93,9 +95,9 @@ export function MobileDrawer({
           <span>{messages.shell.search}</span>
         </button>
         <div className="flex-1 overflow-y-auto px-2 py-2">
-          <NavLinks permissions={user.permissions ?? []} onNavigate={onClose} />
+          <NavLinks permissions={permissions} onNavigate={onClose} />
           <SettingsNavigation
-            permissions={user.permissions ?? []}
+            permissions={permissions}
             onNavigate={onClose}
           />
         </div>

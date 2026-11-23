@@ -2,7 +2,7 @@ import 'server-only';
 
 import { BackendUnavailableError, SignInError } from '@/lib/auth/types';
 import type { SessionService } from '@/lib/auth/session-service';
-import { landingPath } from '@/lib/auth/permissions';
+import { capabilitiesFor, landingPath } from '@/lib/auth/permissions';
 import type { SignInErrorCode } from '@/lib/messages';
 
 export interface SignInCredentials {
@@ -68,6 +68,6 @@ export async function signInWithService(
   const session = await service.signIn(credentials.email, credentials.password);
   return {
     sessionId: session.sessionId,
-    redirectTo: landingPath(session.user.permissions ?? []),
+    redirectTo: landingPath(capabilitiesFor(session.user)),
   };
 }

@@ -12,6 +12,7 @@ import { UserMenu } from './user-menu';
 
 export interface SidebarProps {
   user: CurrentUser;
+  permissions: readonly string[];
   collapsed: boolean;
   onOpenCommand?: () => void;
   onOpenShortcuts: () => void;
@@ -21,6 +22,7 @@ export interface SidebarProps {
 
 export function Sidebar({
   user,
+  permissions,
   collapsed,
   onOpenCommand,
   onOpenShortcuts,
@@ -81,9 +83,9 @@ export function Sidebar({
         {!collapsed ? <span>{messages.shell.search}</span> : null}
       </button>
       <div className="flex-1 px-2 py-2">
-        <NavLinks permissions={user.permissions ?? []} collapsed={collapsed} />
+        <NavLinks permissions={permissions} collapsed={collapsed} />
         <SettingsNavigation
-          permissions={user.permissions ?? []}
+          permissions={permissions}
           collapsed={collapsed}
           onExpandSidebar={onExpandSidebar}
         />

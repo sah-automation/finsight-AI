@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { SourceViewer } from '@/components/ui/source-viewer';
 import { useRouter } from 'next/navigation';
 import type { CurrentUser } from '@/lib/auth/current-user';
+import { capabilitiesFor } from '@/lib/auth/permissions';
 import { API_BASE_PATH } from '@/lib/api/client';
 import { streamAskQuestion, type AskEvent } from '@/lib/api/events';
 import { messages } from '@/lib/messages';
@@ -95,7 +96,7 @@ export interface ThreadRecord {
 
 export interface AskScreenProps {
   user?: CurrentUser;
-  permissions?: string[];
+  permissions?: readonly string[];
   initialThreads?: ThreadRecord[] | null;
   threads?: ThreadRecord[] | null;
   exampleQuestions?: string[] | null;
@@ -132,7 +133,7 @@ function recordList(value: unknown): JsonRecord[] {
   return [];
 }
 
-export function canAskPermission(permissions: string[] | undefined): boolean {
+export function canAskPermission(permissions: readonly string[] | undefined): boolean {
   const resolved = permissions ?? [];
   // Access is driven by server-provided permission actions, never by role names
   // and never granted as a default when the list is empty.
@@ -209,7 +210,7 @@ export function AskScreen({
   filters: filtersProp,
   onOpenSource,
 }: AskScreenProps) {
-  const resolvedPermissions = permissions ?? (user?.permissions ?? user?.permission_actions ?? []);
+  const resolvedPermissions = permissions ?? (user ? capabilitiesFor(user) : []);
   const allowed = canAskPermission(resolvedPermissions);
 
   const [question, setQuestion] = useState('');

@@ -9,7 +9,7 @@ import { InlineNotice } from '@/components/ui/inline-notice';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import type { CurrentUser } from '@/lib/auth/current-user';
-import { hasPermission } from '@/lib/auth/permissions';
+import { capabilitiesFor, hasPermission } from '@/lib/auth/permissions';
 import { API_BASE_PATH } from '@/lib/api/client';
 import { messages } from '@/lib/messages';
 
@@ -80,7 +80,7 @@ export interface DocumentRecord {
 
 export interface DocumentsLibraryProps {
   user?: CurrentUser;
-  permissions?: string[];
+  permissions?: readonly string[];
   retentionDays?: number | string | null;
   initialDocuments?: DocumentRecord[];
   canUpload?: boolean;
@@ -266,7 +266,7 @@ export function DocumentsLibrary({
   canDelete,
 }: DocumentsLibraryProps) {
   const router = useRouter();
-  const resolvedPermissions = permissions ?? user?.permissions ?? [];
+  const resolvedPermissions = permissions ?? (user ? capabilitiesFor(user) : []);
   const uploadAllowed = canUpload ?? hasPermission(resolvedPermissions, 'upload');
   const deleteAllowed = canDelete ?? hasPermission(resolvedPermissions, 'delete');
 

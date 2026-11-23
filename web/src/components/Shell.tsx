@@ -91,6 +91,7 @@ export function Shell({ user, children }: ShellProps) {
       <div className="mx-auto flex min-h-screen w-full max-w-app">
         <Sidebar
           user={user}
+          permissions={permissions}
           collapsed={sidebarCollapsed}
           onOpenCommand={() => setCommandOpen(true)}
           onOpenShortcuts={() => setShortcutsOpen(true)}
@@ -115,6 +116,7 @@ export function Shell({ user, children }: ShellProps) {
       {drawerOpen ? (
         <MobileDrawer
           user={user}
+          permissions={permissions}
           onClose={() => {
             setDrawerOpen(false);
             menuButtonRef.current?.focus();

@@ -9,7 +9,7 @@ import { InlineNotice } from '@/components/ui/inline-notice';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import type { CurrentUser } from '@/lib/auth/current-user';
-import { hasPermission } from '@/lib/auth/permissions';
+import { capabilitiesFor, hasPermission } from '@/lib/auth/permissions';
 import { API_BASE_PATH } from '@/lib/api/client';
 import { messages } from '@/lib/messages';
 
@@ -27,7 +27,7 @@ export interface UploadDocumentOption {
 
 export interface UploadFormProps {
   user?: CurrentUser;
-  permissions?: string[];
+  permissions?: readonly string[];
   categories?: string[] | string;
   uploadTypes?: string[] | string;
   allowedFileTypes?: string[] | string;
@@ -142,7 +142,7 @@ export function UploadForm({
   onUploaded,
 }: UploadFormProps) {
   // intentionally no router navigation in this flow
-  const resolvedPermissions = permissions ?? user?.permissions ?? [];
+  const resolvedPermissions = permissions ?? (user ? capabilitiesFor(user) : []);
   const uploadAllowed =
     hasPermission(resolvedPermissions, 'upload') || resolvedPermissions.includes('upload');
 
