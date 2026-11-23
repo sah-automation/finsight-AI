@@ -13,6 +13,7 @@ export interface MobileDrawerProps {
   user: CurrentUser;
   onClose: () => void;
   onOpenCommand: () => void;
+  onOpenShortcuts: () => void;
 }
 
 function trapFocus(event: React.KeyboardEvent<HTMLElement>): void {
@@ -35,7 +36,12 @@ function trapFocus(event: React.KeyboardEvent<HTMLElement>): void {
   }
 }
 
-export function MobileDrawer({ user, onClose, onOpenCommand }: MobileDrawerProps) {
+export function MobileDrawer({
+  user,
+  onClose,
+  onOpenCommand,
+  onOpenShortcuts,
+}: MobileDrawerProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -93,6 +99,20 @@ export function MobileDrawer({ user, onClose, onOpenCommand }: MobileDrawerProps
             onNavigate={onClose}
           />
         </div>
+        <button
+          type="button"
+          aria-label={messages.shell.keyboardShortcuts}
+          onClick={() => {
+            onClose();
+            onOpenShortcuts();
+          }}
+          className="mx-2 mb-2 flex min-h-11 items-center gap-3 rounded-md px-3 text-sm text-secondary hover:bg-subtle hover:text-primary"
+        >
+          <span>{messages.shell.keyboardShortcuts}</span>
+          <kbd className="ml-auto rounded border border-line bg-subtle px-1.5 py-0.5 font-mono text-xs text-muted">
+            ?
+          </kbd>
+        </button>
         <div className="border-t border-line p-2">
           <UserMenu user={user} />
         </div>

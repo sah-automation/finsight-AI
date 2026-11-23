@@ -93,6 +93,7 @@ export function Shell({ user, children }: ShellProps) {
           user={user}
           collapsed={sidebarCollapsed}
           onOpenCommand={() => setCommandOpen(true)}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
           onExpandSidebar={expandSidebar}
           onToggleCollapsed={toggleSidebar}
         />
@@ -119,6 +120,7 @@ export function Shell({ user, children }: ShellProps) {
             menuButtonRef.current?.focus();
           }}
           onOpenCommand={() => setCommandOpen(true)}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
         />
       ) : null}
       {commandOpen ? (

@@ -14,6 +14,7 @@ export interface SidebarProps {
   user: CurrentUser;
   collapsed: boolean;
   onOpenCommand?: () => void;
+  onOpenShortcuts: () => void;
   onExpandSidebar: () => void;
   onToggleCollapsed: () => void;
 }
@@ -22,6 +23,7 @@ export function Sidebar({
   user,
   collapsed,
   onOpenCommand,
+  onOpenShortcuts,
   onExpandSidebar,
   onToggleCollapsed,
 }: SidebarProps) {
@@ -86,6 +88,25 @@ export function Sidebar({
           onExpandSidebar={onExpandSidebar}
         />
       </div>
+      <button
+        type="button"
+        aria-label={messages.shell.keyboardShortcuts}
+        onClick={onOpenShortcuts}
+        className={cn(
+          'mx-2 mb-2 flex min-h-11 items-center gap-3 rounded-md px-3 text-sm text-secondary hover:bg-subtle hover:text-primary',
+          collapsed && 'justify-center px-0',
+        )}
+      >
+        {!collapsed ? <span>{messages.shell.keyboardShortcuts}</span> : null}
+        <kbd
+          className={cn(
+            'ml-auto rounded border border-line bg-subtle px-1.5 py-0.5 font-mono text-xs text-muted',
+            collapsed && 'ml-0',
+          )}
+        >
+          ?
+        </kbd>
+      </button>
       <div className="border-t border-line p-2">
         <UserMenu user={user} />
       </div>
