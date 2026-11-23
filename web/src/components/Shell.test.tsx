@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Shell } from '@/components/Shell';
 
@@ -25,6 +25,11 @@ const USER = {
 };
 
 describe('Shell command menu', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
   it('opens with the keyboard and lists only API-authorized commands', async () => {
     const user = userEvent.setup();
     render(
@@ -110,5 +115,20 @@ describe('Shell command menu', () => {
       </Shell>,
     );
     expect(await screen.findByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
+  });
+
+  it('shows only API-authorized Settings sections', async () => {
+    const user = userEvent.setup();
+    render(
+      <Shell user={USER as never}>
+        <h1>Ask</h1>
+      </Shell>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('link', { name: 'Profile' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Notifications' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Users' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Audit log' })).toBeNull();
   });
 });
