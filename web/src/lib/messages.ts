@@ -49,6 +49,7 @@ export const messages = {
     searchPagesAndActions: 'Search pages and actions',
     openMenu: 'Open menu',
     closeMenu: 'Close menu',
+    navigationMenu: 'Navigation menu',
     commandMenu: 'Command menu',
     goTo: 'Go to',
     help: 'Help',

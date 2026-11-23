@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { CommandMenu } from '@/components/shell/command-menu';
+import { MobileDrawer } from '@/components/shell/mobile-drawer';
 import { ShortcutDialog } from '@/components/shell/shortcut-dialog';
 import { MobileHeader, Sidebar } from '@/components/shell/sidebar';
 import type { CurrentUser } from '@/lib/auth/current-user';
@@ -27,6 +28,8 @@ function isTypingTarget(target: EventTarget | null): boolean {
 export function Shell({ user, children }: ShellProps) {
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const permissions = capabilitiesFor(user);
 
   useEffect(() => {
@@ -35,6 +38,12 @@ export function Shell({ user, children }: ShellProps) {
         event.preventDefault();
         setShortcutsOpen(false);
         setCommandOpen((open) => !open);
+        return;
+      }
+      if (event.key === 'Escape' && drawerOpen) {
+        event.preventDefault();
+        setDrawerOpen(false);
+        menuButtonRef.current?.focus();
         return;
       }
       if (
@@ -51,7 +60,7 @@ export function Shell({ user, children }: ShellProps) {
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [drawerOpen]);
 
   return (
     <>
@@ -64,15 +73,30 @@ export function Shell({ user, children }: ShellProps) {
       <div className="mx-auto flex min-h-screen w-full max-w-app">
         <Sidebar user={user} onOpenCommand={() => setCommandOpen(true)} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <MobileHeader user={user} onOpenCommand={() => setCommandOpen(true)} />
+          <MobileHeader
+            drawerOpen={drawerOpen}
+            menuButtonRef={menuButtonRef}
+            onOpenDrawer={() => setDrawerOpen(true)}
+            onOpenCommand={() => setCommandOpen(true)}
+          />
           <main
             id="main-content"
-            className="flex-1 px-4 py-6 sm:px-6 shell:px-8 shell:py-8"
+            className="flex-1 px-4 pb-6 pt-12 sm:px-6 shell:px-8 shell:py-8"
           >
             {children}
           </main>
         </div>
       </div>
+      {drawerOpen ? (
+        <MobileDrawer
+          user={user}
+          onClose={() => {
+            setDrawerOpen(false);
+            menuButtonRef.current?.focus();
+          }}
+          onOpenCommand={() => setCommandOpen(true)}
+        />
+      ) : null}
       {commandOpen ? (
         <CommandMenu
           open
