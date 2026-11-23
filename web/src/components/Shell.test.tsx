@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Shell } from '@/components/Shell';
 
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+
 vi.mock('next/navigation', () => ({
   usePathname: () => '/ask',
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push }),
 }));
 
 const USER = {
@@ -28,6 +30,7 @@ describe('Shell command menu', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    push.mockClear();
   });
 
   it('opens with the keyboard and lists only API-authorized commands', async () => {
@@ -183,5 +186,39 @@ describe('Shell command menu', () => {
     expect(
       screen.getByRole('option', { name: /Ask/ }),
     ).toBeInTheDocument();
+  });
+
+  it('filters commands and opens the selected route', async () => {
+    const user = userEvent.setup();
+    render(
+      <Shell user={USER as never}>
+        <h1>Ask</h1>
+      </Shell>,
+    );
+
+    await user.keyboard('{Control>}k{/Control}');
+    const input = screen.getByRole('combobox');
+    await user.type(input, 'Charts');
+
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    await user.keyboard('{Enter}');
+    expect(push).toHaveBeenCalledWith('/charts');
+  });
+
+  it('stops at the last command instead of wrapping to the first', async () => {
+    const user = userEvent.setup();
+    render(
+      <Shell user={USER as never}>
+        <h1>Ask</h1>
+      </Shell>,
+    );
+
+    await user.keyboard('{Control>}k{/Control}');
+    const options = screen.getAllByRole('option');
+    for (let index = 0; index < options.length; index += 1) {
+      await user.keyboard('{ArrowDown}');
+    }
+
+    expect(options.at(-1)).toHaveAttribute('aria-selected', 'true');
   });
 });
