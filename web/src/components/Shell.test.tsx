@@ -70,4 +70,24 @@ describe('Shell command menu', () => {
     expect(within(shortcuts).getByText('Focus the question box (Ask page)')).toBeInTheDocument();
     expect(within(shortcuts).getByText('Open the command menu')).toBeInTheDocument();
   });
+
+  it('opens the phone drawer, moves focus into it, and restores focus on Escape', async () => {
+    const user = userEvent.setup();
+    render(
+      <Shell user={USER as never}>
+        <h1>Ask</h1>
+      </Shell>,
+    );
+
+    const menuButton = screen.getByRole('button', { name: 'Open menu' });
+    await user.click(menuButton);
+
+    const drawer = screen.getByRole('dialog', { name: 'Navigation menu' });
+    expect(within(drawer).getByRole('link', { name: 'Ask' })).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'Close menu' })).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Navigation menu' })).toBeNull();
+    expect(menuButton).toHaveFocus();
+  });
 });
