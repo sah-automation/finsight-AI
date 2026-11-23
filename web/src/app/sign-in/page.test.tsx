@@ -34,10 +34,10 @@ describe('SignInPage', () => {
     expect(screen.getByLabelText('Work email')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Forgot password?' })).toBeInTheDocument();
     expect(
-      screen.getByText('Your data stays in your company workspace.'),
+      screen.getByText(/Your data stays in your company workspace\./),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Need access? Contact your administrator.'),
+      screen.getByText(/Need access\? Contact your administrator\./),
     ).toBeInTheDocument();
   });
 

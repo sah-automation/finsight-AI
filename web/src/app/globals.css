@@ -8,6 +8,7 @@
 
   --container-app: 80rem;
   --container-chat: 45rem;
+  --container-signin: 25rem;
 
   --color-canvas: var(--bg-canvas);
   --color-surface: var(--bg-surface);

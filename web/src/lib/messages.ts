@@ -20,19 +20,26 @@ export const messages = {
   productDescription: 'Ask questions about this company’s documents and verify every number.',
   signIn: {
     title: 'Sign in',
-    subtitle: 'Use your company account to continue.',
-    emailLabel: 'Email',
+    subtitle:
+      'Ask questions about your financial documents. Every number links to its source.',
+    emailLabel: 'Work email',
+    emailPlaceholder: 'name@company.com',
     passwordLabel: 'Password', // pragma: allowlist secret
-    required: 'Required',
+    forgotPassword: 'Forgot password?', // pragma: allowlist secret
     submit: 'Sign in',
     submitting: 'Signing in',
-    invalidCredentials: 'The email or password is incorrect. Please try again.',
+    tryAgain: 'Try again',
+    invalidCredentials:
+      'That email or password doesn’t match. Check both and try again.',
     accountLocked: 'This account is locked. Please contact your administrator.',
     accountNotConfirmed:
       'This account is not confirmed yet. Please check your email or contact your administrator.',
     passwordResetRequired: 'You need to reset your password before you can sign in.', // pragma: allowlist secret
-    temporarilyUnavailable: 'Login is temporarily unavailable. Please try again.',
+    temporarilyUnavailable:
+      'Sign in is temporarily unavailable. Please try again in a few minutes.',
     invalidRequest: 'Enter your email and password to sign in.',
+    workspaceNotice: 'Your data stays in your company workspace.',
+    accessHelp: 'Need access? Contact your administrator.',
   },
   navigation: {
     ask: 'Ask',
