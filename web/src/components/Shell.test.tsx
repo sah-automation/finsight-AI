@@ -90,4 +90,25 @@ describe('Shell command menu', () => {
     expect(screen.queryByRole('dialog', { name: 'Navigation menu' })).toBeNull();
     expect(menuButton).toHaveFocus();
   });
+
+  it('remembers the desktop sidebar collapse preference', async () => {
+    const user = userEvent.setup();
+    const first = render(
+      <Shell user={USER as never}>
+        <h1>Ask</h1>
+      </Shell>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
+    expect(localStorage.getItem('fs_side')).toBe('1');
+
+    first.unmount();
+    render(
+      <Shell user={USER as never}>
+        <h1>Ask</h1>
+      </Shell>,
+    );
+    expect(await screen.findByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
+  });
 });
