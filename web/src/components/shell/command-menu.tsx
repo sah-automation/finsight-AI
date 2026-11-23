@@ -75,12 +75,12 @@ export function CommandMenu({
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       setActiveIndex((current) =>
-        filtered.length === 0 ? 0 : (current + 1) % filtered.length,
+        filtered.length === 0 ? 0 : Math.min(current + 1, filtered.length - 1),
       );
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setActiveIndex((current) =>
-        filtered.length === 0 ? 0 : (current - 1 + filtered.length) % filtered.length,
+        filtered.length === 0 ? 0 : Math.max(current - 1, 0),
       );
     } else if (event.key === 'Enter') {
       event.preventDefault();
