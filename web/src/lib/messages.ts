@@ -36,6 +36,8 @@ export const messages = {
   },
   navigation: {
     ask: 'Ask',
+    dashboard: 'Dashboard',
+    charts: 'Charts',
     documents: 'Documents',
     upload: 'Upload',
     settings: 'Settings',

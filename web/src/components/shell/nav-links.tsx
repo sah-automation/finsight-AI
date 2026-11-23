@@ -1,7 +1,9 @@
 'use client';
 
 import {
+  ChartNoAxesCombined,
   FileText,
+  LayoutDashboard,
   MessageSquare,
   Settings,
   Upload,
@@ -16,6 +18,8 @@ import { messages } from '@/lib/messages';
 
 const icons: Record<NavigationId, LucideIcon> = {
   ask: MessageSquare,
+  dashboard: LayoutDashboard,
+  charts: ChartNoAxesCombined,
   documents: FileText,
   upload: Upload,
   settings: Settings,
