@@ -147,4 +147,16 @@ describe('Shell command menu', () => {
     await user.keyboard('?');
     expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
   });
+
+  it('opens the shortcut help from the sidebar control', async () => {
+    const user = userEvent.setup();
+    render(
+      <Shell user={USER as never}>
+        <h1>Ask</h1>
+      </Shell>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
+    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+  });
 });
