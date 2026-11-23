@@ -44,6 +44,23 @@ export const messages = {
     primaryLabel: 'Primary navigation',
     skipToContent: 'Skip to content',
   },
+  shell: {
+    search: 'Search',
+    searchPagesAndActions: 'Search pages and actions',
+    commandMenu: 'Command menu',
+    goTo: 'Go to',
+    help: 'Help',
+    account: 'Account',
+    noMatchingCommands: 'No matching commands.',
+    commandHint: 'Up and down to move, Enter to open, Esc to close',
+    keyboardShortcuts: 'Keyboard shortcuts',
+    settingsSections: {
+      profile: 'Profile',
+      notifications: 'Notifications',
+      users: 'Users',
+      audit: 'Audit log',
+    },
+  },
   userMenu: {
     label: 'Account menu',
     signedInAs: 'Signed in as',

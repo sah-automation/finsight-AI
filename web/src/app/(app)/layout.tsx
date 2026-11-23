@@ -1,4 +1,4 @@
-import { AppShell } from '@/components/shell/app-shell';
+import { Shell } from '@/components/Shell';
 import { requireCurrentUser } from '@/lib/auth/server-session';
 
 export const dynamic = 'force-dynamic';
@@ -9,5 +9,5 @@ export default async function AuthenticatedLayout({
   children: React.ReactNode;
 }) {
   const user = await requireCurrentUser();
-  return <AppShell user={user}>{children}</AppShell>;
+  return <Shell user={user}>{children}</Shell>;
 }
