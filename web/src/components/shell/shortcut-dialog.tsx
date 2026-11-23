@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
+import { useCommandKey } from '@/components/shell/command-key';
 import { messages } from '@/lib/messages';
 
 export interface ShortcutDialogProps {
@@ -10,18 +11,21 @@ export interface ShortcutDialogProps {
   onClose: () => void;
 }
 
-const shortcuts = [
-  ['/', messages.shell.shortcutHelp.focusQuestion],
-  ['Esc', messages.shell.shortcutHelp.closePanels],
-  ['J', messages.shell.shortcutHelp.nextCitation],
-  ['K', messages.shell.shortcutHelp.previousCitation],
-  ['Cmd/Ctrl K', messages.shell.shortcutHelp.openCommandMenu],
-  ['?', messages.shell.shortcutHelp.showHelp],
-] as const;
+function shortcutRows(commandKey: string) {
+  return [
+    ['/', messages.shell.shortcutHelp.focusQuestion],
+    ['Esc', messages.shell.shortcutHelp.closePanels],
+    ['J', messages.shell.shortcutHelp.nextCitation],
+    ['K', messages.shell.shortcutHelp.previousCitation],
+    [commandKey, messages.shell.shortcutHelp.openCommandMenu],
+    ['?', messages.shell.shortcutHelp.showHelp],
+  ] as const;
+}
 
 export function ShortcutDialog({ open, onClose }: ShortcutDialogProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const commandKey = useCommandKey();
 
   useEffect(() => {
     if (!open) return;
@@ -73,7 +77,7 @@ export function ShortcutDialog({ open, onClose }: ShortcutDialogProps) {
         </div>
         <table className="w-full text-left text-sm">
           <tbody>
-            {shortcuts.map(([key, description]) => (
+            {shortcutRows(commandKey).map(([key, description]) => (
               <tr key={key} className="border-b border-line last:border-b-0">
                 <td className="w-32 px-4 py-3 font-mono text-xs text-primary">
                   {key}

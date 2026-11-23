@@ -54,6 +54,8 @@ export const messages = {
   shell: {
     search: 'Search',
     searchPagesAndActions: 'Search pages and actions',
+    commandKeyMac: '⌘ K',
+    commandKeyOther: 'Ctrl K',
     openMenu: 'Open menu',
     closeMenu: 'Close menu',
     navigationMenu: 'Navigation menu',

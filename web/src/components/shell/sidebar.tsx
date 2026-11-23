@@ -6,6 +6,7 @@ import type { CurrentUser } from '@/lib/auth/current-user';
 import { cn } from '@/lib/cn';
 import { messages } from '@/lib/messages';
 
+import { useCommandKey } from './command-key';
 import { NavLinks } from './nav-links';
 import { SettingsNavigation } from './settings-navigation';
 import { UserMenu } from './user-menu';
@@ -29,6 +30,8 @@ export function Sidebar({
   onExpandSidebar,
   onToggleCollapsed,
 }: SidebarProps) {
+  const commandKey = useCommandKey();
+
   return (
     <aside
       className={cn(
@@ -81,6 +84,11 @@ export function Sidebar({
       >
         <Search aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.5} />
         {!collapsed ? <span>{messages.shell.search}</span> : null}
+        {!collapsed ? (
+          <kbd className="ml-auto rounded border border-line bg-subtle px-1.5 py-0.5 font-mono text-xs text-muted">
+            {commandKey}
+          </kbd>
+        ) : null}
       </button>
       <div className="flex-1 px-2 py-2">
         <NavLinks permissions={permissions} collapsed={collapsed} />
@@ -110,7 +118,7 @@ export function Sidebar({
         </kbd>
       </button>
       <div className="border-t border-line p-2">
-        <UserMenu user={user} />
+        <UserMenu user={user} collapsed={collapsed} />
       </div>
     </aside>
   );
@@ -142,7 +150,16 @@ export function MobileHeader({
       >
         <Menu aria-hidden="true" className="size-5" strokeWidth={1.5} />
       </button>
-      <Link href="/" className="text-sm font-semibold tracking-tight text-primary">
+      <Link
+        href="/"
+        className="flex items-center gap-2 text-sm font-semibold tracking-tight text-primary"
+      >
+        <span
+          aria-hidden="true"
+          className="flex size-6 shrink-0 items-center justify-center rounded-md bg-inverse text-xs font-semibold text-inverse-text"
+        >
+          F
+        </span>
         {messages.productName}
       </Link>
       <button

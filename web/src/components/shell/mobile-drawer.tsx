@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { Search, X } from 'lucide-react';
 
+import { useCommandKey } from '@/components/shell/command-key';
 import { NavLinks } from '@/components/shell/nav-links';
 import { SettingsNavigation } from '@/components/shell/settings-navigation';
 import { UserMenu } from '@/components/shell/user-menu';
@@ -45,6 +46,7 @@ export function MobileDrawer({
   onOpenShortcuts,
 }: MobileDrawerProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const commandKey = useCommandKey();
 
   useEffect(() => {
     closeButtonRef.current?.focus();
@@ -92,7 +94,10 @@ export function MobileDrawer({
           className="mx-2 mb-2 flex min-h-11 items-center gap-3 rounded-md px-3 text-sm text-secondary hover:bg-subtle hover:text-primary"
         >
           <Search aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.5} />
-          <span>{messages.shell.search}</span>
+          <span className="flex-1 text-left">{messages.shell.search}</span>
+          <kbd className="rounded border border-line bg-subtle px-1.5 py-0.5 font-mono text-xs text-muted">
+            {commandKey}
+          </kbd>
         </button>
         <div className="flex-1 overflow-y-auto px-2 py-2">
           <NavLinks permissions={permissions} onNavigate={onClose} />

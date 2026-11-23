@@ -1,20 +1,25 @@
 import { ChevronDown, LogOut } from 'lucide-react';
 
 import type { CurrentUser } from '@/lib/auth/current-user';
+import { cn } from '@/lib/cn';
 import { messages, roleDisplayName } from '@/lib/messages';
 
 export interface UserMenuProps {
   user: CurrentUser;
+  collapsed?: boolean;
 }
 
-export function UserMenu({ user }: UserMenuProps) {
+export function UserMenu({ user, collapsed = false }: UserMenuProps) {
   const role = roleDisplayName(user.role_name ?? null, user.role_id);
 
   return (
     <details className="group relative">
       <summary
         aria-label={messages.userMenu.label}
-        className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-md px-2 py-2 hover:bg-subtle [&::-webkit-details-marker]:hidden"
+        className={cn(
+          'flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-md px-2 py-2 hover:bg-subtle [&::-webkit-details-marker]:hidden',
+          collapsed && 'justify-center px-0',
+        )}
       >
         <span
           aria-hidden="true"
@@ -22,17 +27,21 @@ export function UserMenu({ user }: UserMenuProps) {
         >
           {user.company_name.slice(0, 1).toUpperCase()}
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium text-primary">
-            {user.company_name}
+        {collapsed ? null : (
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium text-primary">
+              {user.company_name}
+            </span>
+            <span className="block truncate text-xs text-muted">{role}</span>
           </span>
-          <span className="block truncate text-xs text-muted">{role}</span>
-        </span>
-        <ChevronDown
-          aria-hidden="true"
-          className="size-4 shrink-0 text-muted transition-transform duration-150 group-open:rotate-180"
-          strokeWidth={1.5}
-        />
+        )}
+        {collapsed ? null : (
+          <ChevronDown
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted transition-transform duration-150 group-open:rotate-180"
+            strokeWidth={1.5}
+          />
+        )}
       </summary>
 
       <div className="absolute bottom-full left-0 z-20 mb-2 w-full min-w-56 rounded-lg border border-line bg-surface p-2 shadow-popover">
