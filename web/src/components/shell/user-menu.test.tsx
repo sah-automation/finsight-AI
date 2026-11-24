@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { UserMenu } from '@/components/shell/user-menu';
@@ -36,5 +36,30 @@ describe('UserMenu', () => {
     expect(avatar).toHaveClass('bg-subtle');
     expect(avatar).toHaveClass('text-primary');
     expect(avatar).not.toHaveClass('bg-inverse');
+  });
+
+  it('anchors the popup flush to the sidebar edges', () => {
+    render(<UserMenu user={USER as never} />);
+
+    const popup = screen.getByRole('button', { name: 'Sign out' }).closest('div.absolute');
+    expect(popup).not.toBeNull();
+    // -16px offset + width + 32px spans the sidebar's own padding box, so the
+    // popup lines up with the sidebar edges instead of floating inside them.
+    expect(popup).toHaveClass('-left-4');
+    expect(popup).toHaveClass('w-[calc(100%+2rem)]');
+    expect(popup).not.toHaveClass('left-0');
+  });
+
+  it('offers a close button that dismisses the popup', () => {
+    render(<UserMenu user={USER as never} />);
+
+    const details = screen.getByRole('button', { name: 'Sign out' }).closest('details');
+    expect(details).not.toBeNull();
+    (details as HTMLDetailsElement).open = true;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    expect((details as HTMLDetailsElement).open).toBe(false);
+    expect(screen.getByLabelText('Account menu')).toHaveFocus();
   });
 });

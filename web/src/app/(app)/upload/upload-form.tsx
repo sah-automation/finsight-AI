@@ -623,14 +623,14 @@ export function UploadForm({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="mb-6 border-b border-line bg-surface px-4 py-4 sm:px-6">
+      <header className="border-b border-line bg-surface px-4 py-3 shell:px-6 shell:py-4">
         <h1 className="text-xl font-semibold tracking-[-0.01em] text-primary">
           {messages.upload.title}
         </h1>
         <p className="mt-0.5 text-xs text-muted">{messages.upload.headerSubtitle}</p>
       </header>
 
-      <div className="flex-1 overflow-auto">
+      <div className="flex-1 overflow-auto px-4 py-4 shell:px-6 shell:py-6">
         <div className="mx-auto flex max-w-[640px] flex-col gap-6">
 
       {generalError ? (

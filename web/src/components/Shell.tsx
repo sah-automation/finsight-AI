@@ -88,7 +88,7 @@ export function Shell({ user, children }: ShellProps) {
       >
         {messages.navigation.skipToContent}
       </a>
-      <div className="mx-auto flex min-h-screen w-full max-w-app">
+      <div className="flex min-h-screen w-full">
         <Sidebar
           user={user}
           permissions={permissions}
@@ -107,7 +107,7 @@ export function Shell({ user, children }: ShellProps) {
           />
           <main
             id="main-content"
-            className="flex-1 px-4 pb-6 pt-12 sm:px-6 shell:px-8 shell:py-8"
+            className="min-w-0 flex-1 pt-12 shell:pt-0"
           >
             {children}
           </main>

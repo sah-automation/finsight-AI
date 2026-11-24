@@ -1,8 +1,10 @@
+import { useRef } from 'react';
+
 import type { CurrentUser } from '@/lib/auth/current-user';
 import { cn } from '@/lib/cn';
 import { messages, roleDisplayName } from '@/lib/messages';
 
-import { ChevronIcon } from './icons';
+import { ChevronIcon, CloseIcon } from './icons';
 
 export interface UserMenuProps {
   user: CurrentUser;
@@ -17,9 +19,18 @@ export function UserMenu({ user, collapsed = false }: UserMenuProps) {
     ? devUser.name.split(' ').map((part) => part[0]).join('').toUpperCase()
     : user.company_name.slice(0, 1).toUpperCase();
 
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const summaryRef = useRef<HTMLElement>(null);
+
+  const closePopup = () => {
+    detailsRef.current?.removeAttribute('open');
+    summaryRef.current?.focus();
+  };
+
   return (
-    <details className="group relative">
+    <details ref={detailsRef} className="group relative">
       <summary
+        ref={summaryRef}
         aria-label={messages.userMenu.label}
         className={cn(
           'flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-md py-2 hover:bg-subtle [&::-webkit-details-marker]:hidden',
@@ -45,11 +56,28 @@ export function UserMenu({ user, collapsed = false }: UserMenuProps) {
         )}
       </summary>
 
-      <div className="absolute bottom-full left-0 z-20 mb-2 w-full min-w-56 rounded-xl border border-line bg-surface p-2 shadow-popover">
-        <div className="px-2 py-2">
-          <p className="text-xs text-muted">{messages.userMenu.signedInAs}</p>
-          <p className="truncate text-sm font-medium text-primary">{userName}</p>
-          <p className="truncate text-sm text-secondary">{role}</p>
+      <div
+        className={cn(
+          'absolute bottom-full z-20 mb-2 rounded-xl border border-line bg-surface p-2 shadow-popover',
+          // Flush with the sidebar's edges (the summary sits inside the
+          // sidebar's own padding), or fly out from the collapsed rail.
+          collapsed ? 'left-0 w-56' : '-left-4 w-[calc(100%+2rem)]',
+        )}
+      >
+        <div className="flex items-start justify-between gap-2 px-2 py-2">
+          <div className="min-w-0">
+            <p className="text-xs text-muted">{messages.userMenu.signedInAs}</p>
+            <p className="truncate text-sm font-medium text-primary">{userName}</p>
+            <p className="truncate text-sm text-secondary">{role}</p>
+          </div>
+          <button
+            type="button"
+            aria-label={messages.actions.close}
+            onClick={closePopup}
+            className="flex size-8 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-subtle hover:text-primary"
+          >
+            <CloseIcon className="size-4" />
+          </button>
         </div>
         <form action="/api/auth/sign-out" method="post" className="border-t border-line pt-2">
           <button

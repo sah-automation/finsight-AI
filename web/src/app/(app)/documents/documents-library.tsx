@@ -534,7 +534,7 @@ export function DocumentsLibrary({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 px-4 pb-6 sm:px-6 shell:px-8 shell:py-8">
       <PageHeader
         title={messages.navigation.documents}
         actions={
