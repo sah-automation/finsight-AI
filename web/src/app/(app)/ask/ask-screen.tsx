@@ -814,7 +814,7 @@ export function AskScreen({
             id="question"
             data-shell-question
             aria-label="Question"
-            placeholder={messages.ask.empty}
+            placeholder={messages.ask.placeholder}
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={handleKeyDown}
@@ -823,9 +823,6 @@ export function AskScreen({
             className="w-full resize-none border-0 bg-transparent text-base text-primary outline-none disabled:opacity-50"
           />
           <div className="boxbar flex items-center gap-2 mt-2">
-            <span className="fchip inline-flex items-center gap-1.5 h-7 rounded-full border border-line bg-surface px-2.5 text-[12px] text-secondary">
-              {scopeLine}
-            </span>
             <button
               type="button"
               className="send ml-auto size-9 rounded-md bg-inverse text-inverse-text place-items-center"

@@ -104,6 +104,7 @@ export const messages = {
   },
   ask: {
     empty: 'Ask a question about this company’s documents.',
+    placeholder: 'Ask about your documents',
   },
   documents: {
     empty: 'No documents yet.',
