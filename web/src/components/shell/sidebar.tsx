@@ -169,7 +169,7 @@ function RecentQuestions() {
   if (!questions || questions.length === 0) return null;
 
   return (
-    <section aria-label={messages.shell.recentQuestionsLabel} className="mt-1 flex flex-col gap-0.5">
+    <section aria-label={messages.shell.recentQuestionsLabel} className="mt-3 flex flex-col gap-0.5">
       <h2 className="text-[12px] leading-[16px] font-medium text-muted">
         {messages.shell.recentQuestions}
       </h2>

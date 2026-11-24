@@ -499,7 +499,7 @@ export function AskScreen({
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <header
-        className="bar flex flex-wrap justify-between items-center border-b border-line bg-surface px-4 py-4 sm:px-6 sm:py-5"
+        className="bar flex flex-wrap justify-between items-center border-b border-line bg-surface px-4 py-4 sm:px-6 sm:py-5 mb-6"
       >
         <h1 className="text-[18px] leading-[26px] font-semibold text-primary">
           {messages.navigation.ask}
