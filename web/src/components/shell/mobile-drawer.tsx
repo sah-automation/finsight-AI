@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { Search, X } from 'lucide-react';
 
+import { CloseIcon, SearchIcon } from '@/components/shell/icons';
 import { useCommandKey } from '@/components/shell/command-key';
 import { NavLinks } from '@/components/shell/nav-links';
 import { SettingsNavigation } from '@/components/shell/settings-navigation';
@@ -57,7 +57,7 @@ export function MobileDrawer({
       <div
         aria-hidden="true"
         onMouseDown={onClose}
-        className="fixed inset-0 z-40 bg-inverse/30 shell:hidden"
+        className="fixed inset-0 z-40 bg-inverse/35 shell:hidden"
       />
       <aside
         id="shell-mobile-drawer"
@@ -65,24 +65,28 @@ export function MobileDrawer({
         aria-modal="true"
         aria-label={messages.shell.navigationMenu}
         onKeyDown={trapFocus}
-        className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[86vw] flex-col border-r border-line bg-surface shadow-popover shell:hidden"
+        className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[86vw] flex-col gap-5 overflow-y-auto border-r border-line bg-surface px-4 py-4 shadow-popover shell:hidden"
       >
-        <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <p className="text-sm font-semibold tracking-tight text-primary">
-            {messages.productName}
-          </p>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            aria-label={messages.shell.closeMenu}
-            onClick={onClose}
-            className="flex size-8 items-center justify-center rounded-md text-secondary hover:bg-subtle hover:text-primary"
-          >
-            <X aria-hidden="true" className="size-4" strokeWidth={1.5} />
-          </button>
-        </div>
-        <div className="px-4 py-3">
-          <p className="truncate text-xs text-muted">{user.company_name}</p>
+        <button
+          ref={closeButtonRef}
+          type="button"
+          aria-label={messages.shell.closeMenu}
+          onClick={onClose}
+          className="absolute top-2 right-2 flex min-h-11 min-w-11 items-center justify-center rounded-md text-secondary hover:bg-subtle hover:text-primary"
+        >
+          <CloseIcon className="size-4" />
+        </button>
+        <div className="flex flex-col pr-11">
+          <div className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="flex size-6 shrink-0 items-center justify-center rounded-md bg-inverse text-xs font-semibold text-inverse-text"
+            >
+              F
+            </span>
+            <p className="text-base font-semibold text-primary">{messages.productName}</p>
+          </div>
+          <p className="mt-0.5 truncate text-xs leading-4 text-muted">{user.company_name}</p>
         </div>
         <button
           type="button"
@@ -91,15 +95,15 @@ export function MobileDrawer({
             onClose();
             onOpenCommand();
           }}
-          className="mx-2 mb-2 flex min-h-11 items-center gap-3 rounded-md px-3 text-sm text-secondary hover:bg-subtle hover:text-primary"
+          className="flex h-11 w-full items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm text-muted hover:bg-subtle hover:text-primary sm:h-9"
         >
-          <Search aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.5} />
+          <SearchIcon className="size-4 shrink-0" />
           <span className="flex-1 text-left">{messages.shell.search}</span>
-          <kbd className="rounded border border-line bg-subtle px-1.5 py-0.5 font-mono text-xs text-muted">
+          <kbd className="rounded border border-b-2 border-line-strong bg-subtle px-[5px] font-mono text-[11px] leading-4 font-medium text-secondary max-sm:hidden">
             {commandKey}
           </kbd>
         </button>
-        <div className="flex-1 overflow-y-auto px-2 py-2">
+        <div className="flex-none">
           <NavLinks permissions={permissions} onNavigate={onClose} />
           <SettingsNavigation
             permissions={permissions}
@@ -113,14 +117,14 @@ export function MobileDrawer({
             onClose();
             onOpenShortcuts();
           }}
-          className="mx-2 mb-2 flex min-h-11 items-center gap-3 rounded-md px-3 text-sm text-secondary hover:bg-subtle hover:text-primary"
+          className="flex w-full items-center justify-between rounded-md px-3 py-1.5 text-xs leading-4 text-muted hover:bg-subtle hover:text-primary max-sm:hidden"
         >
           <span>{messages.shell.keyboardShortcuts}</span>
-          <kbd className="ml-auto rounded border border-line bg-subtle px-1.5 py-0.5 font-mono text-xs text-muted">
+          <kbd className="rounded border border-b-2 border-line-strong bg-subtle px-[5px] font-mono text-[11px] leading-4 font-medium text-secondary">
             ?
           </kbd>
         </button>
-        <div className="border-t border-line p-2">
+        <div className="mt-auto border-t border-line pt-4">
           <UserMenu user={user} />
         </div>
       </aside>

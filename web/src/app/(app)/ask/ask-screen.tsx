@@ -4,11 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
-import { InlineNotice } from '@/components/ui/inline-notice';
-import { Input } from '@/components/ui/input';
-import { PageHeader } from '@/components/ui/page-header';
 import { SourceViewer } from '@/components/ui/source-viewer';
 import { useRouter } from 'next/navigation';
+import { SendIcon, StopIcon } from '@/components/shell/icons';
 import type { CurrentUser } from '@/lib/auth/current-user';
 import { capabilitiesFor } from '@/lib/auth/permissions';
 import { API_BASE_PATH } from '@/lib/api/client';
@@ -198,8 +196,6 @@ export function statusMessage(status: string): string {
 export function AskScreen({
   user,
   permissions,
-  initialThreads,
-  threads: threadsProp,
   exampleQuestions,
   example_questions,
   scopeDocumentCount,
@@ -207,7 +203,6 @@ export function AskScreen({
   documentCount,
   document_count,
   searchedDocumentCount,
-  filters: filtersProp,
   onOpenSource,
 }: AskScreenProps) {
   const resolvedPermissions = permissions ?? (user ? capabilitiesFor(user) : []);
@@ -216,12 +211,10 @@ export function AskScreen({
   const [question, setQuestion] = useState('');
   const [messagesList, setMessagesList] = useState<ThreadMessage[]>([]);
   const [threadId, setThreadId] = useState<string | null>(null);
+  const [threads, setThreads] = useState<ThreadRecord[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [status, setStatus] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [threads, setThreads] = useState<ThreadRecord[]>(() => (initialThreads ?? threadsProp ?? []) as ThreadRecord[]);
-  const [filters, setFilters] = useState<string[]>(() => (filtersProp ?? []) as string[]);
-  const [filterInput, setFilterInput] = useState('');
   const [selectedCitation, setSelectedCitation] = useState<CitationRecord | null>(null);
   const [citationSources, setCitationSources] = useState<CitationRecord[]>([]);
   const [currentSourceIndex, setCurrentSourceIndex] = useState(0);
@@ -472,37 +465,6 @@ export function AskScreen({
     setCurrentSourceIndex(0);
   }, []);
 
-  const reopenThread = useCallback(async (thread: ThreadRecord) => {
-    const threadIdValue = thread.thread_id ?? thread.threadId ?? thread.id ?? null;
-    if (threadIdValue) setThreadId(String(threadIdValue));
-    if (Array.isArray(thread.messages) && thread.messages.length > 0) {
-      setMessagesList(thread.messages);
-      return;
-    }
-    const companyId = user?.company_id;
-    if (!companyId) {
-      return;
-    }
-    try {
-      for (const endpoint of [`${API_BASE_PATH}/chat/threads/${encodeURIComponent(String(threadIdValue))}`, `${API_BASE_PATH}/threads/${encodeURIComponent(String(threadIdValue))}`]) {
-        const response = await fetch(`${endpoint}?company_id=${encodeURIComponent(String(companyId))}`, { method: 'GET', credentials: 'same-origin', cache: 'no-store' });
-        if (!response.ok) continue;
-        const payload = await response.json().catch(() => null);
-        const record = payload && typeof payload === 'object' ? (payload as JsonRecord) : {};
-        const loaded = Array.isArray(record.messages) ? (record.messages as ThreadMessage[]) : Array.isArray(record.history) ? (record.history as ThreadMessage[]) : null;
-        if (loaded) {
-          setMessagesList(loaded);
-          return;
-        }
-        const questionValue = txt(record.question ?? record.query ?? record.title ?? record.text) ?? thread.question ?? thread.title;
-        if (questionValue) setMessagesList([{ id: 'user-reopened', role: 'user', question: questionValue, citations: [], figures: [] }] as ThreadMessage[]);
-        return;
-      }
-    } catch {
-      if (thread.question ?? thread.title) setMessagesList([{ id: 'user-reopened', role: 'user', question: (thread.question ?? thread.title) as string, citations: [], figures: [] }] as ThreadMessage[]);
-    }
-  }, [user?.company_id]);
-
   const openSource = useCallback((citation: CitationRecord) => {
     setSelectedCitation(citation);
     // Gather all sources from this citation and the message's citations for navigation
@@ -526,157 +488,302 @@ export function AskScreen({
   if (!allowed) {
     return (
       <div className="space-y-6">
-        <PageHeader title={messages.navigation.ask} />
+        <h1 className="text-[18px] leading-[26px] font-semibold text-primary">
+          {messages.navigation.ask}
+        </h1>
         <EmptyState title={messages.permission.denied} />
       </div>
     );
   }
 
-  const handleFilterKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      const value = filterInput.trim();
-      if (value) {
-        setFilters((prev) => (prev.includes(value) ? prev : [...prev, value]));
-        setFilterInput('');
-      }
-    }
-  };
-
-  const removeFilter = (value: string) => setFilters((prev) => prev.filter((item) => item !== value));
-
   return (
-    <div className="flex gap-6">
-      <aside aria-label="Threads" className="hidden w-56 shrink-0 md:block">
-        <h2 className="text-sm font-semibold text-primary">Threads</h2>
-        <div className="mt-3 space-y-2">
-          {threads.length === 0 ? <p className="text-xs text-secondary">No past questions yet.</p> : threads.map((thread) => (
-            <button key={String(thread.id ?? thread.thread_id ?? thread.threadId)} type="button" onClick={() => void reopenThread(thread)} className="block w-full rounded-md border border-line px-3 py-2 text-left text-sm text-primary hover:bg-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
-              {thread.title ?? thread.question ?? 'Question'}
-            </button>
-          ))}
-        </div>
-      </aside>
-
-      <div className="min-w-0 flex-1 space-y-6">
-        <PageHeader title={messages.navigation.ask} />
-
-        {isEmptyConversation ? (
-          <div className="mx-auto max-w-3xl space-y-6 text-center">
-            <p className="text-sm text-secondary">{scopeLine}</p>
-            <div role="group" aria-label="Example questions" className="flex flex-wrap justify-center gap-2">
-              {examples.map((example) => <Button key={example} type="button" variant="secondary" onClick={() => void sendMessage(example)}>{example}</Button>)}
-            </div>
-            <div className="rounded-lg border border-line bg-surface p-4 text-left">
-              <textarea data-shell-question aria-label="Question" placeholder={messages.ask.empty} value={question} onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleKeyDown} rows={3} className="w-full resize-none border-0 bg-transparent text-base text-primary outline-none" />
-              <div className="mt-3 flex justify-end">
-                <Button type="button" variant="primary" onClick={() => void sendMessage(question)} disabled={streaming}>Ask</Button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="mx-auto max-w-3xl space-y-6">
-            {filters.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {filters.map((filter) => (
-                  <span key={filter} className="inline-flex items-center gap-1 rounded-full border border-line bg-subtle px-3 py-1 text-xs text-primary">
-                    {filter}
-                    <button type="button" aria-label={`Remove ${filter}`} onClick={() => removeFilter(filter)} className="text-secondary hover:text-primary">×</button>
-                  </span>
+    <div className="flex min-w-0 flex-1 flex-col">
+      <header
+        className="bar flex flex-wrap justify-between items-center border-b border-line bg-surface px-4 py-4 sm:px-6 sm:py-5"
+      >
+        <h1 className="text-[18px] leading-[26px] font-semibold text-primary">
+          {messages.navigation.ask}
+        </h1>
+        <span className="text-[12px] leading-[16px] text-muted">{scopeLine}</span>
+      </header>
+      <div className="scroll flex-1 overflow-auto px-4 py-4 sm:px-6 sm:py-5">
+        <div className="col mx-auto max-w-[720px] flex flex-col gap-5 sm:gap-7 min-w-0">
+          {isEmptyConversation ? (
+            <div className="empty flex flex-col items-center gap-5 sm:gap-7 text-center">
+              <h2 className="text-[24px] leading-[30px] font-semibold tracking-tight">
+                {messages.ask.empty}
+              </h2>
+              <div
+                role="group"
+                aria-label="Example questions"
+                className="ex flex flex-col gap-2 w-full max-w-[480px]"
+              >
+                {examples.map((example) => (
+                  <button
+                    key={example}
+                    type="button"
+                    onClick={() => void sendMessage(example)}
+                    className="flex w-full items-start gap-1 rounded-md border border-line bg-surface px-3 py-2 text-left text-[13px] text-secondary whitespace-nowrap overflow-hidden text-overflow-ellipsis hover:bg-subtle hover:text-primary"
+                  >
+                    {example}
+                  </button>
                 ))}
               </div>
-            ) : null}
-
-            <div aria-live="polite" className="space-y-6">
+              <p className="text-[12px] leading-[16px] text-muted">{scopeLine}</p>
+            </div>
+          ) : (
+            <div aria-live="polite" className="space-y-5">
               {messagesList.map((item, index) => {
                 if (item.role === 'user') {
-                  return <div key={item.id ?? index} className="ml-auto max-w-[80%] rounded-lg bg-subtle px-4 py-2"><p className="text-base text-primary">{item.question}</p></div>;
+                  return (
+                    <div
+                      key={item.id ?? index}
+                      className="ml-auto max-w-[85%] rounded-lg bg-subtle px-4 py-3"
+                    >
+                      <p className="text-base text-primary">{item.question}</p>
+                    </div>
+                  );
                 }
-                const showSkeleton = !item.answer && !item.insufficientData && !item.busy && !item.unavailable && !item.permissionDenied;
+                const showSkeleton =
+                  !item.answer &&
+                  !item.insufficientData &&
+                  !item.busy &&
+                  !item.unavailable &&
+                  !item.permissionDenied;
                 return (
                   <div key={item.id ?? index} className="space-y-4">
                     {item.status || showSkeleton ? (
                       <div className="space-y-2" role="status">
-                        {item.status ? <p className="text-sm text-secondary">{item.status}</p> : null}
-                        {showSkeleton ? <div className="space-y-2" aria-hidden="true"><div className="h-4 w-3/4 animate-pulse rounded bg-subtle" /><div className="h-4 w-2/3 animate-pulse rounded bg-subtle" /></div> : null}
+                        {item.status ? (
+                          <p className="text-xs text-muted">{item.status}</p>
+                        ) : null}
+                        {showSkeleton ? (
+                          <div className="space-y-2" aria-hidden="true">
+                            <div className="h-4 w-3/4 animate-pulse rounded bg-subtle" />
+                            <div className="h-4 w-2/3 animate-pulse rounded bg-subtle" />
+                          </div>
+                        ) : null}
                       </div>
                     ) : null}
 
-                    {item.permissionDenied ? <InlineNotice tone="error"><span>{messages.permission.denied}</span></InlineNotice> : null}
-                    {item.busy ? <InlineNotice tone="info"><span>{messages.results.busy}</span><div className="mt-2"><Button type="button" variant="secondary" onClick={handleRetry}>{messages.actions.tryAgain}</Button></div></InlineNotice> : null}
-                    {item.unavailable ? <InlineNotice tone="error"><span>{messages.results.temporarilyUnavailable}</span><div className="mt-2"><Button type="button" variant="secondary" onClick={handleRetry}>{messages.actions.tryAgain}</Button></div></InlineNotice> : null}
+                    {item.permissionDenied ? (
+                      <div className="notice flex items-center gap-2 rounded-md border border-line bg-surface p-3 text-[12px] text-secondary">
+                        {messages.permission.denied}
+                      </div>
+                    ) : null}
+                    {item.busy ? (
+                      <div className="notice flex items-center gap-2 rounded-md border border-line bg-info-subtle text-info p-3">
+                        {messages.results.busy}
+                        <div className="ml-auto">
+                          <Button
+                            type="button"
+                            variant="secondary"
+
+                            onClick={handleRetry}
+                          >
+                            {messages.actions.tryAgain}
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+                    {item.unavailable ? (
+                      <div className="notice flex items-center gap-2 rounded-md border border-line bg-surface p-3 text-[12px] text-secondary">
+                        {messages.results.temporarilyUnavailable}
+                      </div>
+                    ) : null}
 
                     {item.insufficientData ? (
-                      <div className="rounded-lg border border-line bg-surface p-4">
-                        <div className="flex items-start gap-3">
+                      <div className="card rounded-lg border border-line bg-surface p-4 flex flex-col gap-3">
+                        <div className="t flex items-start gap-3">
                           <span aria-hidden="true" className="text-info">i</span>
-                          <div className="space-y-2">
-                            <p className="text-base font-medium text-primary">{messages.results.insufficientData}</p>
-                            {item.insufficientReason ? <p className="text-sm text-secondary">{item.insufficientReason}</p> : null}
-                            <div className="flex gap-2">
-                              <Button type="button" variant="secondary" onClick={() => router.push('/upload')}>Upload a document</Button>
-                              <Button type="button" variant="secondary" onClick={() => setQuestion(item.question ?? '')}>Rephrase</Button>
-                            </div>
+                          <div className="flex-1">
+                            <h2 className="text-[16px] leading-[24px] font-semibold text-primary">
+                              {messages.results.insufficientData}
+                            </h2>
+                            {item.insufficientReason ? (
+                              <p className="text-xs text-secondary">
+                                {item.insufficientReason}
+                              </p>
+                            ) : null}
                           </div>
+                        </div>
+                        <div className="row flex gap-2 flex-wrap">
+                          <Button
+                            type="button"
+                            variant="secondary"
+
+                            onClick={() => router.push('/upload')}
+                          >
+                            Upload a document
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+
+                            onClick={() => setQuestion(item.question ?? '')}
+                          >
+                            Rephrase
+                          </Button>
                         </div>
                       </div>
                     ) : null}
 
                     {item.answer ? (
                       <div className="space-y-4">
-                        <p className="text-base text-primary whitespace-pre-wrap">{item.answer}</p>
+                        <p className="text-base text-primary whitespace-pre-wrap">
+                          {item.answer}
+                        </p>
 
                         {item.citations.length > 0 ? (
                           <div className="flex flex-wrap gap-2">
-                            {item.citations.map((citation, citationIndex) => (
-                              <CitationChip key={`${citation.id ?? citation.citation_id ?? citationIndex}`} citation={citation} index={citationIndex} onOpen={() => openSource(citation)} />
-                            ))}
+                            {item.citations.map(
+                              (citation, citationIndex) => (
+                                <CitationChip
+                                  key={`${citation.id ?? citation.citation_id ?? citationIndex}`}
+                                  citation={citation}
+                                  index={citationIndex}
+                                  onOpen={() => openSource(citation)}
+                                />
+                              ),
+                            )}
                           </div>
                         ) : null}
 
-                        {item.citations.length > 0 ? <div className="flex items-center gap-2 text-sm text-secondary"><span aria-hidden="true">📚</span><span>{item.citations.length} sources</span></div> : null}
-
-                        {item.figures.length > 0 ? (
-                          <table className="w-full text-sm">
-                            <thead><tr><th className="text-left">Figure</th><th className="text-right tabular-nums">Value</th></tr></thead>
-                            <tbody>
-                              {item.figures.map((figure, figureIndex) => (
-                                <tr key={figureIndex}>
-                                  <td>{txt(figure.label) ?? `Figure ${figureIndex + 1}`}</td>
-                                  <td className="text-right font-variant-numeric tabular-nums">
-                                    <span className={Number(figure.value) < 0 ? 'text-negative' : ''}>{formatFigure(figure)}</span>
-                                    {figure.calculated ? <span className="ml-2 rounded bg-subtle px-1 text-xs">calculated</span> : null}
-                                    {figure.needs_review || figure.low_confidence ? <span className="ml-2 rounded bg-warning-subtle px-1 text-xs text-warning">{messages.results.needsReview}</span> : null}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                        {item.citations.length > 0 ? (
+                          <div className="flex items-center gap-2 text-[12px] text-secondary">
+                            <span aria-hidden="true">📚</span>
+                            <span>{item.citations.length} sources</span>
+                          </div>
                         ) : null}
 
-                        <div className="flex flex-wrap items-center gap-3 text-sm">
-                          <Button type="button" variant="secondary" onClick={() => void handleCopy()}>{copied ? 'Copied' : messages.actions.copy}</Button>
-                          <Button type="button" variant="secondary" onClick={() => void handleFeedback('up')} aria-label="Thumbs up">Up</Button>
-                          <Button type="button" variant="secondary" onClick={() => setShowReasons(true)} aria-label="Thumbs down">Down</Button>
-                          {streaming ? <Button type="button" variant="secondary" onClick={handleStop}>Stop</Button> : null}
+                        {item.figures.length > 0 ? (
+                          <figure className="chartc rounded-md border border-line bg-surface p-4 flex flex-col gap-3">
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr>
+                                  <th className="text-left">Figure</th>
+                                  <th className="text-right tabular-nums">Value</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {item.figures.map((figure, figureIndex) => (
+                                  <tr key={figureIndex}>
+                                    <td>
+                                      {txt(figure.label) ?? `Figure ${figureIndex + 1}`}
+                                    </td>
+                                    <td className="text-right font-variant-numeric tabular-nums">
+                                      <span
+                                        className={
+                                          Number(figure.value) < 0
+                                            ? 'text-negative'
+                                            : ''
+                                        }
+                                      >
+                                        {formatFigure(figure)}
+                                      </span>
+                                      {figure.calculated ? (
+                                        <span className="ml-2 rounded bg-subtle px-1 text-[11px]">
+                                          calculated
+                                        </span>
+                                      ) : null}
+                                      {figure.needs_review || figure.low_confidence ? (
+                                        <span className="ml-2 rounded bg-warning-subtle px-1 text-[11px] text-warning">
+                                          {messages.results.needsReview}
+                                        </span>
+                                      ) : null}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </figure>
+                        ) : null}
+
+                        <div className="flex flex-wrap items-center gap-3 text-[12px]">
+                          <Button
+                            type="button"
+                            variant="secondary"
+
+                            onClick={() => void handleCopy()}
+                          >
+                            {copied ? 'Copied' : messages.actions.copy}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+
+                            onClick={() => void handleFeedback('up')}
+                            aria-label="Thumbs up"
+                          >
+                            Up
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+
+                            onClick={() => setShowReasons(true)}
+                            aria-label="Thumbs down"
+                          >
+                            Down
+                          </Button>
+                          {streaming ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+
+                              onClick={handleStop}
+                            >
+                              Stop
+                            </Button>
+                          ) : null}
                         </div>
 
                         {showReasons ? (
                           <div className="flex flex-wrap gap-2">
-                            {['Wrong numbers', 'Wrong sources', 'Out of date', 'Incomplete'].map((reason) => (
-                              <Button key={reason} type="button" variant="secondary" onClick={() => void handleFeedback('down', reason)}>{reason}</Button>
-                            ))}
+                            {['Wrong numbers', 'Wrong sources', 'Out of date', 'Incomplete'].map(
+                              (reason) => (
+                                <Button
+                                  key={reason}
+                                  type="button"
+                                  variant="secondary"
+
+                                  onClick={() => void handleFeedback('down', reason)}
+                                >
+                                  {reason}
+                                </Button>
+                              ),
+                            )}
                           </div>
                         ) : null}
 
-                        {item.cached ? <span className="inline-flex rounded-full bg-subtle px-2 py-1 text-xs text-secondary">Cached</span> : null}
-                        <p className="text-xs text-secondary">Based on latest final versions</p>
+                        {item.cached ? (
+                          <span className="inline-flex rounded-full bg-subtle px-2 py-1 text-[11px] text-secondary">
+                            Cached
+                          </span>
+                        ) : null}
+                        <p className="text-[11px] leading-[16px] text-secondary">
+                          Based on latest final versions
+                        </p>
 
                         {(item.relatedQuestions ?? related).length > 0 ? (
                           <div className="space-y-2">
-                            <p className="text-sm font-medium text-primary">Related questions</p>
+                            <p className="text-[12px] font-medium text-primary">
+                              Related questions
+                            </p>
                             <div className="flex flex-wrap gap-2">
-                              {(item.relatedQuestions ?? related).map((relatedQuestion) => <Button key={relatedQuestion} type="button" variant="secondary" onClick={() => handleRelatedQuestion(relatedQuestion)}>{relatedQuestion}</Button>)}
+                              {(item.relatedQuestions ?? related).map(
+                                (relatedQuestion) => (
+                                  <Button
+                                    key={relatedQuestion}
+                                    type="button"
+                                    variant="secondary"
+
+                                    onClick={() => void handleRelatedQuestion(relatedQuestion)}
+                                  >
+                                    {relatedQuestion}
+                                  </Button>
+                                ),
+                              )}
                             </div>
                           </div>
                         ) : null}
@@ -686,52 +793,93 @@ export function AskScreen({
                 );
               })}
             </div>
+          )}
 
-            {streaming && status ? <p className="text-sm text-secondary" role="status">{status}</p> : null}
-            {errorMessage && !lastAssistant?.answer ? <InlineNotice tone="error"><span>{errorMessage}</span></InlineNotice> : null}
-
-            <div className="sticky bottom-0 rounded-lg border border-line bg-surface p-3">
-              <div className="flex gap-2">
-                <textarea data-shell-question aria-label="Question" placeholder={messages.ask.empty} value={question} onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleKeyDown} rows={2} disabled={streaming} className="flex-1 resize-none border-0 bg-transparent text-base text-primary outline-none disabled:opacity-50" />
-                <Button type="button" variant="primary" onClick={() => void sendMessage(question)} disabled={streaming || !question.trim()}>Ask</Button>
-                {streaming ? <Button type="button" variant="secondary" onClick={handleStop}>Stop</Button> : null}
-              </div>
-              <div className="mt-2">
-                <Input aria-label="Filter" placeholder="Add filter and press Enter" value={filterInput} onChange={(event) => setFilterInput(event.target.value)} onKeyDown={handleFilterKeyDown} />
-              </div>
+          {streaming && status ? (
+            <p className="text-[12px] text-muted" role="status">{status}</p>
+          ) : null}
+          {errorMessage && !lastAssistant?.answer ? (
+            <div className="notice flex items-center gap-2 rounded-md border border-line bg-surface p-3 text-[12px] text-secondary">
+              {errorMessage}
             </div>
-          </div>
-        )}
-
-        {selectedCitation ? (
-          <SourceViewer
-            citation={{
-              document_id: selectedCitation.document_id ?? selectedCitation.documentId ?? '',
-              citation_id: selectedCitation.citation_id ?? selectedCitation.id ?? '',
-              document_title: citationDocumentName(selectedCitation),
-              document_version: selectedCitation.version ?? undefined,
-              page_number: (selectedCitation.page ?? selectedCitation.page_number ?? selectedCitation.pageNumber) ?? undefined,
-              table_id: (selectedCitation.table_id ?? selectedCitation.tableId ?? selectedCitation.table) ?? undefined,
-              category: selectedCitation.category ?? selectedCitation.document_category ?? undefined,
-              period: selectedCitation.period ?? selectedCitation.reporting_period ?? undefined,
-              document_status: selectedCitation.status ?? selectedCitation.state ?? selectedCitation.ingestion_state ?? selectedCitation.ingestionState ?? undefined,
-            }}
-            isOpen={true}
-            onClose={() => {
-              setSelectedCitation(null);
-              setCitationSources([]);
-              setCurrentSourceIndex(0);
-            }}
-            onNext={handleNextCitation}
-            onPrevious={handlePreviousCitation}
-            onNewerVersion={handleNewerVersion}
-            hasNext={currentSourceIndex < citationSources.length - 1}
-            hasPrevious={currentSourceIndex > 0}
-            totalCitations={citationSources.length}
-            currentCitationIndex={currentSourceIndex}
-          />
-        ) : null}
+          ) : null}
+        </div>
       </div>
+      <div className="composer px-4 py-4 sm:px-6 sm:py-5">
+        <div className="box mx-auto max-w-[720px] border border-line-strong rounded-lg bg-surface p-3 focus-within:border-focus">
+          <label className="sr-only" htmlFor="question">
+            {messages.ask.empty}
+          </label>
+          <textarea
+            id="question"
+            data-shell-question
+            aria-label="Question"
+            placeholder={messages.ask.empty}
+            value={question}
+            onChange={(event) => setQuestion(event.target.value)}
+            onKeyDown={handleKeyDown}
+            rows={2}
+            disabled={streaming}
+            className="w-full resize-none border-0 bg-transparent text-base text-primary outline-none disabled:opacity-50"
+          />
+          <div className="boxbar flex items-center gap-2 mt-2">
+            <span className="fchip inline-flex items-center gap-1.5 h-7 rounded-full border border-line bg-surface px-2.5 text-[12px] text-secondary">
+              {scopeLine}
+            </span>
+            <button
+              type="button"
+              className="send ml-auto size-9 rounded-md bg-inverse text-inverse-text place-items-center"
+              aria-label="Send question"
+              disabled={streaming || !question.trim()}
+              onClick={() => void sendMessage(question)}
+            >
+              {streaming ? (
+                <StopIcon className="size-4" />
+              ) : (
+                <SendIcon className="size-4" />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+      {selectedCitation ? (
+        <SourceViewer
+          citation={{
+            document_id: selectedCitation.document_id ?? selectedCitation.documentId ?? '',
+            citation_id: selectedCitation.citation_id ?? selectedCitation.id ?? '',
+            document_title: citationDocumentName(selectedCitation),
+            document_version: selectedCitation.version ?? undefined,
+            page_number:
+              (selectedCitation.page ??
+                selectedCitation.page_number ??
+                selectedCitation.pageNumber) ?? undefined,
+            table_id:
+              (selectedCitation.table_id ??
+                selectedCitation.tableId ??
+                selectedCitation.table) ?? undefined,
+            category: selectedCitation.category ?? selectedCitation.document_category ?? undefined,
+            period: selectedCitation.period ?? selectedCitation.reporting_period ?? undefined,
+            document_status:
+              selectedCitation.status ??
+              selectedCitation.state ??
+              selectedCitation.ingestion_state ??
+              selectedCitation.ingestionState ?? undefined,
+          }}
+          isOpen={true}
+          onClose={() => {
+            setSelectedCitation(null);
+            setCitationSources([]);
+            setCurrentSourceIndex(0);
+          }}
+          onNext={handleNextCitation}
+          onPrevious={handlePreviousCitation}
+          onNewerVersion={handleNewerVersion}
+          hasNext={currentSourceIndex < citationSources.length - 1}
+          hasPrevious={currentSourceIndex > 0}
+          totalCitations={citationSources.length}
+          currentCitationIndex={currentSourceIndex}
+        />
+      ) : null}
     </div>
   );
 }

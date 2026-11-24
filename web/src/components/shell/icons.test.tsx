@@ -1,5 +1,6 @@
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import type { ReactElement, SVGProps } from 'react';
 
 import {
   ChartIcon,
@@ -27,7 +28,7 @@ import {
  * stroke paths (the `sym()` definitions in `prototype/shell.js` and the
  * `<symbol>` blocks in `prototype/ask.html`), not a third-party icon set.
  */
-const PROTOTYPE_PATHS: Array<[string, (props: React.SVGProps<SVGSVGElement>) => React.ReactElement, string]> = [
+const PROTOTYPE_PATHS: Array<[string, (props: SVGProps<SVGSVGElement>) => ReactElement, string]> = [
   ['chat', ChatIcon, 'M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12z'],
   ['doc', DocIcon, 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6'],
   ['up', UploadIcon, 'M12 16V4M7 9l5-5 5 5M5 20h14'],

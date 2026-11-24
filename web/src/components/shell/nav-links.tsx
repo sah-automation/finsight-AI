@@ -1,28 +1,27 @@
 'use client';
 
-import {
-  ChartNoAxesCombined,
-  FileText,
-  LayoutDashboard,
-  MessageSquare,
-  Settings,
-  Upload,
-  type LucideIcon,
-} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
+import {
+  ChartIcon,
+  ChatIcon,
+  DashboardIcon,
+  DocIcon,
+  type ShellIcon,
+  UploadIcon,
+} from '@/components/shell/icons';
 import { navigationFor, type NavigationId } from '@/lib/auth/permissions';
 import { cn } from '@/lib/cn';
 import { messages } from '@/lib/messages';
 
-const icons: Record<NavigationId, LucideIcon> = {
-  ask: MessageSquare,
-  dashboard: LayoutDashboard,
-  charts: ChartNoAxesCombined,
-  documents: FileText,
-  upload: Upload,
-  settings: Settings,
+const icons: Record<NavigationId, ShellIcon> = {
+  ask: ChatIcon,
+  dashboard: DashboardIcon,
+  charts: ChartIcon,
+  documents: DocIcon,
+  upload: UploadIcon,
+  settings: ChatIcon,
 };
 
 export interface NavLinksProps {
@@ -41,7 +40,7 @@ export function NavLinks({ permissions, collapsed = false, onNavigate }: NavLink
 
   return (
     <nav aria-label={messages.navigation.primaryLabel}>
-      <ul className="space-y-1">
+      <ul className="flex flex-col gap-0.5">
         {items.map((item) => {
           const Icon = icons[item.id];
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -53,14 +52,14 @@ export function NavLinks({ permissions, collapsed = false, onNavigate }: NavLink
                 title={collapsed ? messages.navigation[item.id] : undefined}
                 onClick={onNavigate}
                 className={cn(
-                  'flex min-h-11 items-center gap-3 rounded-md px-3 text-sm transition-colors duration-150',
+                  'flex h-11 items-center gap-2 rounded-md px-3 text-sm transition-colors duration-150 sm:h-9',
                   collapsed && 'justify-center px-0',
                   active
-                    ? 'bg-accent-subtle font-medium text-accent'
+                    ? 'bg-subtle font-medium text-primary'
                     : 'text-secondary hover:bg-subtle hover:text-primary',
                 )}
               >
-                <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.5} />
+                <Icon className="size-4 shrink-0" />
                 {!collapsed ? <span>{messages.navigation[item.id]}</span> : null}
               </Link>
             </li>

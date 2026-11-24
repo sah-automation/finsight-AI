@@ -39,7 +39,7 @@ describe('Sidebar prototype chrome', () => {
     renderSidebar();
     expect(screen.getByText('F')).toHaveClass('size-6');
     expect(screen.getByText('FinSight AI')).toHaveClass('text-base');
-    expect(screen.getByText('Northwind Traders Ltd')).toBeInTheDocument();
+    expect(screen.getAllByText('Northwind Traders Ltd').length).toBeGreaterThan(0);
   });
 
   it('draws the bordered prototype search box with the command key hint', () => {

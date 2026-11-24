@@ -69,6 +69,8 @@ export const messages = {
     noMatchingCommands: 'No matching commands.',
     commandHint: 'Up and down to move, Enter to open, Esc to close',
     keyboardShortcuts: 'Keyboard shortcuts',
+    recentQuestions: 'Recent questions',
+    recentQuestionsLabel: 'Recent questions',
     shortcutHelp: {
       focusQuestion: 'Focus the question box (Ask page)',
       closePanels: 'Close a panel, menu or dialog',

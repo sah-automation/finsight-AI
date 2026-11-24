@@ -1,10 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { ChevronDown, Settings } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
+import { ChevronIcon, GearIcon } from '@/components/shell/icons';
 import { settingsSectionsFor } from '@/lib/auth/permissions';
 import { cn } from '@/lib/cn';
 import { messages } from '@/lib/messages';
@@ -29,7 +29,7 @@ export function SettingsNavigation({
   const sections = settingsSectionsFor(permissions);
 
   return (
-    <nav aria-label={messages.shell.settingsNavigationLabel} className="mt-1">
+    <nav aria-label={messages.shell.settingsNavigationLabel}>
       <button
         type="button"
         aria-label={messages.navigation.settings}
@@ -41,37 +41,42 @@ export function SettingsNavigation({
           setManuallyExpanded(!expanded);
         }}
         className={cn(
-          'flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-sm text-secondary hover:bg-subtle hover:text-primary',
+          'flex h-11 w-full items-center gap-2 rounded-md px-3 text-sm text-secondary hover:bg-subtle hover:text-primary sm:h-9',
           collapsed && 'justify-center px-0',
-          currentRouteIsSettings && 'bg-accent-subtle font-medium text-accent',
+          currentRouteIsSettings && 'font-medium text-primary',
         )}
       >
-        <Settings aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.5} />
-        {!collapsed ? <span>{messages.navigation.settings}</span> : null}
+        <GearIcon className="size-4 shrink-0" />
+        {!collapsed ? <span className="flex-1 text-left">{messages.navigation.settings}</span> : null}
         {!collapsed ? (
-          <ChevronDown
-            aria-hidden="true"
+          <ChevronIcon
             className={cn(
-              'ml-auto size-4 shrink-0 transition-transform',
-              expanded && 'rotate-180',
+              'size-3.5 shrink-0 transition-transform duration-150',
+              expanded && 'rotate-90',
             )}
-            strokeWidth={1.5}
           />
         ) : null}
       </button>
       {expanded ? (
-        <ul className="ml-5 border-l border-line pl-2">
-          {sections.map((section) => (
-            <li key={section.id}>
-              <Link
-                href={section.href}
-                onClick={onNavigate}
-                className="flex min-h-11 items-center rounded-md px-3 text-sm text-secondary hover:bg-subtle hover:text-primary"
-              >
-                {messages.shell.settingsSections[section.id]}
-              </Link>
-            </li>
-          ))}
+        <ul className="mt-0.5 ml-5 flex flex-col gap-0.5 border-l border-line pl-2">
+          {sections.map((section) => {
+            const active = pathname === section.href;
+            return (
+              <li key={section.id}>
+                <Link
+                  href={section.href}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={onNavigate}
+                  className={cn(
+                    'flex h-8 items-center rounded-md px-3 text-[13px] text-secondary hover:bg-subtle hover:text-primary',
+                    active && 'bg-subtle font-medium text-primary',
+                  )}
+                >
+                  {messages.shell.settingsSections[section.id]}
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </nav>

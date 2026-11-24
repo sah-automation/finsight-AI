@@ -96,7 +96,7 @@ export function CommandMenu({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-inverse/30 px-4 pt-[12vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-inverse/35 px-4 pt-[12vh]"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -105,7 +105,7 @@ export function CommandMenu({
         role="dialog"
         aria-modal="true"
         aria-label={messages.shell.commandMenu}
-        className="w-full max-w-[560px] overflow-hidden rounded-lg border border-line bg-surface shadow-popover"
+        className="w-full max-w-[560px] overflow-hidden rounded-xl border border-line bg-surface shadow-popover"
       >
         <input
           ref={inputRef}
@@ -124,13 +124,13 @@ export function CommandMenu({
             setActiveIndex(0);
           }}
           onKeyDown={handleKeyDown}
-          className="h-12 w-full border-b border-line px-4 text-base text-primary outline-none placeholder:text-muted"
+          className="h-[52px] w-full border-b border-line bg-transparent px-4 text-base text-primary placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
         />
         <ul
           id="shell-command-list"
           role="listbox"
           aria-label={messages.shell.commandMenu}
-          className="max-h-80 overflow-y-auto p-2"
+          className="max-h-[340px] overflow-y-auto p-1"
         >
           {filtered.map((command, index) => (
             <li
@@ -140,14 +140,14 @@ export function CommandMenu({
               aria-selected={index === activeIndexSafe}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => run(command)}
-              className={`flex min-h-11 cursor-pointer items-center justify-between rounded-md px-3 text-sm ${
+              className={`flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-2.5 text-sm ${
                 index === activeIndexSafe
-                  ? 'bg-accent-subtle text-primary'
+                  ? 'bg-subtle text-primary'
                   : 'text-secondary hover:bg-subtle'
               }`}
             >
               <span>{command.label}</span>
-              <small className="text-xs text-muted">
+              <small className="ml-auto text-xs text-muted">
                 {commandGroupLabel(command.group)}
               </small>
             </li>
@@ -158,7 +158,7 @@ export function CommandMenu({
             </li>
           ) : null}
         </ul>
-        <p className="border-t border-line px-4 py-2 text-xs text-muted">
+        <p className="border-t border-line px-4 py-2 text-xs leading-4 text-muted">
           {messages.shell.commandHint}
         </p>
         <form
