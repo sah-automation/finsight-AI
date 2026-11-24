@@ -57,6 +57,9 @@ describe('Shell command menu', () => {
     ]);
     expect(within(dialog).queryByRole('option', { name: /Upload document/ })).toBeNull();
     expect(within(dialog).queryByRole('option', { name: /Users/ })).toBeNull();
+    // Prototype `.cl li[aria-selected=true]` highlights with the grey token.
+    expect(options[0]).toHaveClass('bg-subtle');
+    expect(options[0]).not.toHaveClass('bg-accent-subtle');
   });
 
   it('opens from Search and shows the keyboard shortcut help', async () => {
@@ -77,6 +80,8 @@ describe('Shell command menu', () => {
     const shortcuts = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
     expect(within(shortcuts).getByText('Focus the question box (Ask page)')).toBeInTheDocument();
     expect(within(shortcuts).getByText('Open the command menu')).toBeInTheDocument();
+    // Prototype `.hp` renders each key in its own kbd chip.
+    expect(shortcuts.querySelector('td kbd')?.textContent).toBe('/');
   });
 
   it('opens the phone drawer, moves focus into it, and restores focus on Escape', async () => {

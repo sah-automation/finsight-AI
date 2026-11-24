@@ -28,4 +28,13 @@ describe('UserMenu', () => {
     expect(form).toHaveAttribute('action', '/api/auth/sign-out');
     expect(form).toHaveAttribute('method', 'post');
   });
+
+  it('paints the prototype light-grey avatar in the footer', () => {
+    render(<UserMenu user={USER as never} />);
+
+    const avatar = screen.getByText('A');
+    expect(avatar).toHaveClass('bg-subtle');
+    expect(avatar).toHaveClass('text-primary');
+    expect(avatar).not.toHaveClass('bg-inverse');
+  });
 });
