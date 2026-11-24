@@ -12,7 +12,10 @@ import { defineConfig } from '@playwright/test';
  * browser download is needed.
  */
 const PORT = Number(process.env.SNAPSHOT_PORT ?? 3210);
-const baseURL = `http://127.0.0.1:${PORT}`;
+// Must be `localhost`, not `127.0.0.1`: the dev server serves the page on both,
+// but only `localhost` hydrates (the HMR/asset handshake is rejected for
+// 127.0.0.1, so React never attaches the sign-in submit handler).
+const baseURL = `http://localhost:${PORT}`;
 
 export default defineConfig({
   testDir: './e2e',
