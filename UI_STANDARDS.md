@@ -35,6 +35,31 @@ What changed in v2: the final HTML prototype is now the visual source of truth. 
 
 ---
 
+## 0a. Authoritative prototype file references
+
+Every app screen maps to one or more prototype files. These are the binding visual sources for each route. The token parity test (section 4) and visual regression harness (section 14) use these files.
+
+| App route | Prototype files | What they govern |
+|---|---|---|
+| `/sign-in` | `login.html`, `styles.css` | Sign-in card, fields, messages, MFA entry point |
+| `/ask` | `ask.html`, `styles.css`, `shell.js` | Page bar, 720px column, composer, answer block, citation chips, source viewer, streaming states, empty state, Related questions |
+| `/permission-denied` | `not-allowed.html`, `shell.js` (`FS.deny`) | Full-page denial: lock icon, exact copy "You don't have access to this.", role body line, Go to {home} / Go back |
+| App shell (sidebar, top bar, drawer, command menu, shortcuts) | `shell.js`, `styles.css` | Collapsible sidebar, mobile drawer, command menu (`Cmd+K`), shortcuts dialog (`?`), user footer (avatar initials + user name + role), Recent questions slot (`#fs-slot`), search box with key hint |
+| `/documents` | `documents.html`, `styles.css` | Library/Recycle bin segmented control, filters, tables, detail drawer, empty states |
+| `/upload` | `upload.html`, `styles.css` | Upload type segmented control, category/period/status, drop zone, duplicate check, progress |
+| `/settings` | `settings.html`, `styles.css` | Five panes (Profile, Notifications, Users, Audit log, Cost view), tab bar on phones |
+| `/dashboard` | `dashboard.html`, `styles.css`, `charts.js` | KPI grid, metric drawer, trends, budget vs actual |
+| `/charts` | `charts.html`, `styles.css`, `charts.js` | Build panel, chart card, export, Chart/Table toggle |
+| `/reports` | `reports.html`, `styles.css` | Schedule cards, generate button, past reports table, preview drawer |
+
+**Contract tests:**
+- **Token parity** (`npm run test:unit` → `token_parity.test.ts`): verifies every colour, spacing, radius, elevation, type scale token matches `prototype/styles.css`.
+- **Prototype contract** (`npm run test:proto-contract` → `e2e/prototype-contract.spec.ts`): verifies DOM structure, user-facing text, SVG icon paths, and icon references match the prototype HTML.
+- **Visual regression** (`npm run test:visual-regression` → `e2e/visual-regression.spec.ts`): captures prototype and app screenshots at 390/768/1280px and asserts pixel diff ≤ 2%.
+- **Snapshots** (`npm run test:snapshots` → `e2e/snapshots.spec.ts`): captures app-only approved snapshots at 390/768/1280px with human sign-off in `web/snapshots/APPROVALS.md`.
+
+---
+
 ## 1. Design direction (what we are copying and why)
 
 We studied products that finance and research teams already trust. We take one lesson from each. We do not copy their branding.
