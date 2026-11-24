@@ -152,7 +152,7 @@ export const messages = {
     update: 'Update',
     category: 'Category',
     period: 'Period',
-    periodHint: 'YYYY-QX or YYYY-MM',
+    periodHint: '2026-Q3 or 2026-09',
     status: 'Status',
     draft: 'Draft',
     final: 'Final',

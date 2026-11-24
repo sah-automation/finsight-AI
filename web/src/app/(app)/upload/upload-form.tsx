@@ -630,11 +630,16 @@ export function UploadForm({
   }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={messages.navigation.upload}
-        description={messages.upload.headerSubtitle}
-      />
+    <div className="min-h-0 flex-1">
+      <header className="px-6 pb-6 pt-4 border-b border-border-subtle bg-surface">
+        <div className="max-w-[640px] mx-auto space-y-2">
+          <h1 className="text-xl font-semibold tracking-tight text-primary">{messages.navigation.upload}</h1>
+          <p className="text-[12px] leading-[16px] text-muted">{messages.upload.headerSubtitle}</p>
+        </div>
+      </header>
+
+      <div className="flex-1 overflow-auto px-6 pb-8">
+        <div className="max-w-[640px] mx-auto space-y-6">
 
       {generalError ? (
         <InlineNotice tone="error">
@@ -780,7 +785,7 @@ export function UploadForm({
               value={category}
               onChange={(event) => setCategory(event.target.value)}
               onBlur={handleFieldBlur}
-              className="min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-primary"
+              className="appearance-auto min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-primary"
               aria-label={messages.upload.category}
             >
               <option value="">{messages.upload.category}</option>
@@ -876,7 +881,7 @@ export function UploadForm({
             role="button"
             tabIndex={0}
             aria-label="Choose files to upload"
-            className={`flex flex-col items-center gap-2 rounded-md border-2 border-dashed p-6 text-center cursor-pointer transition-colors duration-150 ${
+            className={`flex flex-col items-center gap-2 rounded-md border-[1.5px] border-dashed p-6 text-center cursor-pointer transition-colors duration-150 ${
               dragOver
                 ? 'border-border-accent bg-accent-subtle'
                 : 'border-border-strong bg-canvas text-secondary'
@@ -896,9 +901,9 @@ export function UploadForm({
             </svg>
             <div>
               <b className="text-primary font-medium">
-                <span className="block">Drag files here</span>
-                <span className="text-secondary"> or choose from your computer</span>
-              </b>
+              Drag files here
+              <span className="text-secondary ml-1"> or choose from your computer</span>
+            </b>
             </div>
             <p className="text-xs text-secondary mt-[4px]">
               {messages.upload.allowedTypes}
@@ -1108,6 +1113,8 @@ export function UploadForm({
           <span>{messages.results.needsReview}</span>
         </InlineNotice>
       ) : null}
+        </div>
+      </div>
     </div>
   );
 }
