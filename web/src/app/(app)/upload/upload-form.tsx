@@ -183,6 +183,10 @@ export function UploadForm({
   const [status, setStatus] = useState<string>('final');
   const [replaces, setReplaces] = useState<string>('');
   const [files, setFiles] = useState<File[]>([]);
+  // A file rejected at add time (bad type / too large) must survive submit-time
+  // revalidation: an empty `files` array alone shouldn't clobber it with the
+  // generic "choose a file" message.
+  const [fileAddRejection, setFileAddRejection] = useState<'fileTypeRejected' | 'fileTooLarge' | null>(null);
   // Form-owned errors: add-time file rejections and blur revalidation live here;
   // submit-time validation errors are written here by the hook via onValidationError.
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -208,7 +212,17 @@ export function UploadForm({
     [uploadType, allowedTypes, category, allowedCategories, period, status, replaces, files, allowedFiles, maxFileSize, user?.company_id],
   );
 
-  const validate = useCallback(() => validateUpload(buildValues()), [buildValues]);
+  const validate = useCallback(() => {
+    const next = validateUpload(buildValues());
+    // Keep an add-time file rejection (bad type / too large) rather than
+    // clobbering it with the generic "choose a file" message when the rejected
+    // file leaves `files` empty.
+    if (files.length === 0 && fileAddRejection) {
+      next.file = messages.upload[fileAddRejection];
+    }
+    setErrors(next);
+    return next;
+  }, [buildValues, files, fileAddRejection]);
 
   const directUpload = useCallback(
     async (fileToUpload: File, url: string, onProgress: (value: number) => void) => {
@@ -339,6 +353,7 @@ export function UploadForm({
         }
       }
       setFiles((prev) => [...prev, ...accepted]);
+      setFileAddRejection(rejection);
       setErrors((prev) => {
         const next = { ...prev };
         if (rejection) {
@@ -354,6 +369,7 @@ export function UploadForm({
 
   const removeFileAt = (index: number) => {
     setFiles((prev) => prev.filter((_, idx) => idx !== index));
+    setFileAddRejection(null);
     setErrors((prev) => {
       const next = { ...prev };
       delete next.file;

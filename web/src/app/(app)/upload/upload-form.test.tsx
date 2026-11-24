@@ -169,6 +169,20 @@ describe('UploadForm limits and copy (#387)', () => {
     ).toBeInTheDocument();
   });
 
+  it('keeps the add-time file rejection on submit instead of the generic required message', async () => {
+    const postUpload = mockFetch(() => jsonResponse({}));
+    renderForm();
+
+    dropFiles(['payload.exe']);
+    expect(screen.getByText(messages.upload.fileTypeRejected)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: messages.upload.submit }));
+
+    expect(screen.getByText(messages.upload.fileTypeRejected)).toBeInTheDocument();
+    expect(screen.queryByText(messages.upload.fileRequired)).toBeNull();
+    expect(postUpload).not.toHaveBeenCalled();
+  });
+
   it('shows the queued success copy once, without the raw document id', async () => {
     mockFetch((url, init) => {
       if (init?.method === 'PUT') return jsonResponse({});
