@@ -184,7 +184,8 @@ export function UploadForm({
   const [period, setPeriod] = useState<string>('');
   const [status, setStatus] = useState<string>('');
   const [replaces, setReplaces] = useState<string>('');
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileProgress, setFileProgress] = useState<number[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [phase, setPhase] = useState<
     'idle' | 'submitting' | 'duplicate' | 'uploading' | 'checking' | 'success' | 'error'
@@ -238,14 +239,21 @@ export function UploadForm({
     if (uploadType.toLowerCase() === 'update' && !replaces) {
       next.replaces = messages.upload.validationRequired;
     }
-    if (!file) {
+    if (files.length === 0) {
       next.file = messages.upload.validationRequired;
     } else {
-      const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-      if (allowedFiles.length > 0 && !allowedFiles.includes(ext)) {
-        next.file = messages.upload.scanRejected;
-      } else if (file.size > maxFileSize) {
-        next.file = messages.upload.error;
+      const badFile = files.find((f) => {
+        const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
+        if (allowedFiles.length > 0 && !allowedFiles.includes(ext)) return true;
+        if (f.size > maxFileSize) return true;
+        return false;
+      });
+      if (badFile) {
+        const ext = badFile.name.split('.').pop()?.toLowerCase() ?? '';
+        next.file =
+          allowedFiles.length > 0 && !allowedFiles.includes(ext)
+            ? messages.upload.scanRejected
+            : messages.upload.error;
       }
     }
     return next;
@@ -254,7 +262,7 @@ export function UploadForm({
     allowedFiles,
     allowedTypes,
     category,
-    file,
+    files,
     maxFileSize,
     period,
     replaces,
@@ -363,111 +371,141 @@ export function UploadForm({
       setNotice(null);
       setPhase('submitting');
       setProgress(0);
+      setFileProgress(files.map(() => 0));
 
       try {
-        const body: JsonRecord = {
-          company_id: user?.company_id,
-          document_category: category,
-          period,
-          status: status.toLowerCase(),
-          upload_type: uploadType.toLowerCase(),
-        };
-        if (uploadType.toLowerCase() === 'update' && replaces) {
-          body.replaces_document_id = replaces;
-        }
-        if (file) {
-          body.file = file.name;
-        }
-        if (forceBypass || bypassDuplicate) {
-          body.skip_duplicate = true;
-          body.force_new = true;
-        }
+        let firstDocumentId: string | null = null;
 
-        const response = await fetch(`${API_BASE_PATH}/upload`, {
-          method: 'POST',
-          credentials: 'same-origin',
-          cache: 'no-store',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify(body),
-        });
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i];
+          if (!f) continue;
 
-        if (isPartitionError(response.status, await readBody(response))) {
-          const resultBody = await safeJson(response);
-          setPartitionMissing(true);
-          setPartitionMsg(
-            text((resultBody as JsonRecord)?.detail ?? (resultBody as JsonRecord)?.message) ??
-              messages.upload.partitionMissing,
-          );
-          setPhase('idle');
-          return;
-        }
+          const body: JsonRecord = {
+            company_id: user?.company_id,
+            document_category: category,
+            period,
+            status: status.toLowerCase(),
+            upload_type: uploadType.toLowerCase(),
+            file: f.name,
+          };
+          if (uploadType.toLowerCase() === 'update' && replaces) {
+            body.replaces_document_id = replaces;
+          }
+          if (forceBypass || bypassDuplicate) {
+            body.skip_duplicate = true;
+            body.force_new = true;
+          }
 
-        const payload = await safeJson(response);
-        if (!response.ok) {
-          throw new Error('upload_failed');
-        }
-
-        const record = (payload ?? {}) as JsonRecord;
-        if (record.partition_missing === true || record.partitionMissing === true) {
-          setPartitionMissing(true);
-          setPartitionMsg(
-            text(record.detail ?? record.message ?? record.partition_message) ??
-              messages.upload.partitionMissing,
-          );
-          setPhase('idle');
-          return;
-        }
-
-        const duplicate =
-          Boolean(record.duplicate ?? record.is_duplicate ?? record.suggest_update) &&
-          uploadType.toLowerCase() === 'new';
-
-        if (duplicate && !forceBypass && !bypassDuplicate) {
-          setDuplicateInfo({
-            documentId: text(record.suggested_document_id ?? record.document_id),
-            versionId: text(record.suggested_version_id),
+          const response = await fetch(`${API_BASE_PATH}/upload`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify(body),
           });
-          setPhase('duplicate');
-          return;
-        }
 
-        const documentId = text(record.document_id ?? record.documentId ?? record.id);
-        if (documentId) setResultDocumentId(documentId);
+          if (isPartitionError(response.status, await readBody(response))) {
+            const resultBody = await safeJson(response);
+            setPartitionMissing(true);
+            setPartitionMsg(
+              text((resultBody as JsonRecord)?.detail ?? (resultBody as JsonRecord)?.message) ??
+                messages.upload.partitionMissing,
+            );
+            setPhase('idle');
+            return;
+          }
 
-        const uploadUrl = text(
-          record.upload_url ??
-            record.presigned_url ??
-            record.url ??
-            record.link ??
-            (typeof record.upload_url === 'object' ? undefined : undefined),
-        );
-        const presignedObject =
-          record.upload_url && typeof record.upload_url === 'object'
-            ? (record.upload_url as JsonRecord)
-            : record.presigned_url && typeof record.presigned_url === 'object'
-              ? (record.presigned_url as JsonRecord)
-              : null;
-        const resolvedUrl = uploadUrl ?? text(presignedObject?.url ?? presignedObject?.href ?? presignedObject?.upload_url);
+          const payload = await safeJson(response);
+          if (!response.ok) {
+            throw new Error('upload_failed');
+          }
 
-        if (file && resolvedUrl) {
+          const record = (payload ?? {}) as JsonRecord;
+          if (record.partition_missing === true || record.partitionMissing === true) {
+            setPartitionMissing(true);
+            setPartitionMsg(
+              text(record.detail ?? record.message ?? record.partition_message) ??
+                messages.upload.partitionMissing,
+            );
+            setPhase('idle');
+            return;
+          }
+
+          // Duplicate check only on the first file: all files share the same
+          // category and period, so a duplicate on one is a duplicate on all.
+          if (i === 0) {
+            const duplicate =
+              Boolean(record.duplicate ?? record.is_duplicate ?? record.suggest_update) &&
+              uploadType.toLowerCase() === 'new';
+
+            if (duplicate && !forceBypass && !bypassDuplicate) {
+              setDuplicateInfo({
+                documentId: text(record.suggested_document_id ?? record.document_id),
+                versionId: text(record.suggested_version_id),
+              });
+              setPhase('duplicate');
+              return;
+            }
+
+            firstDocumentId = text(record.document_id ?? record.documentId ?? record.id) ?? null;
+            if (firstDocumentId) setResultDocumentId(firstDocumentId);
+          }
+
+          const uploadUrl = text(
+            record.upload_url ??
+              record.presigned_url ??
+              record.url ??
+              record.link ??
+              (typeof record.upload_url === 'object' ? undefined : undefined),
+          );
+          const presignedObject =
+            record.upload_url && typeof record.upload_url === 'object'
+              ? (record.upload_url as JsonRecord)
+              : record.presigned_url && typeof record.presigned_url === 'object'
+                ? (record.presigned_url as JsonRecord)
+                : null;
+          const resolvedUrl = uploadUrl ?? text(presignedObject?.url ?? presignedObject?.href ?? presignedObject?.upload_url);
+
+          // Upload this file, reporting per-file progress.
           setPhase('uploading');
-          await directUpload(file, resolvedUrl, (value) => setProgress(value));
-        } else {
-          setProgress(100);
+          setFileProgress((prev) => {
+            const next = [...prev];
+            next[i] = 10;
+            return next;
+          });
+          if (f && resolvedUrl) {
+            await directUpload(f, resolvedUrl, (value) => {
+              setFileProgress((prev) => {
+                const next = [...prev];
+                next[i] = value;
+                return next;
+              });
+              setProgress(((i + value / 100) / files.length) * 100);
+            });
+          }
+          setFileProgress((prev) => {
+            const next = [...prev];
+            next[i] = 100;
+            return next;
+          });
+
+          // Poll the document's ingestion state after each file lands.
+          setPhase('checking');
+          setIngestionState('processing');
+          const docId =
+            i === 0 ? firstDocumentId : text(record.document_id ?? record.documentId ?? record.id);
+          if (docId) {
+            await pollDocument(docId);
+          } else {
+            await delay(300);
+            setIngestionState('ready');
+          }
         }
 
-        setPhase('checking');
-        setIngestionState('processing');
-        if (documentId) {
-          await pollDocument(documentId);
-        } else {
-          await delay(300);
-          setIngestionState('ready');
-        }
-
+        setProgress(100);
         setPhase('success');
         setNotice(messages.upload.success);
-        if (documentId && onUploaded) onUploaded(documentId);
+        if (firstDocumentId && onUploaded) onUploaded(firstDocumentId);
       } catch {
         setPhase('error');
         setGeneralError(messages.upload.error);
@@ -476,7 +514,7 @@ export function UploadForm({
     [
       bypassDuplicate,
       category,
-      file,
+      files,
       partitionMissing,
       period,
       replaces,
@@ -661,14 +699,78 @@ export function UploadForm({
           <span className="text-sm font-medium text-primary">{messages.upload.file}</span>
           <input
             type="file"
+            multiple
             accept={allowedFiles.map((ext) => `.${ext}`).join(',')}
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            onChange={(event) => {
+              const added = [...(event.target.files ?? [])];
+              setFiles((prev) => [...prev, ...added]);
+              event.target.value = '';
+            }}
             onBlur={handleFieldBlur}
             aria-label={messages.upload.file}
           />
           <p className="text-xs text-secondary">{messages.upload.allowedTypes}</p>
           {errors.file ? <p className="text-sm text-negative">{errors.file}</p> : null}
         </label>
+
+        {files.length > 0 ? (
+          <div className="space-y-2">
+            <span className="text-sm font-medium text-primary">Selected files</span>
+            <ul className="divide-y divide-line-strong">
+              {files.map((f, i) => {
+                const sizeMB = (f.size / 1048576).toFixed(1) + ' MB';
+                const p = fileProgress[i] ?? 0;
+                return (
+                  <li
+                    key={`${f.name}-${i}-${f.size}`}
+                    className="rounded-md border border-line-strong bg-surface p-3 flex items-center gap-3"
+                  >
+                    <div className="flex-none">
+                      <svg
+                        className="w-5 h-5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        aria-hidden="true"
+                      >
+                        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                        <path d="M14 3v5h5" />
+                        <path d="M9 13h6" />
+                        <path d="M9 17h6" />
+                      </svg>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium text-primary truncate" title={f.name}>
+                        {f.name}
+                      </div>
+                      <div className="text-xs text-secondary">{sizeMB}</div>
+                      {p > 0 && p < 100 ? (
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-subtle mt-1.5">
+                          <div
+                            className="h-full bg-accent transition-all"
+                            style={{ width: `${Math.max(0, Math.min(100, p))}%` }}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                    <button
+                      type="button"
+                      className="ib p-1 hover:bg-subtle rounded-md text-secondary"
+                      onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== i))}
+                      aria-label={`Remove ${f.name}`}
+                    >
+                      <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                        <path d="M6 6l12 12" />
+                        <path d="M18 6 6 18" />
+                      </svg>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
 
         {(phase === 'submitting' || phase === 'uploading' || phase === 'checking') ? (
           <div role="progressbar" aria-label={messages.upload.progressLabel} aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} className="space-y-2">

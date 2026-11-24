@@ -54,6 +54,18 @@ test('sign-in screen', async ({ page }) => {
   await capture(page, 'sign-in');
 });
 
+test('upload screen', async ({ page }) => {
+  await signIn(page, 'admin@testcompany.com', 'YourPassword123!');
+  await page.goto('/upload');
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Upload' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Update', exact: true })).toBeVisible();
+
+  await settle(page);
+  await capture(page, 'upload');
+});
+
 test('app shell', async ({ page }) => {
   await signIn(page, 'admin@testcompany.com', 'YourPassword123!');
   await expect(page).toHaveURL(/\/ask$/);

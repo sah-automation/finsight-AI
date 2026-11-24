@@ -20,6 +20,7 @@ until its row is updated here.
 | Sign in | `sign-in/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-24 | Google Chrome 158.0.8127.36 (macOS) |
 | App shell (signed in, Ask) | `app-shell/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-24 | Google Chrome 158.0.8127.36 (macOS) |
 | Access denied (forbidden URL) | `access-denied/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-24 | Google Chrome 158.0.8127.36 (macOS) |
+| Upload | `upload/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-24 | Google Chrome 158.0.8127.36 (macOS) |
 
 Notes on these captures:
 
