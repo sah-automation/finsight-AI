@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { InlineNotice } from '@/components/ui/inline-notice';
-import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { cn } from '@/lib/cn';
 import type { CurrentUser } from '@/lib/auth/current-user';
@@ -699,10 +698,11 @@ export function UploadForm({
         className="mx-auto flex max-w-[640px] flex-col gap-5 rounded-lg border border-line bg-surface p-6 max-sm:p-4"
       >
         <div className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium text-primary">{messages.upload.uploadType}</span>
+          <span id="upload-type-label" className="text-sm font-medium text-primary">
+            {messages.upload.uploadType}
+          </span>
           <div
             role="radiogroup"
-            aria-label={messages.upload.uploadType}
             className="grid grid-cols-2 rounded-md bg-subtle p-[3px] gap-[3px] max-w-[280px]"
             aria-labelledby="upload-type-label"
           >
@@ -728,9 +728,6 @@ export function UploadForm({
               </label>
             ))}
           </div>
-          <span className="sr-only" id="upload-type-label">
-            {messages.upload.uploadType}
-          </span>
           {errors.uploadType ? (
             <p className="text-xs text-negative">{errors.uploadType}</p>
           ) : null}
@@ -738,16 +735,16 @@ export function UploadForm({
 
         {uploadType.toLowerCase() === 'update' ? (
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium text-primary" htmlFor="rep">
+            <label className="text-sm font-medium text-primary" htmlFor="replaces">
               {messages.upload.replaces}
             </label>
             <input
-              id="rep"
+              id="replaces"
               list="docs"
               value={replaces}
               onChange={(event) => setReplaces(event.target.value)}
               onBlur={handleFieldBlur}
-              className="min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-primary placeholder:text-muted"
+              className="min-h-11 shell:min-h-10 w-full rounded-md border border-line-strong bg-surface px-3 text-base shell:text-sm text-primary placeholder:text-muted"
               placeholder={messages.upload.replacesPlaceholder}
               autoComplete="off"
             />
@@ -769,16 +766,15 @@ export function UploadForm({
 
         <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium text-primary" htmlFor="cat">
+            <label className="text-sm font-medium text-primary" htmlFor="category">
               {messages.upload.category}
             </label>
             <select
-              id="cat"
+              id="category"
               value={category}
               onChange={(event) => setCategory(event.target.value)}
               onBlur={handleFieldBlur}
-              className="appearance-auto min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-primary"
-              aria-label={messages.upload.category}
+              className="appearance-auto min-h-11 shell:min-h-10 w-full rounded-md border border-line-strong bg-surface px-3 text-base shell:text-sm text-primary"
             >
               <option value="">{messages.upload.categoryPlaceholder}</option>
               {allowedCategories.map((item) => (
@@ -792,17 +788,17 @@ export function UploadForm({
             ) : null}
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium text-primary" htmlFor="per">
+            <label className="text-sm font-medium text-primary" htmlFor="period">
               {messages.upload.period}
             </label>
-            <Input
-              id="per"
+            <input
+              id="period"
               type="text"
               value={period}
               placeholder={messages.upload.periodHint}
               onChange={(event) => setPeriod(event.target.value)}
               onBlur={handleFieldBlur}
-              aria-label={messages.upload.period}
+              className="min-h-11 shell:min-h-10 w-full rounded-md border border-line-strong bg-surface px-3 text-base shell:text-sm text-primary placeholder:text-muted focus-visible:border-focus focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             />
             <span className="text-xs text-muted">
               {messages.upload.periodHelper}
@@ -814,10 +810,11 @@ export function UploadForm({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium text-primary">{messages.upload.status}</span>
+          <span id="status-label" className="text-sm font-medium text-primary">
+            {messages.upload.status}
+          </span>
           <div
             role="radiogroup"
-            aria-label={messages.upload.status}
             className="grid grid-cols-2 rounded-md bg-subtle p-[3px] gap-[3px] max-w-[240px]"
             aria-labelledby="status-label"
           >
@@ -847,9 +844,6 @@ export function UploadForm({
               );
             })}
           </div>
-          <span className="sr-only" id="status-label">
-            {messages.upload.status}
-          </span>
           {errors.status ? (
             <p className="text-xs text-negative">{errors.status}</p>
           ) : null}

@@ -825,7 +825,7 @@ export function AskScreen({
           <div className="boxbar flex items-center gap-2 mt-2">
             <button
               type="button"
-              className="send ml-auto size-9 rounded-md bg-inverse text-inverse-text place-items-center"
+              className="send ml-auto grid size-9 place-items-center rounded-md bg-inverse text-inverse-text"
               aria-label="Send question"
               disabled={streaming || !question.trim()}
               onClick={() => void sendMessage(question)}

@@ -103,7 +103,7 @@ export const messages = {
     goBack: 'Go back',
   },
   ask: {
-    empty: 'Ask a question about this company’s documents.',
+    empty: 'What would you like to know?',
     placeholder: 'Ask about your documents',
   },
   documents: {

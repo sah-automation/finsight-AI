@@ -43,6 +43,10 @@ describe('approved messages', () => {
     );
   });
 
+  it('holds the ask empty-state copy verbatim', () => {
+    expect(messages.ask.empty).toBe('What would you like to know?');
+  });
+
   it('holds the access-denied copy verbatim', () => {
     expect(messages.permission.denied).toBe("You don’t have access to this.");
   });
