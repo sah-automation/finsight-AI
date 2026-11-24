@@ -183,7 +183,7 @@ export function UploadForm({
   const [uploadType, setUploadType] = useState<string>(allowedTypes[0] ?? 'new');
   const [category, setCategory] = useState<string>('');
   const [period, setPeriod] = useState<string>('');
-  const [status, setStatus] = useState<string>('');
+  const [status, setStatus] = useState<string>('final');
   const [replaces, setReplaces] = useState<string>('');
   const [files, setFiles] = useState<File[]>([]);
   const [fileProgress, setFileProgress] = useState<number[]>([]);
@@ -592,19 +592,19 @@ export function UploadForm({
           title={messages.navigation.upload}
           description={messages.upload.partitionMissing}
         />
-        <div className="max-w-[640px] mx-auto">
+        <div className="mx-auto max-w-[640px]">
           <div
-            className="flex items-start gap-3 rounded-md border border-border-subtle bg-warning-subtle p-4 text-sm text-warning"
+            className="flex items-start gap-3 rounded-md border border-warning-border bg-warning-subtle p-4 text-sm text-warning"
             role="alert"
           >
             <span>{partitionMsg}</span>
           </div>
           <div className="mt-4 flex justify-end gap-2">
             <a
-              href="documents.html"
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border-strong bg-surface px-4 text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60 hover:bg-subtle"
+              href="/documents"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60 hover:bg-subtle"
             >
-              Back to Documents
+              {messages.upload.backToDocuments}
             </a>
           </div>
         </div>
@@ -620,26 +620,18 @@ export function UploadForm({
       </div>
     );
   }
-  if (!uploadAllowed) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title={messages.navigation.upload} />
-        <EmptyState title={messages.permission.denied} />
-      </div>
-    );
-  }
 
   return (
-    <div className="min-h-0 flex-1">
-      <header className="px-6 pb-6 pt-4 border-b border-border-subtle bg-surface">
-        <div className="max-w-[640px] mx-auto space-y-2">
-          <h1 className="text-xl font-semibold tracking-tight text-primary">{messages.navigation.upload}</h1>
-          <p className="text-[12px] leading-[16px] text-muted">{messages.upload.headerSubtitle}</p>
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="mb-6 border-b border-line bg-surface px-4 py-4 sm:px-6">
+        <h1 className="text-xl font-semibold tracking-[-0.01em] text-primary">
+          {messages.upload.title}
+        </h1>
+        <p className="mt-0.5 text-xs text-muted">{messages.upload.headerSubtitle}</p>
       </header>
 
-      <div className="flex-1 overflow-auto px-6 pb-8">
-        <div className="max-w-[640px] mx-auto space-y-6">
+      <div className="flex-1 overflow-auto">
+        <div className="mx-auto flex max-w-[640px] flex-col gap-6">
 
       {generalError ? (
         <InlineNotice tone="error">
@@ -655,7 +647,7 @@ export function UploadForm({
 
       {duplicateInfo ? (
         <div
-          className="flex flex-col gap-3 rounded-md border border-border-subtle bg-warning-subtle p-4"
+          className="flex flex-col gap-3 rounded-md border border-warning-border bg-warning-subtle p-4"
           role="alert"
         >
           <div className="flex items-center gap-2 font-semibold text-warning">
@@ -704,9 +696,9 @@ export function UploadForm({
           void fetchUpload(bypassDuplicate);
         }}
         noValidate
-        className="max-w-[640px] mx-auto rounded-lg border border-border-subtle bg-surface p-6 flex flex-col gap-5"
+        className="mx-auto flex max-w-[640px] flex-col gap-5 rounded-lg border border-line bg-surface p-6 max-sm:p-4"
       >
-        <div className="space-y-2">
+        <div className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-primary">{messages.upload.uploadType}</span>
           <div
             role="radiogroup"
@@ -718,7 +710,7 @@ export function UploadForm({
               <label
                 key={type}
                 className={cn(
-                  'flex items-center justify-center py-[7px] rounded-md cursor-pointer transition-colors duration-150 text-sm font-medium',
+                  'flex items-center justify-center rounded-[6px] py-[7px] cursor-pointer transition-colors duration-150 text-sm font-medium',
                   uploadType.toLowerCase() === type.toLowerCase()
                     ? 'bg-surface text-primary shadow-[0_0_0_1px_var(--border-subtle)]'
                     : 'text-secondary',
@@ -740,12 +732,12 @@ export function UploadForm({
             {messages.upload.uploadType}
           </span>
           {errors.uploadType ? (
-            <p className="text-sm text-negative">{errors.uploadType}</p>
+            <p className="text-xs text-negative">{errors.uploadType}</p>
           ) : null}
         </div>
 
         {uploadType.toLowerCase() === 'update' ? (
-          <div className="space-y-2">
+          <div className="flex flex-col gap-1.5">
             <label className="text-sm font-medium text-primary" htmlFor="rep">
               {messages.upload.replaces}
             </label>
@@ -755,8 +747,8 @@ export function UploadForm({
               value={replaces}
               onChange={(event) => setReplaces(event.target.value)}
               onBlur={handleFieldBlur}
-              className="min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-primary"
-              placeholder="Search by name"
+              className="min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-primary placeholder:text-muted"
+              placeholder={messages.upload.replacesPlaceholder}
               autoComplete="off"
             />
             <datalist id="docs">
@@ -766,17 +758,17 @@ export function UploadForm({
                 </option>
               ))}
             </datalist>
-            <span className="text-xs text-secondary">
-              Choose the document this upload replaces.
+            <span className="text-xs text-muted">
+              {messages.upload.replacesHint}
             </span>
             {errors.replaces ? (
-              <p className="text-sm text-negative">{errors.replaces}</p>
+              <p className="text-xs text-negative">{errors.replaces}</p>
             ) : null}
           </div>
         ) : null}
 
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
+          <div className="flex flex-col gap-1.5">
             <label className="text-sm font-medium text-primary" htmlFor="cat">
               {messages.upload.category}
             </label>
@@ -788,7 +780,7 @@ export function UploadForm({
               className="appearance-auto min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-primary"
               aria-label={messages.upload.category}
             >
-              <option value="">{messages.upload.category}</option>
+              <option value="">{messages.upload.categoryPlaceholder}</option>
               {allowedCategories.map((item) => (
                 <option key={item} value={item}>
                   {item}
@@ -796,10 +788,10 @@ export function UploadForm({
               ))}
             </select>
             {errors.category ? (
-              <p className="text-sm text-negative">{errors.category}</p>
+              <p className="text-xs text-negative">{errors.category}</p>
             ) : null}
           </div>
-          <div className="space-y-2">
+          <div className="flex flex-col gap-1.5">
             <label className="text-sm font-medium text-primary" htmlFor="per">
               {messages.upload.period}
             </label>
@@ -812,16 +804,16 @@ export function UploadForm({
               onBlur={handleFieldBlur}
               aria-label={messages.upload.period}
             />
-            <span className="text-xs text-secondary">
-              Use 2026-Q3 for a quarter or 2026-09 for a month.
+            <span className="text-xs text-muted">
+              {messages.upload.periodHelper}
             </span>
             {errors.period ? (
-              <p className="text-sm text-negative">{errors.period}</p>
+              <p className="text-xs text-negative">{errors.period}</p>
             ) : null}
           </div>
         </div>
 
-        <div className="space-y-2">
+        <div className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-primary">{messages.upload.status}</span>
           <div
             role="radiogroup"
@@ -836,7 +828,7 @@ export function UploadForm({
                 <label
                   key={statusValue}
                   className={cn(
-                    'flex items-center justify-center py-[7px] rounded-md cursor-pointer transition-colors duration-150 text-sm font-medium',
+                    'flex items-center justify-center rounded-[6px] py-[7px] cursor-pointer transition-colors duration-150 text-sm font-medium',
                     status.toLowerCase() === statusValue
                       ? 'bg-surface text-primary shadow-[0_0_0_1px_var(--border-subtle)]'
                       : 'text-secondary',
@@ -859,11 +851,11 @@ export function UploadForm({
             {messages.upload.status}
           </span>
           {errors.status ? (
-            <p className="text-sm text-negative">{errors.status}</p>
+            <p className="text-xs text-negative">{errors.status}</p>
           ) : null}
         </div>
 
-        <div className="space-y-2">
+        <div className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-primary">{messages.upload.file}</span>
           <div
             ref={dropZoneRef}
@@ -880,15 +872,15 @@ export function UploadForm({
             onDrop={handleDrop}
             role="button"
             tabIndex={0}
-            aria-label="Choose files to upload"
-            className={`flex flex-col items-center gap-2 rounded-md border-[1.5px] border-dashed p-6 text-center cursor-pointer transition-colors duration-150 ${
+            aria-label={messages.upload.chooseFiles}
+            className={`flex cursor-pointer flex-col items-center rounded-md border-[1.5px] border-dashed p-6 text-center transition-colors duration-150 hover:border-accent hover:bg-accent-subtle ${
               dragOver
-                ? 'border-border-accent bg-accent-subtle'
-                : 'border-border-strong bg-canvas text-secondary'
+                ? 'border-accent bg-accent-subtle'
+                : 'border-line-strong bg-canvas text-secondary'
             }`}
           >
             <svg
-              className="size-6 shrink-0"
+              className="mb-2 size-6 shrink-0"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -900,12 +892,10 @@ export function UploadForm({
               <path d="M12 16V4M7 9l5-5 5 5M5 20h14" />
             </svg>
             <div>
-              <b className="text-primary font-medium">
-              Drag files here
-              <span className="text-secondary ml-1"> or choose from your computer</span>
-            </b>
+              <b className="font-medium text-primary">{messages.upload.dragFilesHere}</b>
+              <span className="text-secondary">{messages.upload.orChooseFiles}</span>
             </div>
-            <p className="text-xs text-secondary mt-[4px]">
+            <p className="mt-1 text-xs text-secondary">
               {messages.upload.allowedTypes}
             </p>
           </div>
@@ -920,7 +910,7 @@ export function UploadForm({
             aria-label={messages.upload.file}
           />
           {errors.file ? (
-            <p className="text-sm text-negative">{errors.file}</p>
+            <p className="text-xs text-negative">{errors.file}</p>
           ) : null}
           {files.length > 0 ? (
             <ul className="list-none p-0 flex flex-col gap-2">
@@ -930,7 +920,7 @@ export function UploadForm({
                 return (
                   <li
                     key={`${f.name}-${i}-${f.size}`}
-                    className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-3 items-center rounded-md border border-border-subtle bg-surface p-3"
+                    className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-3 items-center rounded-md border border-line bg-surface p-3"
                   >
                     <div className="flex-none">
                       <svg
@@ -956,7 +946,7 @@ export function UploadForm({
                       <div className="text-xs text-secondary">{sizeMB}</div>
                       {p > 0 && p < 100 ? (
                         <div
-                          className="h-[4px] w-full overflow-hidden rounded-[2px] bg-subtle mt-6"
+                          className="h-[4px] w-full overflow-hidden rounded-[2px] bg-subtle mt-1.5"
                         >
                           <div
                             className="h-full bg-accent transition-all duration-150"
@@ -1042,10 +1032,10 @@ export function UploadForm({
 
         <div className="flex justify-end gap-2">
           <a
-            href="documents.html"
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border-strong bg-surface px-4 text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60 hover:bg-subtle"
+            href="/documents"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60 hover:bg-subtle"
           >
-            Cancel
+            {messages.upload.cancel}
           </a>
           <Button
             type="submit"
@@ -1071,7 +1061,7 @@ export function UploadForm({
       {phase === 'success' ? (
         <div className="flex flex-col gap-3">
           <div
-            className="flex items-start gap-3 rounded-md p-3 border border-border-subtle bg-info-subtle text-sm text-info"
+            className="flex items-start gap-3 rounded-md p-3 border border-info-border bg-info-subtle text-sm text-info"
             role="status"
           >
             <svg
@@ -1093,10 +1083,10 @@ export function UploadForm({
           </div>
           <div className="flex justify-end gap-2">
             <a
-              href="documents.html"
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border-inverse bg-inverse text-inverse-text px-4 text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus hover:opacity-90"
+              href="/documents"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-inverse bg-inverse text-inverse-text px-4 text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus hover:opacity-90"
             >
-              View in Documents
+              {messages.upload.viewInDocuments}
             </a>
           </div>
         </div>

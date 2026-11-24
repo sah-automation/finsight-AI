@@ -34,8 +34,10 @@
   --color-negative-subtle: var(--negative-subtle);
   --color-warning: var(--warning);
   --color-warning-subtle: var(--warning-subtle);
+  --color-warning-border: var(--warning-border);
   --color-info: var(--info);
   --color-info-subtle: var(--info-subtle);
+  --color-info-border: var(--info-border);
 
   --radius-sm: var(--r-sm);
   --radius-md: var(--r-md);
@@ -97,8 +99,10 @@
   --negative-subtle: #fef3f2;
   --warning: #b54708;
   --warning-subtle: #fffaeb;
+  --warning-border: #fedf89;
   --info: #175cd3;
   --info-subtle: #eff8ff;
+  --info-border: #b2ddff;
 
   /* Spacing (4px grid), radius and elevation */
   --s1: 4px;

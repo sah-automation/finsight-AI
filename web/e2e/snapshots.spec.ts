@@ -58,7 +58,7 @@ test('upload screen', async ({ page }) => {
   await signIn(page, 'admin@testcompany.com', 'YourPassword123!');
   await page.goto('/upload');
 
-  await expect(page.getByRole('heading', { level: 1, name: 'Upload' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Upload document' })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'New', exact: true })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Update', exact: true })).toBeVisible();
 

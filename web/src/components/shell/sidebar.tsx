@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 
 import { ChevronIcon, MenuIcon, SearchIcon } from '@/components/shell/icons';
 import { devMockRecentQuestions } from '@/lib/dev-mock-questions';
@@ -35,6 +36,10 @@ export function Sidebar({
   onToggleCollapsed,
 }: SidebarProps) {
   const commandKey = useCommandKey();
+  const pathname = usePathname();
+  // The prototype fills the sidebar slot with recent questions only from
+  // ask.html; every other screen leaves it empty.
+  const onAskRoute = pathname === '/' || pathname === '/ask' || pathname.startsWith('/ask/');
 
   return (
     <aside
@@ -92,7 +97,7 @@ export function Sidebar({
           collapsed={collapsed}
           onExpandSidebar={onExpandSidebar}
         />
-        {collapsed ? null : (
+        {collapsed || !onAskRoute ? null : (
           <RecentQuestions />
         )}
       </div>
