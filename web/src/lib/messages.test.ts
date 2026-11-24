@@ -47,6 +47,31 @@ describe('approved messages', () => {
     expect(messages.ask.empty).toBe('What would you like to know?');
   });
 
+  it('holds the upload queued copy verbatim (prototype upload.html)', () => {
+    expect(messages.upload.success).toBe(
+      'Your upload is queued. It will show as Ready when processing finishes.',
+    );
+  });
+
+  it('builds the duplicate body with file, category, period and version', () => {
+    expect(
+      messages.upload.duplicateBody('Q3 Management Report', 'Board report', '2026-Q3', '2'),
+    ).toBe(
+      '“Q3 Management Report” (Board report, 2026-Q3, version 2) already exists. Update it instead?',
+    );
+    expect(
+      messages.upload.duplicateBody('Q3', 'Board report', '2026-Q3', null),
+    ).toContain('version 1');
+  });
+
+  it('humanises raw category values for display only', () => {
+    expect(messages.upload.categoryDisplayName('BOARD_REPORT')).toBe('Board report');
+    expect(messages.upload.categoryDisplayName('financial-statement')).toBe(
+      'Financial statement',
+    );
+    expect(messages.upload.categoryDisplayName('Board report')).toBe('Board report');
+  });
+
   it('holds the access-denied copy verbatim', () => {
     expect(messages.permission.denied).toBe("You don’t have access to this.");
   });

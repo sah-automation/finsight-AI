@@ -5,6 +5,8 @@
  * come from this module. Components never render raw API or Cognito text.
  */
 
+import { formatFileSize } from '@/lib/upload/limits';
+
 export type SignInErrorCode =
   | 'invalid_credentials'
   | 'account_locked'
@@ -175,12 +177,29 @@ export const messages = {
     scanRejected: 'Scanned files can’t be read in this setup. Please upload a digital file.',
     scanRejectedVirus: 'This file was rejected during security scanning.',
     duplicateTitle: 'This looks like an existing document.',
+    duplicateBody: (
+      fileName: string,
+      category: string,
+      period: string,
+      version: string | null,
+    ) =>
+      `“${fileName}” (${category}, ${period}, version ${version ?? '1'}) already exists. Update it instead?`,
     updateExisting: 'Update the existing one',
     uploadAsNew: 'Upload as new anyway',
     partitionMissing: 'This company isn’t set up for uploads yet. Please contact your administrator.',
-    success: 'Upload complete.',
+    success: 'Your upload is queued. It will show as Ready when processing finishes.',
     error: 'Upload failed. Please try again.',
     validationRequired: 'Required',
+    fileRequired: 'Choose at least one file to upload.',
+    fileTypeRejected: 'This file type isn’t allowed.',
+    fileTooLarge: 'This file is larger than the limit.',
+    fileSize: (bytes: number) => formatFileSize(bytes),
+    removeFile: (name: string) => `Remove ${name}`,
+    categoryDisplayName: (raw: string) => {
+      const sentence = raw.trim().toLowerCase().replace(/[_-]+/g, ' ');
+      if (!sentence) return raw;
+      return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+    },
     allowedTypes: 'PDF, XLSX, XLS, CSV, DOCX. Up to 50 MB each.',
     progressLabel: 'Upload progress',
     storageUnavailable: 'Storage is unavailable. Please try again.',

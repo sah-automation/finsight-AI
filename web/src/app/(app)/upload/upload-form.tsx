@@ -12,6 +12,12 @@ import type { CurrentUser } from '@/lib/auth/current-user';
 import { capabilitiesFor, hasPermission } from '@/lib/auth/permissions';
 import { API_BASE_PATH } from '@/lib/api/client';
 import { messages } from '@/lib/messages';
+import { ACCEPTED_EXTENSIONS, MAX_FILE_SIZE_BYTES } from '@/lib/upload/limits';
+import {
+  fileRejection,
+  resolveDocumentId,
+  validateUpload,
+} from '@/lib/upload/validation';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -41,7 +47,6 @@ export interface UploadFormProps {
   onUploaded?: (documentId: string) => void;
 }
 
-const PERIOD_RE = /^\d{4}-(?:Q[1-4]|\d{2})$/;
 const TERMINAL_STATES = new Set(['ready', 'needs_review', 'failed', 'rejected', 'superseded', 'deleted']);
 
 function text(value: unknown): string | undefined {
@@ -163,15 +168,16 @@ export function UploadForm({
   const allowedFiles = useMemo(() => {
     const passed = asArray(allowedFileTypes);
     if (passed.length > 0) return passed.map((item) => item.toLowerCase());
-    // Allowed types and limits are contract-provided; do not invent defaults.
-    return [];
+    // Contract-provided values win; otherwise the single-source limits apply,
+    // so validation matches the copy shown next to the drop zone.
+    return [...ACCEPTED_EXTENSIONS];
   }, [allowedFileTypes]);
 
   const maxFileSize = useMemo(() => {
     if (maxFileSizeBytes === null || maxFileSizeBytes === undefined || maxFileSizeBytes === '')
-      return Number.POSITIVE_INFINITY;
+      return MAX_FILE_SIZE_BYTES;
     const parsed = num(maxFileSizeBytes);
-    return parsed ?? Number.POSITIVE_INFINITY;
+    return parsed ?? MAX_FILE_SIZE_BYTES;
   }, [maxFileSizeBytes]);
 
   const documentOptions = useMemo(() => {
@@ -191,9 +197,16 @@ export function UploadForm({
     'idle' | 'submitting' | 'duplicate' | 'uploading' | 'checking' | 'success' | 'error'
   >('idle');
   const [progress, setProgress] = useState<number>(0);
-  const [duplicateInfo, setDuplicateInfo] = useState<{ documentId?: string; versionId?: string } | null>(
-    null,
-  );
+  const [duplicateInfo, setDuplicateInfo] = useState<{
+    documentId?: string;
+    versionId?: string;
+    fileName?: string;
+    category?: string;
+    period?: string;
+  } | null>(null);
+  // Index of the file that paused the flow on a duplicate: a resume re-sends
+  // only that file and the ones after it, never the ones already registered.
+  const [resumeFrom, setResumeFrom] = useState<number>(0);
   const [partitionMissing, setPartitionMissing] = useState<boolean>(
     Boolean(partitionMissingProp ?? initialPartitionMissing),
   );
@@ -205,7 +218,6 @@ export function UploadForm({
   const [ingestionState, setIngestionState] = useState<string | null>(null);
   const [ingestionReason, setIngestionReason] = useState<string | null>(null);
   const [resultDocumentId, setResultDocumentId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<boolean>(false);
   const dropZoneRef = useRef<HTMLDivElement>(null);
@@ -219,59 +231,32 @@ export function UploadForm({
     };
   }, []);
 
-  const validate = useCallback(() => {
-    const next: Record<string, string> = {};
-    if (!uploadType || !allowedTypes.includes(uploadType.toLowerCase())) {
-      next.uploadType = messages.upload.validationRequired;
-    }
-    if (!category) {
-      next.category = messages.upload.validationRequired;
-    } else if (allowedCategories.length > 0 && !allowedCategories.includes(category)) {
-      next.category = messages.upload.validationRequired;
-    }
-    if (!period) {
-      next.period = messages.upload.validationRequired;
-    } else if (!PERIOD_RE.test(period)) {
-      next.period = messages.upload.periodHint;
-    }
-    if (!status) {
-      next.status = messages.upload.validationRequired;
-    } else if (!['draft', 'final'].includes(status.toLowerCase())) {
-      next.status = messages.upload.validationRequired;
-    }
-    if (uploadType.toLowerCase() === 'update' && !replaces) {
-      next.replaces = messages.upload.validationRequired;
-    }
-    if (files.length === 0) {
-      next.file = messages.upload.validationRequired;
-    } else {
-      const badFile = files.find((f) => {
-        const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
-        if (allowedFiles.length > 0 && !allowedFiles.includes(ext)) return true;
-        if (f.size > maxFileSize) return true;
-        return false;
-      });
-      if (badFile) {
-        const ext = badFile.name.split('.').pop()?.toLowerCase() ?? '';
-        next.file =
-          allowedFiles.length > 0 && !allowedFiles.includes(ext)
-            ? messages.upload.scanRejected
-            : messages.upload.error;
-      }
-    }
-    return next;
-  }, [
-    allowedCategories,
-    allowedFiles,
-    allowedTypes,
-    category,
-    files,
-    maxFileSize,
-    period,
-    replaces,
-    status,
-    uploadType,
-  ]);
+  const validate = useCallback(
+    () =>
+      validateUpload({
+        uploadType,
+        allowedTypes,
+        category,
+        allowedCategories,
+        period,
+        status,
+        replaces,
+        files,
+        limits: { allowedExtensions: allowedFiles, maxFileSizeBytes: maxFileSize },
+      }),
+    [
+      allowedCategories,
+      allowedFiles,
+      allowedTypes,
+      category,
+      files,
+      maxFileSize,
+      period,
+      replaces,
+      status,
+      uploadType,
+    ],
+  );
 
   const terminalState = (state: string) => TERMINAL_STATES.has(state);
 
@@ -364,22 +349,21 @@ export function UploadForm({
   }, [user?.company_id]);
 
   const fetchUpload = useCallback(
-    async (forceBypass: boolean) => {
+    async (forceBypass: boolean, from: number) => {
       const nextErrors = validate();
       setErrors(nextErrors);
       if (Object.keys(nextErrors).length > 0) return;
       if (partitionMissing) return;
 
       setGeneralError(null);
-      setNotice(null);
       setPhase('submitting');
-      setProgress(0);
-      setFileProgress(files.map(() => 0));
+      setProgress((from / Math.max(1, files.length)) * 100);
+      setFileProgress(files.map((_, idx) => (idx < from ? 100 : 0)));
 
       try {
         let firstDocumentId: string | null = null;
 
-        for (let i = 0; i < files.length; i++) {
+        for (let i = from; i < files.length; i++) {
           const f = files[i];
           if (!f) continue;
 
@@ -434,24 +418,30 @@ export function UploadForm({
             return;
           }
 
-          // Duplicate check only on the first file: all files share the same
-          // category and period, so a duplicate on one is a duplicate on all.
-          if (i === 0) {
-            const duplicate =
-              Boolean(record.duplicate ?? record.is_duplicate ?? record.suggest_update) &&
-              uploadType.toLowerCase() === 'new';
+          // Duplicate check on every file: a duplicate reported by any file
+          // pauses the flow, capturing which file (with its category and
+          // period) tripped it so the prompt can say so.
+          const duplicate =
+            Boolean(record.duplicate ?? record.is_duplicate ?? record.suggest_update) &&
+            uploadType.toLowerCase() === 'new';
 
-            if (duplicate && !forceBypass && !bypassDuplicate) {
-              setDuplicateInfo({
-                documentId: text(record.suggested_document_id ?? record.document_id),
-                versionId: text(record.suggested_version_id),
-              });
-              setPhase('duplicate');
-              return;
-            }
+          if (duplicate && !forceBypass && !bypassDuplicate) {
+            setDuplicateInfo({
+              documentId: text(record.suggested_document_id ?? record.document_id),
+              versionId: text(record.suggested_version_id),
+              fileName: f.name,
+              category,
+              period,
+            });
+            setResumeFrom(i);
+            setPhase('duplicate');
+            return;
+          }
 
-            firstDocumentId = text(record.document_id ?? record.documentId ?? record.id) ?? null;
-            if (firstDocumentId) setResultDocumentId(firstDocumentId);
+          const documentId = resolveDocumentId(record);
+          if (i === from) {
+            firstDocumentId = documentId;
+            if (documentId) setResultDocumentId(documentId);
           }
 
           const uploadUrl = text(
@@ -495,8 +485,7 @@ export function UploadForm({
           // Poll the document's ingestion state after each file lands.
           setPhase('checking');
           setIngestionState('processing');
-          const docId =
-            i === 0 ? firstDocumentId : text(record.document_id ?? record.documentId ?? record.id);
+          const docId = i === from ? firstDocumentId : documentId;
           if (docId) {
             await pollDocument(docId);
           } else {
@@ -507,8 +496,9 @@ export function UploadForm({
 
         setProgress(100);
         setPhase('success');
-        setNotice(messages.upload.success);
-        if (firstDocumentId && onUploaded) onUploaded(firstDocumentId);
+        setResumeFrom(0);
+        const finalDocumentId = firstDocumentId ?? resultDocumentId;
+        if (finalDocumentId && onUploaded) onUploaded(finalDocumentId);
       } catch {
         setPhase('error');
         setGeneralError(messages.upload.error);
@@ -521,6 +511,7 @@ export function UploadForm({
       partitionMissing,
       period,
       replaces,
+      resultDocumentId,
       status,
       uploadType,
       user,
@@ -545,12 +536,53 @@ export function UploadForm({
     setBypassDuplicate(true);
     setDuplicateInfo(null);
     setPhase('idle');
-    void fetchUpload(true);
+    // Resume from the file that paused the flow: the files before it are
+    // already registered and must not be sent a second time.
+    void fetchUpload(true, resumeFrom);
   }
 
   const handleFieldBlur = () => {
     // Revalidate touched fields.
     setErrors(validate());
+  };
+
+  /**
+   * Add dropped/picked files, rejecting any that fail the limits at add time
+   * so an unusable file never sits in the list waiting for submit to complain.
+   */
+  const addFiles = useCallback(
+    (added: readonly File[]) => {
+      const accepted: File[] = [];
+      let rejection: 'fileTypeRejected' | 'fileTooLarge' | null = null;
+      for (const file of added) {
+        const reason = fileRejection(file, {
+          allowedExtensions: allowedFiles,
+          maxFileSizeBytes: maxFileSize,
+        });
+        if (reason) {
+          rejection ??= reason;
+        } else {
+          accepted.push(file);
+        }
+      }
+      setFiles((prev) => [...prev, ...accepted]);
+      setResumeFrom(0);
+      setErrors((prev) => {
+        const next = { ...prev };
+        if (rejection) {
+          next.file = messages.upload[rejection];
+        } else {
+          delete next.file;
+        }
+        return next;
+      });
+    },
+    [allowedFiles, maxFileSize],
+  );
+
+  const removeFileAt = (index: number) => {
+    setFiles((prev) => prev.filter((_, idx) => idx !== index));
+    setResumeFrom(0);
   };
 
   const handleDropZoneClick = () => {
@@ -574,13 +606,11 @@ export function UploadForm({
   const handleDrop = (event: React.DragEvent) => {
     event.preventDefault();
     setDragOver(false);
-    const added = [...(event.dataTransfer.files ?? [])];
-    setFiles((prev) => [...prev, ...added]);
+    addFiles([...(event.dataTransfer.files ?? [])]);
   };
 
   const handleFileInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const added = [...(event.target.files ?? [])];
-    setFiles((prev) => [...prev, ...added]);
+    addFiles([...(event.target.files ?? [])]);
     event.target.value = '';
   };
 
@@ -638,12 +668,6 @@ export function UploadForm({
         </InlineNotice>
       ) : null}
 
-      {notice ? (
-        <InlineNotice tone="info">
-          <span>{notice}</span>
-        </InlineNotice>
-      ) : null}
-
       {duplicateInfo ? (
         <div
           className="flex flex-col gap-3 rounded-md border border-warning-border bg-warning-subtle p-4"
@@ -667,9 +691,12 @@ export function UploadForm({
           </div>
           <p className="text-sm text-primary">
             {duplicateInfo.documentId ? (
-              <>
-                This document already exists as version {duplicateInfo.versionId ?? '1'}. Update it instead?
-              </>
+              messages.upload.duplicateBody(
+                duplicateInfo.fileName ?? messages.upload.file,
+                messages.upload.categoryDisplayName(duplicateInfo.category ?? category),
+                duplicateInfo.period ?? period,
+                duplicateInfo.versionId ?? null,
+              )
             ) : (
               messages.upload.duplicateTitle
             )}
@@ -692,7 +719,7 @@ export function UploadForm({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void fetchUpload(bypassDuplicate);
+          void fetchUpload(bypassDuplicate, resumeFrom);
         }}
         noValidate
         className="mx-auto flex max-w-[640px] flex-col gap-5 rounded-lg border border-line bg-surface p-6 max-sm:p-4"
@@ -779,7 +806,7 @@ export function UploadForm({
               <option value="">{messages.upload.categoryPlaceholder}</option>
               {allowedCategories.map((item) => (
                 <option key={item} value={item}>
-                  {item}
+                  {messages.upload.categoryDisplayName(item)}
                 </option>
               ))}
             </select>
@@ -909,7 +936,7 @@ export function UploadForm({
           {files.length > 0 ? (
             <ul className="list-none p-0 flex flex-col gap-2">
               {files.map((f, i) => {
-                const sizeMB = (f.size / 1048576).toFixed(1) + ' MB';
+                const sizeLabel = messages.upload.fileSize(f.size);
                 const p = fileProgress[i] ?? 0;
                 return (
                   <li
@@ -937,7 +964,7 @@ export function UploadForm({
                       <div className="text-sm font-medium text-primary truncate" title={f.name}>
                         {f.name}
                       </div>
-                      <div className="text-xs text-secondary">{sizeMB}</div>
+                      <div className="text-xs text-secondary">{sizeLabel}</div>
                       {p > 0 && p < 100 ? (
                         <div
                           className="h-[4px] w-full overflow-hidden rounded-[2px] bg-subtle mt-1.5"
@@ -954,10 +981,8 @@ export function UploadForm({
                     <button
                       type="button"
                       className="w-[32px] h-[32px] rounded-md flex items-center justify-center text-secondary hover:bg-subtle transition-colors duration-150"
-                      onClick={() =>
-                        setFiles((prev) => prev.filter((_, idx) => idx !== i))
-                      }
-                      aria-label={`Remove ${f.name}`}
+                      onClick={() => removeFileAt(i)}
+                      aria-label={messages.upload.removeFile(f.name)}
                     >
                       <svg
                         className="size-4 shrink-0"
@@ -1071,10 +1096,7 @@ export function UploadForm({
             >
               <path d="m5 12 5 5 9-10" />
             </svg>
-            <span>
-              {messages.upload.success}
-              {resultDocumentId ? ` (${resultDocumentId})` : ''}
-            </span>
+            <span>{messages.upload.success}</span>
           </div>
           <div className="flex justify-end gap-2">
             <a
