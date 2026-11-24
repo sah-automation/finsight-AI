@@ -59,8 +59,8 @@ test('upload screen', async ({ page }) => {
   await page.goto('/upload');
 
   await expect(page.getByRole('heading', { level: 1, name: 'Upload' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Update', exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'New', exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Update', exact: true })).toBeVisible();
 
   await settle(page);
   await capture(page, 'upload');

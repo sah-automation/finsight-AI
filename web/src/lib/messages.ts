@@ -146,6 +146,7 @@ export const messages = {
   upload: {
     empty: 'Upload a document to get started.',
     title: 'Upload document',
+    headerSubtitle: 'PDF, Excel, CSV or Word. Up to 50 MB per file.',
     uploadType: 'Upload type',
     new: 'New',
     update: 'Update',

@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
+import { cn } from '@/lib/cn';
 import type { CurrentUser } from '@/lib/auth/current-user';
 import { capabilitiesFor, hasPermission } from '@/lib/auth/permissions';
 import { API_BASE_PATH } from '@/lib/api/client';
@@ -207,6 +208,9 @@ export function UploadForm({
   const [resultDocumentId, setResultDocumentId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [generalError, setGeneralError] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState<boolean>(false);
+  const dropZoneRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const pollingRef = useRef<boolean>(true);
 
   useEffect(() => {
@@ -550,13 +554,59 @@ export function UploadForm({
     setErrors(validate());
   };
 
+  const handleDropZoneClick = () => {
+    fileInputRef.current?.click();
+  };
+
+  const handleDragEnter = (event: React.DragEvent) => {
+    event.preventDefault();
+    setDragOver(true);
+  };
+
+  const handleDragOver = (event: React.DragEvent) => {
+    event.preventDefault();
+    setDragOver(true);
+  };
+
+  const handleDragLeave = () => {
+    setDragOver(false);
+  };
+
+  const handleDrop = (event: React.DragEvent) => {
+    event.preventDefault();
+    setDragOver(false);
+    const added = [...(event.dataTransfer.files ?? [])];
+    setFiles((prev) => [...prev, ...added]);
+  };
+
+  const handleFileInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const added = [...(event.target.files ?? [])];
+    setFiles((prev) => [...prev, ...added]);
+    event.target.value = '';
+  };
+
   if (partitionMissing) {
     return (
       <div className="space-y-6">
-        <PageHeader title={messages.navigation.upload} />
-        <div role="alert" className="rounded-lg border border-line bg-surface p-6 text-sm text-primary">
-          <p className="font-medium">{messages.upload.partitionMissing}</p>
-          <p className="mt-2 text-secondary">{partitionMsg}</p>
+        <PageHeader
+          title={messages.navigation.upload}
+          description={messages.upload.partitionMissing}
+        />
+        <div className="max-w-[640px] mx-auto">
+          <div
+            className="flex items-start gap-3 rounded-md border border-border-subtle bg-warning-subtle p-4 text-sm text-warning"
+            role="alert"
+          >
+            <span>{partitionMsg}</span>
+          </div>
+          <div className="mt-4 flex justify-end gap-2">
+            <a
+              href="documents.html"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border-strong bg-surface px-4 text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60 hover:bg-subtle"
+            >
+              Back to Documents
+            </a>
+          </div>
         </div>
       </div>
     );
@@ -570,10 +620,21 @@ export function UploadForm({
       </div>
     );
   }
+  if (!uploadAllowed) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title={messages.navigation.upload} />
+        <EmptyState title={messages.permission.denied} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      <PageHeader title={messages.navigation.upload} />
+      <PageHeader
+        title={messages.navigation.upload}
+        description={messages.upload.headerSubtitle}
+      />
 
       {generalError ? (
         <InlineNotice tone="error">
@@ -588,10 +649,41 @@ export function UploadForm({
       ) : null}
 
       {duplicateInfo ? (
-        <div role="alert" className="rounded-lg border border-line bg-surface p-4">
-          <p className="font-medium text-primary">{messages.upload.duplicateTitle}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button type="button" variant="primary" onClick={handleUpdateExisting}>
+        <div
+          className="flex flex-col gap-3 rounded-md border border-border-subtle bg-warning-subtle p-4"
+          role="alert"
+        >
+          <div className="flex items-center gap-2 font-semibold text-warning">
+            <svg
+              className="size-5 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 9v4M12 17h.01" />
+              <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+            </svg>
+            {messages.upload.duplicateTitle}
+          </div>
+          <p className="text-sm text-primary">
+            {duplicateInfo.documentId ? (
+              <>
+                This document already exists as version {duplicateInfo.versionId ?? '1'}. Update it instead?
+              </>
+            ) : (
+              messages.upload.duplicateTitle
+            )}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="primary"
+              onClick={handleUpdateExisting}
+            >
               {messages.upload.updateExisting}
             </Button>
             <Button type="button" variant="secondary" onClick={handleUploadAnyway}>
@@ -607,131 +699,243 @@ export function UploadForm({
           void fetchUpload(bypassDuplicate);
         }}
         noValidate
-        className="space-y-5 rounded-lg border border-line bg-surface p-6"
+        className="max-w-[640px] mx-auto rounded-lg border border-border-subtle bg-surface p-6 flex flex-col gap-5"
       >
         <div className="space-y-2">
           <span className="text-sm font-medium text-primary">{messages.upload.uploadType}</span>
-          <div role="radiogroup" aria-label={messages.upload.uploadType} className="flex gap-2">
+          <div
+            role="radiogroup"
+            aria-label={messages.upload.uploadType}
+            className="grid grid-cols-2 rounded-md bg-subtle p-[3px] gap-[3px] max-w-[280px]"
+            aria-labelledby="upload-type-label"
+          >
             {allowedTypes.map((type) => (
-              <Button
+              <label
                 key={type}
-                type="button"
-                variant={uploadType.toLowerCase() === type.toLowerCase() ? 'primary' : 'secondary'}
-                onClick={() => setUploadType(type)}
+                className={cn(
+                  'flex items-center justify-center py-[7px] rounded-md cursor-pointer transition-colors duration-150 text-sm font-medium',
+                  uploadType.toLowerCase() === type.toLowerCase()
+                    ? 'bg-surface text-primary shadow-[0_0_0_1px_var(--border-subtle)]'
+                    : 'text-secondary',
+                )}
               >
+                <input
+                  type="radio"
+                  name="upload-type"
+                  value={type}
+                  checked={uploadType.toLowerCase() === type.toLowerCase()}
+                  onChange={() => setUploadType(type)}
+                  className="sr-only"
+                />
                 {type.toLowerCase() === 'new' ? messages.upload.new : messages.upload.update}
-              </Button>
+              </label>
             ))}
           </div>
-          {errors.uploadType ? <p className="text-sm text-negative">{errors.uploadType}</p> : null}
+          <span className="sr-only" id="upload-type-label">
+            {messages.upload.uploadType}
+          </span>
+          {errors.uploadType ? (
+            <p className="text-sm text-negative">{errors.uploadType}</p>
+          ) : null}
         </div>
 
-        <label className="block space-y-2">
-          <span className="text-sm font-medium text-primary">{messages.upload.category}</span>
-          <select
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-            onBlur={handleFieldBlur}
-            aria-label={messages.upload.category}
-            className="min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-primary"
-          >
-            <option value="">{messages.upload.category}</option>
-            {allowedCategories.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-          {errors.category ? <p className="text-sm text-negative">{errors.category}</p> : null}
-        </label>
-
-        <label className="block space-y-2">
-          <span className="text-sm font-medium text-primary">{messages.upload.period}</span>
-          <Input
-            type="text"
-            value={period}
-            placeholder={messages.upload.periodHint}
-            onChange={(event) => setPeriod(event.target.value)}
-            onBlur={handleFieldBlur}
-            aria-label={messages.upload.period}
-          />
-          {errors.period ? <p className="text-sm text-negative">{errors.period}</p> : null}
-        </label>
-
-        <label className="block space-y-2">
-          <span className="text-sm font-medium text-primary">{messages.upload.status}</span>
-          <select
-            value={status}
-            onChange={(event) => setStatus(event.target.value)}
-            onBlur={handleFieldBlur}
-            aria-label={messages.upload.status}
-            className="min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-primary"
-          >
-            <option value="">{messages.upload.status}</option>
-            <option value="draft">{messages.upload.draft}</option>
-            <option value="final">{messages.upload.final}</option>
-          </select>
-          {errors.status ? <p className="text-sm text-negative">{errors.status}</p> : null}
-        </label>
-
         {uploadType.toLowerCase() === 'update' ? (
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-primary">{messages.upload.replaces}</span>
-            <select
+          <div className="space-y-2">
+            <label className="text-sm font-medium text-primary" htmlFor="rep">
+              {messages.upload.replaces}
+            </label>
+            <input
+              id="rep"
+              list="docs"
               value={replaces}
               onChange={(event) => setReplaces(event.target.value)}
               onBlur={handleFieldBlur}
-              aria-label={messages.upload.replaces}
               className="min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-primary"
-            >
-              <option value="">{messages.upload.replaces}</option>
+              placeholder="Search by name"
+              autoComplete="off"
+            />
+            <datalist id="docs">
               {documentOptions.map((option) => (
-                <option key={option.id} value={option.id}>
+                <option key={option.id} value={option.label}>
                   {option.label}
                 </option>
               ))}
-            </select>
-            {errors.replaces ? <p className="text-sm text-negative">{errors.replaces}</p> : null}
-          </label>
+            </datalist>
+            <span className="text-xs text-secondary">
+              Choose the document this upload replaces.
+            </span>
+            {errors.replaces ? (
+              <p className="text-sm text-negative">{errors.replaces}</p>
+            ) : null}
+          </div>
         ) : null}
 
-        <label className="block space-y-2">
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <label className="text-sm font-medium text-primary" htmlFor="cat">
+              {messages.upload.category}
+            </label>
+            <select
+              id="cat"
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              onBlur={handleFieldBlur}
+              className="min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-primary"
+              aria-label={messages.upload.category}
+            >
+              <option value="">{messages.upload.category}</option>
+              {allowedCategories.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+            {errors.category ? (
+              <p className="text-sm text-negative">{errors.category}</p>
+            ) : null}
+          </div>
+          <div className="space-y-2">
+            <label className="text-sm font-medium text-primary" htmlFor="per">
+              {messages.upload.period}
+            </label>
+            <Input
+              id="per"
+              type="text"
+              value={period}
+              placeholder={messages.upload.periodHint}
+              onChange={(event) => setPeriod(event.target.value)}
+              onBlur={handleFieldBlur}
+              aria-label={messages.upload.period}
+            />
+            <span className="text-xs text-secondary">
+              Use 2026-Q3 for a quarter or 2026-09 for a month.
+            </span>
+            {errors.period ? (
+              <p className="text-sm text-negative">{errors.period}</p>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <span className="text-sm font-medium text-primary">{messages.upload.status}</span>
+          <div
+            role="radiogroup"
+            aria-label={messages.upload.status}
+            className="grid grid-cols-2 rounded-md bg-subtle p-[3px] gap-[3px] max-w-[240px]"
+            aria-labelledby="status-label"
+          >
+            {['draft', 'final'].map((statusValue) => {
+              const label =
+                statusValue === 'draft' ? messages.upload.draft : messages.upload.final;
+              return (
+                <label
+                  key={statusValue}
+                  className={cn(
+                    'flex items-center justify-center py-[7px] rounded-md cursor-pointer transition-colors duration-150 text-sm font-medium',
+                    status.toLowerCase() === statusValue
+                      ? 'bg-surface text-primary shadow-[0_0_0_1px_var(--border-subtle)]'
+                      : 'text-secondary',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="status"
+                    value={statusValue}
+                    checked={status.toLowerCase() === statusValue}
+                    onChange={() => setStatus(statusValue)}
+                    className="sr-only"
+                  />
+                  {label}
+                </label>
+              );
+            })}
+          </div>
+          <span className="sr-only" id="status-label">
+            {messages.upload.status}
+          </span>
+          {errors.status ? (
+            <p className="text-sm text-negative">{errors.status}</p>
+          ) : null}
+        </div>
+
+        <div className="space-y-2">
           <span className="text-sm font-medium text-primary">{messages.upload.file}</span>
+          <div
+            ref={dropZoneRef}
+            onClick={handleDropZoneClick}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            onDragEnter={handleDragEnter}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            role="button"
+            tabIndex={0}
+            aria-label="Choose files to upload"
+            className={`flex flex-col items-center gap-2 rounded-md border-2 border-dashed p-6 text-center cursor-pointer transition-colors duration-150 ${
+              dragOver
+                ? 'border-border-accent bg-accent-subtle'
+                : 'border-border-strong bg-canvas text-secondary'
+            }`}
+          >
+            <svg
+              className="size-6 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 16V4M7 9l5-5 5 5M5 20h14" />
+            </svg>
+            <div>
+              <b className="text-primary font-medium">
+                <span className="block">Drag files here</span>
+                <span className="text-secondary"> or choose from your computer</span>
+              </b>
+            </div>
+            <p className="text-xs text-secondary mt-[4px]">
+              {messages.upload.allowedTypes}
+            </p>
+          </div>
           <input
+            ref={fileInputRef}
             type="file"
+            id="file"
             multiple
             accept={allowedFiles.map((ext) => `.${ext}`).join(',')}
-            onChange={(event) => {
-              const added = [...(event.target.files ?? [])];
-              setFiles((prev) => [...prev, ...added]);
-              event.target.value = '';
-            }}
-            onBlur={handleFieldBlur}
+            onChange={handleFileInputChange}
+            className="sr-only"
             aria-label={messages.upload.file}
           />
-          <p className="text-xs text-secondary">{messages.upload.allowedTypes}</p>
-          {errors.file ? <p className="text-sm text-negative">{errors.file}</p> : null}
-        </label>
-
-        {files.length > 0 ? (
-          <div className="space-y-2">
-            <span className="text-sm font-medium text-primary">Selected files</span>
-            <ul className="divide-y divide-line-strong">
+          {errors.file ? (
+            <p className="text-sm text-negative">{errors.file}</p>
+          ) : null}
+          {files.length > 0 ? (
+            <ul className="list-none p-0 flex flex-col gap-2">
               {files.map((f, i) => {
                 const sizeMB = (f.size / 1048576).toFixed(1) + ' MB';
                 const p = fileProgress[i] ?? 0;
                 return (
                   <li
                     key={`${f.name}-${i}-${f.size}`}
-                    className="rounded-md border border-line-strong bg-surface p-3 flex items-center gap-3"
+                    className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-3 items-center rounded-md border border-border-subtle bg-surface p-3"
                   >
                     <div className="flex-none">
                       <svg
-                        className="w-5 h-5"
+                        className="size-5 shrink-0"
                         viewBox="0 0 24 24"
                         fill="none"
                         stroke="currentColor"
                         strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
                         aria-hidden="true"
                       >
                         <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
@@ -740,27 +944,42 @@ export function UploadForm({
                         <path d="M9 17h6" />
                       </svg>
                     </div>
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0">
                       <div className="text-sm font-medium text-primary truncate" title={f.name}>
                         {f.name}
                       </div>
                       <div className="text-xs text-secondary">{sizeMB}</div>
                       {p > 0 && p < 100 ? (
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-subtle mt-1.5">
+                        <div
+                          className="h-[4px] w-full overflow-hidden rounded-[2px] bg-subtle mt-6"
+                        >
                           <div
-                            className="h-full bg-accent transition-all"
-                            style={{ width: `${Math.max(0, Math.min(100, p))}%` }}
+                            className="h-full bg-accent transition-all duration-150"
+                            style={{
+                              width: `${Math.max(0, Math.min(100, p))}%`,
+                            }}
                           />
                         </div>
                       ) : null}
                     </div>
                     <button
                       type="button"
-                      className="ib p-1 hover:bg-subtle rounded-md text-secondary"
-                      onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== i))}
+                      className="w-[32px] h-[32px] rounded-md flex items-center justify-center text-secondary hover:bg-subtle transition-colors duration-150"
+                      onClick={() =>
+                        setFiles((prev) => prev.filter((_, idx) => idx !== i))
+                      }
                       aria-label={`Remove ${f.name}`}
                     >
-                      <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                      <svg
+                        className="size-4 shrink-0"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
                         <path d="M6 6l12 12" />
                         <path d="M18 6 6 18" />
                       </svg>
@@ -769,15 +988,24 @@ export function UploadForm({
                 );
               })}
             </ul>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
 
         {(phase === 'submitting' || phase === 'uploading' || phase === 'checking') ? (
-          <div role="progressbar" aria-label={messages.upload.progressLabel} aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} className="space-y-2">
-            <div className="h-2 w-full overflow-hidden rounded-full bg-subtle">
+          <div className="space-y-2">
+            <div
+              role="progressbar"
+              aria-label={messages.upload.progressLabel}
+              aria-valuenow={progress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="h-2 w-full overflow-hidden rounded-full bg-subtle"
+            >
               <div
-                className="h-full bg-accent transition-all"
-                style={{ width: `${Math.max(0, Math.min(100, progress))}%` }}
+                className="h-full bg-accent transition-all duration-150"
+                style={{
+                  width: `${Math.max(0, Math.min(100, progress))}%`,
+                }}
               />
             </div>
             <p className="text-sm text-secondary">
@@ -807,11 +1035,22 @@ export function UploadForm({
           </p>
         ) : null}
 
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
+          <a
+            href="documents.html"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border-strong bg-surface px-4 text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60 hover:bg-subtle"
+          >
+            Cancel
+          </a>
           <Button
             type="submit"
             variant="primary"
-            disabled={phase === 'submitting' || phase === 'uploading' || phase === 'checking' || phase === 'duplicate'}
+            disabled={
+              phase === 'submitting' ||
+              phase === 'uploading' ||
+              phase === 'checking' ||
+              phase === 'duplicate'
+            }
           >
             {phase === 'submitting'
               ? messages.upload.loading
@@ -825,11 +1064,37 @@ export function UploadForm({
       </form>
 
       {phase === 'success' ? (
-        <InlineNotice tone="info">
-          <span>
-            {messages.upload.success} {resultDocumentId ? `(${resultDocumentId})` : ''}
-          </span>
-        </InlineNotice>
+        <div className="flex flex-col gap-3">
+          <div
+            className="flex items-start gap-3 rounded-md p-3 border border-border-subtle bg-info-subtle text-sm text-info"
+            role="status"
+          >
+            <svg
+              className="size-4 shrink-0 mt-0.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m5 12 5 5 9-10" />
+            </svg>
+            <span>
+              {messages.upload.success}
+              {resultDocumentId ? ` (${resultDocumentId})` : ''}
+            </span>
+          </div>
+          <div className="flex justify-end gap-2">
+            <a
+              href="documents.html"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border-inverse bg-inverse text-inverse-text px-4 text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus hover:opacity-90"
+            >
+              View in Documents
+            </a>
+          </div>
+        </div>
       ) : null}
 
       {phase === 'error' ? (
@@ -843,11 +1108,9 @@ export function UploadForm({
           <span>{messages.results.needsReview}</span>
         </InlineNotice>
       ) : null}
-
     </div>
   );
 }
-
 
 export default UploadForm;
 
