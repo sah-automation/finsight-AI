@@ -16,6 +16,7 @@ const USER = {
   role: 'corporate_finance_planners',
   role_id: 'corporate_finance_planners',
   role_name: 'Corporate Finance & Planners',
+  name: 'Priya Nair',
   permissions: ['read'],
   actions: ['read'],
   category_permissions: {},
@@ -61,5 +62,15 @@ describe('Sidebar prototype chrome', () => {
     renderSidebar();
     const account = screen.getByLabelText('Account menu');
     expect(account.closest('div.border-t')).toHaveClass('pt-4');
+  });
+
+  it('draws the user name and user avatar initials in the account footer', () => {
+    renderSidebar();
+    // UserMenu shows user name (Priya Nair), not company name (Northwind Traders Ltd).
+    expect(screen.getAllByText('Priya Nair').length).toBeGreaterThan(0);
+    // Avatar shows user initials (PN), not company initial (N).
+    expect(screen.getAllByText('PN').length).toBeGreaterThan(0);
+    // Company name still appears at the top of the sidebar under the brand.
+    expect(screen.getAllByText('Northwind Traders Ltd').length).toBeGreaterThan(0);
   });
 });

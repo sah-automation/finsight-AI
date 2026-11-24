@@ -9,13 +9,14 @@ import { BackendUnavailableError } from '@/lib/auth/types';
  * ONLY use in development - never in production.
  */
 export class MockCurrentUserClient implements CurrentUserClient {
-  private readonly users = new Map<string, CurrentUser>([
+  private readonly users = new Map<string, CurrentUser & { name?: string }>([
     ['admin@testcompany.com', {
       company_id: 'aacd404c-30bf-49ec-8675-985b1c308a2e',
       company_name: 'Test Company',
       company_display_name: 'Test Company',
       role: 'corporate_finance_planners',
       role_id: 'corporate_finance_planners',
+      name: 'Priya Nair',
       permissions: ['read', 'upload', 'update', 'delete', 'view_original', 'approve', 'manage_users', 'manage_settings', 'view_audit_log'],
       category_permissions: {
         invoice: ['read', 'upload', 'update', 'delete', 'view_original'],
@@ -32,6 +33,7 @@ export class MockCurrentUserClient implements CurrentUserClient {
       company_display_name: 'Test Company',
       role: 'corporate_finance_planners',
       role_id: 'corporate_finance_planners',
+      name: 'Daniel Okoye',
       permissions: ['read', 'upload'],
       category_permissions: {
         invoice: ['read', 'upload'],
@@ -45,6 +47,7 @@ export class MockCurrentUserClient implements CurrentUserClient {
       role: 'restricted_reviewer',
       role_id: 'restricted_reviewer',
       role_name: 'Restricted Reviewer',
+      name: 'Rohan Mehta',
       permissions: [],
       category_permissions: {},
     }],
