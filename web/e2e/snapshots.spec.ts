@@ -98,6 +98,17 @@ test('app shell', async ({ page }) => {
   await capture(page, 'app-shell');
 });
 
+test('ask screen', async ({ page }) => {
+  await signIn(page, 'admin@testcompany.com', 'YourPassword123!');
+  await page.goto('/ask');
+  await expect(page).toHaveURL(/\/ask$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible();
+  await expect(page.getByPlaceholder('Ask about your documents')).toBeVisible();
+
+  await settle(page);
+  await capture(page, 'ask');
+});
+
 test('access-denied screen', async ({ page }) => {
   await signIn(page, 'restricted@testcompany.com', 'password123');
 

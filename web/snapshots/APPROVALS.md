@@ -22,6 +22,7 @@ until its row is updated here.
 | Access denied (forbidden URL) | `access-denied/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-24 | Google Chrome 158.0.8127.36 (macOS) |
 | Upload | `upload/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-24 | Google Chrome 158.0.8127.36 (macOS) |
 | Documents (library) | `documents/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-25 | Google Chrome 158.0.8127.37 (macOS) |
+| Ask screen | `ask/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-25 | Google Chrome 158.0.8127.36 (macOS) |
 
 Notes on these captures:
 
