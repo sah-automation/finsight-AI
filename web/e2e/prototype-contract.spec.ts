@@ -16,7 +16,10 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 const PROTO_DIR = path.join(__dirname, '..', '..', 'prototype');
-const BASE_URL = `http://127.0.0.1:${process.env.SNAPSHOT_PORT ?? 3210}`;
+// Must be `localhost`, not `127.0.0.1`: only `localhost` hydrates (see
+// playwright.config.ts) — on 127.0.0.1 React never attaches the sign-in
+// submit handler, so signed-in tests hang on waitForURL.
+const BASE_URL = `http://localhost:${process.env.SNAPSHOT_PORT ?? 3210}`;
 
 /** Loads a prototype HTML file and returns its DOM as a string. */
 async function loadPrototype(screen: string): Promise<string> {
@@ -24,15 +27,26 @@ async function loadPrototype(screen: string): Promise<string> {
   return readFile(file, 'utf8');
 }
 
-/** Extracts structural fingerprint from a page: tag names, classes, text, SVG paths. */
-async function extractFingerprint(page: Page, selector: string): Promise<{
+/**
+ * Extracts structural fingerprint: tag names, classes, text, SVG paths.
+ * With `protoHtml`, walks a detached document parsed from prototype HTML
+ * instead of the live page.
+ */
+async function extractFingerprint(page: Page, selector: string, protoHtml?: string): Promise<{
   structure: string[];
   texts: string[];
   svgPaths: string[];
   iconNames: string[];
 }> {
-  return page.evaluate((sel) => {
-    const root = document.querySelector(sel);
+  return page.evaluate(({ sel, html }) => {
+    let root: Element | null;
+    if (html) {
+      const protoDoc = document.implementation.createHTMLDocument('proto');
+      protoDoc.documentElement.innerHTML = html;
+      root = protoDoc.body;
+    } else {
+      root = document.querySelector(sel);
+    }
     if (!root) return { structure: [], texts: [], svgPaths: [], iconNames: [] };
 
     const structure: string[] = [];
@@ -74,7 +88,7 @@ async function extractFingerprint(page: Page, selector: string): Promise<{
 
     walk(root);
     return { structure, texts, svgPaths, iconNames };
-  }, selector);
+  }, { sel: selector, html: protoHtml ?? null });
 }
 
 /** Compares two fingerprints and returns mismatches. */
@@ -144,13 +158,7 @@ async function gotoApp(page: Page, path: string): Promise<void> {
 test.describe('Prototype contract — structural equivalence', () => {
   test('sign-in screen matches prototype/login.html', async ({ page }) => {
     const protoHtml = await loadPrototype('login.html');
-    const protoPage = await page.evaluateHandle((html) => {
-      const doc = document.implementation.createHTMLDocument('proto');
-      doc.documentElement.innerHTML = html;
-      return doc;
-    }, protoHtml);
-
-    const protoFp = await extractFingerprint(page, 'body');
+    const protoFp = await extractFingerprint(page, 'body', protoHtml);
     await gotoApp(page, '/sign-in');
     const appFp = await extractFingerprint(page, 'body');
 
@@ -160,7 +168,7 @@ test.describe('Prototype contract — structural equivalence', () => {
 
   test('app shell (Ask) matches prototype/ask.html', async ({ page }) => {
     const protoHtml = await loadPrototype('ask.html');
-    const protoFp = await extractFingerprint(page, 'body');
+    const protoFp = await extractFingerprint(page, 'body', protoHtml);
 
     await gotoApp(page, '/sign-in');
     await page.getByLabel('Work email').fill('admin@testcompany.com');
@@ -176,7 +184,7 @@ test.describe('Prototype contract — structural equivalence', () => {
 
   test('access-denied screen matches prototype/not-allowed.html', async ({ page }) => {
     const protoHtml = await loadPrototype('not-allowed.html');
-    const protoFp = await extractFingerprint(page, 'body');
+    const protoFp = await extractFingerprint(page, 'body', protoHtml);
 
     await gotoApp(page, '/sign-in');
     await page.getByLabel('Work email').fill('restricted@testcompany.com');
@@ -198,7 +206,7 @@ test.describe('Prototype contract — structural equivalence', () => {
     const protoIcons = new Set<string>();
     let match;
     while ((match = symbolRegex.exec(shellJs)) !== null) {
-      protoIcons.add(match[1]);
+      if (match[1]) protoIcons.add(match[1]);
     }
     // Also check ask.html inline symbols
     const askHtml = await loadPrototype('ask.html');

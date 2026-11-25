@@ -18,7 +18,10 @@ import { expect, test } from '@playwright/test';
 
 const PROTO_DIR = path.join(__dirname, '..', '..', 'prototype');
 const BASELINE_DIR = path.join(__dirname, '..', 'visual-baselines');
-const BASE_URL = `http://127.0.0.1:${process.env.SNAPSHOT_PORT ?? 3210}`;
+// Must be `localhost`, not `127.0.0.1`: only `localhost` hydrates (see
+// playwright.config.ts) — on 127.0.0.1 React never attaches the sign-in
+// submit handler, so signed-in setups hang on waitForURL.
+const BASE_URL = `http://localhost:${process.env.SNAPSHOT_PORT ?? 3210}`;
 
 const VIEWPORTS = [
   { name: '390', width: 390, height: 844 },

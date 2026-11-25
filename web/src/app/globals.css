@@ -133,7 +133,11 @@
     min-height: 100vh;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
-    font-family: var(--font);
+    /* text-sm is the default UI text (UI_STANDARDS.md §4.2) — matches the
+       prototype's `body{font:400 14px/20px var(--font)}`. text-base (16/24)
+       is reserved for chat questions/answers, set explicitly on .q/.ans/.box
+       textarea. */
+    font: 400 14px/20px var(--font);
     -webkit-font-smoothing: antialiased;
   }
 
@@ -504,11 +508,36 @@
 .panel > * {
   min-width: 480px;
 }
+.panel:not(.open) {
+  display: none;
+}
 .panel.open {
   width: 480px;
 }
 .pscrim {
   display: none;
+}
+.notice {
+  display: flex;
+  gap: var(--s2);
+  padding: var(--s3);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+  line-height: 18px;
+}
+.notice.info {
+  background: var(--info-subtle);
+  color: var(--info);
+  border-color: var(--info-border);
+}
+.notice.warn {
+  background: var(--warning-subtle);
+  color: var(--warning);
+  border-color: var(--warning-border);
+}
+.notice .btn {
+  margin-left: auto;
 }
 .ph {
   padding: var(--s4) var(--s5);
@@ -630,9 +659,6 @@
   }
 }
 @media (max-width: 900px) {
-  .panel:not(.open) {
-    display: none;
-  }
   .panel.open {
     position: fixed;
     inset: auto 0 0 0;

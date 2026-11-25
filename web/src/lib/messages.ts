@@ -107,6 +107,7 @@ export const messages = {
   ask: {
     empty: 'What would you like to know?',
     placeholder: 'Ask about your documents',
+    searching: 'Searching 124 documents, latest versions only.',
     statusDone: 'Searched documents, checked numbers, verified sources',
     basedOn: 'Based on latest final versions',
     copyAnswer: 'Copy answer',
