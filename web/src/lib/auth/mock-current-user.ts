@@ -17,7 +17,7 @@ export class MockCurrentUserClient implements CurrentUserClient {
       role: 'corporate_finance_planners',
       role_id: 'corporate_finance_planners',
       name: 'Priya Nair',
-      permissions: ['read', 'upload', 'update', 'delete', 'view_original', 'approve', 'manage_users', 'manage_settings', 'view_audit_log'],
+      permissions: ['read', 'upload', 'update', 'delete', 'view_original', 'approve', 'manage_users', 'manage_settings', 'view_audit_log', 'document_purge'],
       category_permissions: {
         invoice: ['read', 'upload', 'update', 'delete', 'view_original'],
         bank_statement: ['read', 'upload', 'update', 'delete', 'view_original'],

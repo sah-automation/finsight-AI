@@ -66,6 +66,20 @@ test('upload screen', async ({ page }) => {
   await capture(page, 'upload');
 });
 
+test('documents screen', async ({ page }) => {
+  await signIn(page, 'admin@testcompany.com', 'YourPassword123!');
+  await page.goto('/documents');
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Library' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Recycle bin (2)' })).toBeVisible();
+  await expect(page.getByText('8 documents')).toBeVisible();
+  await expect(page.getByText('Supplier contract, Apex Freight')).toBeVisible();
+
+  await settle(page);
+  await capture(page, 'documents');
+});
+
 test('app shell', async ({ page }) => {
   await signIn(page, 'admin@testcompany.com', 'YourPassword123!');
   await expect(page).toHaveURL(/\/ask$/);

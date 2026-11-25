@@ -21,6 +21,7 @@ until its row is updated here.
 | App shell (signed in, Ask) | `app-shell/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-24 | Google Chrome 158.0.8127.36 (macOS) |
 | Access denied (forbidden URL) | `access-denied/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-24 | Google Chrome 158.0.8127.36 (macOS) |
 | Upload | `upload/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-24 | Google Chrome 158.0.8127.36 (macOS) |
+| Documents (library) | `documents/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-25 | Google Chrome 158.0.8127.37 (macOS) |
 
 Notes on these captures:
 
@@ -31,5 +32,9 @@ Notes on these captures:
   drawer chrome show, at 1280 the sidebar shows.
 - `access-denied` is reached by signing in as a capability-free account and
   visiting `/ask`, which redirects to `/permission-denied`.
+- `documents` renders the dev-seeded library (`web/src/lib/dev-mock-documents.ts`,
+  the prototype's own rows) because no backend runs during the capture; a live
+  API always wins over the seed. It shows the Library view at 8 documents with
+  the Recycle bin switch reading (2).
 - Screens delivered by later Phase 2 issues get their own rows here when their
   snapshots land.

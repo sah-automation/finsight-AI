@@ -41,6 +41,8 @@ export interface UploadFormProps {
   initialPartitionMissing?: boolean;
   partitionMessage?: string | null;
   retentionDays?: number | string | null;
+  /** Opens the form on this upload type (the Documents drawer hands `update`). */
+  initialUploadType?: string;
   onUploaded?: (documentId: string) => void;
 }
 
@@ -136,6 +138,7 @@ export function UploadForm({
   documents,
   initialDocuments,
   partitionMessage,
+  initialUploadType,
   onUploaded,
 }: UploadFormProps) {
   // intentionally no router navigation in this flow
@@ -177,7 +180,12 @@ export function UploadForm({
     return source.map((record) => ({ id: idOf(record), label: labelOf(record) }));
   }, [documents, initialDocuments]);
 
-  const [uploadType, setUploadType] = useState<string>(allowedTypes[0] ?? 'new');
+  const [uploadType, setUploadType] = useState<string>(() => {
+    // §7.4: the Documents drawer's "Update document" opens this flow on Update.
+    const requested = initialUploadType?.trim().toLowerCase();
+    if (requested && allowedTypes.includes(requested)) return requested;
+    return allowedTypes[0] ?? 'new';
+  });
   const [category, setCategory] = useState<string>('');
   const [period, setPeriod] = useState<string>('');
   const [status, setStatus] = useState<string>('final');

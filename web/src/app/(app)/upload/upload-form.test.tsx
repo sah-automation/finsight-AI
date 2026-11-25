@@ -50,6 +50,22 @@ describe('UploadForm fields', () => {
     expect(replaces.id).toBe('replaces');
   });
 
+  // §7.4: the Documents drawer's "Update document" hands over `?type=update`,
+  // and the page passes it through as the initial upload type.
+  it('starts on Update when initialUploadType says so', () => {
+    render(
+      <UploadForm
+        permissions={['upload']}
+        categories={['board_report']}
+        initialUploadType="update"
+      />,
+    );
+
+    expect(screen.getByRole('radio', { name: messages.upload.update })).toBeChecked();
+    // Update mode shows the document-to-replace field.
+    expect(screen.getByLabelText(messages.upload.replaces)).toBeInTheDocument();
+  });
+
   it('labels each radiogroup with its visible label only', () => {
     renderForm();
 

@@ -129,3 +129,42 @@ export const InfoIcon = icon(
     <path d="M12 11v5M12 8h.01" />
   </>,
 );
+
+/** `ck` in prototype/documents.html — Ready badge and the toast check. */
+export const CheckIcon = icon('CheckIcon', <path d="m5 12 5 5 9-10" />);
+
+/** `cl` in prototype/documents.html — Received/Stored badge and info notices. */
+export const ClockIcon = icon(
+  'ClockIcon',
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </>,
+);
+
+/** `sp` in prototype/documents.html — Processing badge. */
+export const SpinnerIcon = icon('SpinnerIcon', <path d="M21 12a9 9 0 1 1-6.2-8.6" />);
+
+/** `al` in prototype/documents.html — Needs review badge and warnings. */
+export const AlertIcon = icon(
+  'AlertIcon',
+  <path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />,
+);
+
+/** `er` in prototype/documents.html — Failed badge. */
+export const ErrorIcon = icon(
+  'ErrorIcon',
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M15 9l-6 6M9 9l6 6" />
+  </>,
+);
+
+/** `ud` in prototype/documents.html — sortable column headers. */
+export const SortIcon = icon('SortIcon', <path d="M12 5v14M6 13l6 6 6-6" />);
+
+/** `rs` in prototype/documents.html — recycle bin Restore action. */
+export const RestoreIcon = icon(
+  'RestoreIcon',
+  <path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" />,
+);

@@ -5,6 +5,7 @@ import {
   canManageSettings,
   canUpload,
   canViewAudit,
+  canViewDocuments,
   capabilitiesFor,
   landingPath,
   navigationFor,
@@ -114,5 +115,16 @@ describe('permissions', () => {
     expect(landingPath(auditor)).toBe('/ask');
     expect(landingPath(systemAdmin)).toBe('/settings');
     expect(landingPath([])).toBe('/permission-denied');
+  });
+
+  // Issue #388: the Documents page guard is `requirePageAccess(user,
+  // canViewDocuments(permissions))`, so a role without `read` is redirected to
+  // /permission-denied. System Admin holds no read capability.
+  it('denies the Documents page to System Admin and capability-free users', () => {
+    expect(canViewDocuments(systemAdmin)).toBe(false);
+    expect(canViewDocuments([])).toBe(false);
+    expect(canViewDocuments(executive)).toBe(true);
+    expect(canViewDocuments(planner)).toBe(true);
+    expect(canViewDocuments(auditor)).toBe(true);
   });
 });
