@@ -551,12 +551,16 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
               onKeyDown={handleKeyDown}
             />
             <div className="boxbar flex flex-wrap items-center gap-2 mt-2">
-              <span className="fchip inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line bg-surface text-xs text-secondary">
-                {messages.ask.scopePeriod}
-                <svg className="size-3" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
+              <span className="fchip inline-flex items-center gap-1.5 h-7 px-2.5 min-w-0 rounded-full border border-line bg-surface text-xs text-secondary overflow-hidden">
+                <span className="block w-full min-w-0 overflow-hidden whitespace-nowrap text-overflow-ellipsis">
+                  {messages.ask.scopePeriod}
+                </span>
+                <svg className="size-3 shrink-0" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
               </span>
-              <span className="fchip inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line bg-surface text-xs text-secondary">
-                {messages.ask.scopeAllCategories}
+              <span className="fchip inline-flex items-center gap-1.5 h-7 px-2.5 min-w-0 rounded-full border border-line bg-surface text-xs text-secondary overflow-hidden">
+                <span className="block w-full min-w-0 overflow-hidden whitespace-nowrap text-overflow-ellipsis">
+                  {messages.ask.scopeAllCategories}
+                </span>
               </span>
               <button
                 className="send inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-md bg-inverse text-white"

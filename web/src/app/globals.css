@@ -484,7 +484,6 @@
   background: var(--bg-surface);
 }
 .send {
-  margin-left: auto;
   width: 36px;
   height: 36px;
   border-radius: var(--r-md);
