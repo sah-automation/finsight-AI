@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+import base64
+import json
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 
-from finsight.adapters.audit.postgres_audit_log_read import (
-    AuroraAuditLogRead,
-    PostgresAuditLogRead,
-    PostgresAuditLogReader,
-)
 from finsight.core.types import CompanyId
+from finsight.domain.ports.audit_log_read import AuditLogRead
+from finsight.domain.value_objects.audit_log_entry import AuditLogEntry
+from finsight.domain.value_objects.audit_log_page import AuditLogPage
 
 pytestmark = pytest.mark.contract
 
@@ -24,9 +25,97 @@ ACTOR_1 = uuid4()
 ACTOR_2 = uuid4()
 
 
-@pytest.fixture
-def repository() -> PostgresAuditLogRead:
-    return PostgresAuditLogRead()
+def _encode_cursor(created_at: str, entry_id: UUID) -> str:
+    """Encode cursor as base64 JSON of created_at and id."""
+    payload = json.dumps(
+        {'created_at': created_at, 'id': str(entry_id)},
+        separators=(',', ':'),
+    ).encode('utf-8')
+    return base64.urlsafe_b64encode(payload).rstrip(b'=').decode('ascii')
+
+
+class _InMemoryAuditLogRead(AuditLogRead):
+    """In-memory fake implementation of AuditLogRead for contract tests."""
+
+    def __init__(self) -> None:
+        self._entries: list[dict[str, Any]] = []
+
+    def _add_entry(self, entry: dict[str, Any]) -> None:
+        """Add an entry for testing."""
+        self._entries.append(entry)
+
+    async def list_entries(
+        self,
+        company_id: UUID,
+        *,
+        action: list[str] | None = None,
+        actor_id: UUID | None = None,
+        resource_type: str | None = None,
+        resource_id: str | None = None,
+        from_ts: Any | None = None,
+        to_ts: Any | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> AuditLogPage:
+        # Validate limit
+        if limit < 1 or limit > 100:
+            raise ValueError('limit must be between 1 and 100.')
+
+        # Filter by company
+        entries = [e for e in self._entries if str(e.get('company_id')) == str(company_id)]
+
+        # Apply filters
+        if action:
+            entries = [e for e in entries if e.get('action') in action]
+        if actor_id:
+            entries = [e for e in entries if str(e.get('actor_id') or '') == str(actor_id)]
+        if resource_type:
+            entries = [e for e in entries if e.get('resource_type') == resource_type]
+        if resource_id:
+            entries = [e for e in entries if str(e.get('resource_id') or '') == resource_id]
+        if from_ts:
+            entries = [e for e in entries if e.get('created_at') >= from_ts]
+        if to_ts:
+            entries = [e for e in entries if e.get('created_at') <= to_ts]
+
+        # Sort by created_at DESC, id DESC
+        entries.sort(
+            key=lambda e: (e.get('created_at').isoformat(), str(e.get('id'))), reverse=True
+        )
+
+        # Cursor pagination
+        if cursor:
+            try:
+                padding = '=' * (-len(cursor) % 4)
+                payload = json.loads(base64.urlsafe_b64decode(cursor + padding).decode('utf-8'))
+                cursor_created_at = payload['created_at']
+                cursor_id = UUID(str(payload['id']))
+                filtered = []
+                for e in entries:
+                    e_created = e.get('created_at').isoformat()
+                    e_id = str(e.get('id'))
+                    if e_created < cursor_created_at or (
+                        e_created == cursor_created_at and e_id < str(cursor_id)
+                    ):
+                        filtered.append(e)
+                entries = filtered
+            except (TypeError, ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ValueError('Invalid cursor.') from exc
+
+        # Take limit + 1 to detect next page
+        page_entries = entries[: limit + 1]
+        next_cursor = None
+        if len(page_entries) > limit:
+            page_entries = page_entries[:limit]
+            last = page_entries[-1]
+            next_cursor = _encode_cursor(
+                last.get('created_at').isoformat(), UUID(str(last.get('id')))
+            )
+
+        return AuditLogPage(
+            items=[AuditLogEntry.from_row(e) for e in page_entries],
+            next_cursor=next_cursor,
+        )
 
 
 def _make_entry(
@@ -52,15 +141,20 @@ def _make_entry(
     }
 
 
+@pytest.fixture
+def repository() -> _InMemoryAuditLogRead:
+    return _InMemoryAuditLogRead()
+
+
 class TestAuditLogReadContract:
     async def test_list_entries_returns_entries_for_company_only(
-        self, repository: PostgresAuditLogRead
+        self, repository: _InMemoryAuditLogRead
     ) -> None:
         """Entries are scoped to the requested company."""
         e1 = _make_entry(company_id=COMPANY_A, action='document.uploaded')
         e2 = _make_entry(company_id=COMPANY_B, action='document.uploaded')
-        repository._add_memory_entry(e1)
-        repository._add_memory_entry(e2)
+        repository._add_entry(e1)
+        repository._add_entry(e2)
 
         page = await repository.list_entries(COMPANY_A, limit=10)
 
@@ -68,14 +162,14 @@ class TestAuditLogReadContract:
         assert page.items[0].company_id == COMPANY_A_UUID
         assert page.next_cursor is None
 
-    async def test_action_filter_works(self, repository: PostgresAuditLogRead) -> None:
+    async def test_action_filter_works(self, repository: _InMemoryAuditLogRead) -> None:
         """Filter by action type (OR logic for multiple actions)."""
         e1 = _make_entry(company_id=COMPANY_A, action='document.uploaded')
         e2 = _make_entry(company_id=COMPANY_A, action='user.invited')
         e3 = _make_entry(company_id=COMPANY_A, action='document.deleted')
-        repository._add_memory_entry(e1)
-        repository._add_memory_entry(e2)
-        repository._add_memory_entry(e3)
+        repository._add_entry(e1)
+        repository._add_entry(e2)
+        repository._add_entry(e3)
 
         page = await repository.list_entries(
             COMPANY_A, action=['document.uploaded', 'document.deleted'], limit=10
@@ -85,31 +179,31 @@ class TestAuditLogReadContract:
         actions = {item.action for item in page.items}
         assert actions == {'document.uploaded', 'document.deleted'}
 
-    async def test_actor_id_filter_works(self, repository: PostgresAuditLogRead) -> None:
+    async def test_actor_id_filter_works(self, repository: _InMemoryAuditLogRead) -> None:
         """Filter by actor ID."""
         e1 = _make_entry(company_id=COMPANY_A, actor_id=str(ACTOR_1), action='document.uploaded')
         e2 = _make_entry(company_id=COMPANY_A, actor_id=str(ACTOR_2), action='document.uploaded')
-        repository._add_memory_entry(e1)
-        repository._add_memory_entry(e2)
+        repository._add_entry(e1)
+        repository._add_entry(e2)
 
         page = await repository.list_entries(COMPANY_A, actor_id=ACTOR_1, limit=10)
 
         assert len(page.items) == 1
         assert page.items[0].actor_id == ACTOR_1
 
-    async def test_resource_type_filter_works(self, repository: PostgresAuditLogRead) -> None:
+    async def test_resource_type_filter_works(self, repository: _InMemoryAuditLogRead) -> None:
         """Filter by resource type."""
         e1 = _make_entry(company_id=COMPANY_A, resource_type='document', action='document.uploaded')
         e2 = _make_entry(company_id=COMPANY_A, resource_type='user', action='user.invited')
-        repository._add_memory_entry(e1)
-        repository._add_memory_entry(e2)
+        repository._add_entry(e1)
+        repository._add_entry(e2)
 
         page = await repository.list_entries(COMPANY_A, resource_type='document', limit=10)
 
         assert len(page.items) == 1
         assert page.items[0].resource_type == 'document'
 
-    async def test_date_range_filter_works(self, repository: PostgresAuditLogRead) -> None:
+    async def test_date_range_filter_works(self, repository: _InMemoryAuditLogRead) -> None:
         """Filter by date range (from_ts, to_ts inclusive)."""
         early = datetime(2025, 1, 1, tzinfo=UTC)
         mid = datetime(2025, 6, 1, tzinfo=UTC)
@@ -117,9 +211,9 @@ class TestAuditLogReadContract:
         e1 = _make_entry(company_id=COMPANY_A, action='a', created_at=early)
         e2 = _make_entry(company_id=COMPANY_A, action='b', created_at=mid)
         e3 = _make_entry(company_id=COMPANY_A, action='c', created_at=late)
-        repository._add_memory_entry(e1)
-        repository._add_memory_entry(e2)
-        repository._add_memory_entry(e3)
+        repository._add_entry(e1)
+        repository._add_entry(e2)
+        repository._add_entry(e3)
 
         # from_ts only
         page = await repository.list_entries(COMPANY_A, from_ts=mid, limit=10)
@@ -137,7 +231,7 @@ class TestAuditLogReadContract:
         assert all(mid <= item.created_at <= late for item in page.items)
 
     async def test_cursor_pagination_returns_next_page(
-        self, repository: PostgresAuditLogRead
+        self, repository: _InMemoryAuditLogRead
     ) -> None:
         """Cursor pagination returns correct next page."""
         # Create 5 entries with known ordering
@@ -148,7 +242,7 @@ class TestAuditLogReadContract:
                 action=f'action_{i}',
                 created_at=datetime(2025, 1, i + 1, tzinfo=UTC),
             )
-            repository._add_memory_entry(e)
+            repository._add_entry(e)
 
         # First page (limit=2)
         page1 = await repository.list_entries(COMPANY_A, limit=2)
@@ -171,7 +265,7 @@ class TestAuditLogReadContract:
         assert all_items[0].created_at >= all_items[1].created_at >= all_items[2].created_at
 
     async def test_empty_result_returns_empty_list_null_cursor(
-        self, repository: PostgresAuditLogRead
+        self, repository: _InMemoryAuditLogRead
     ) -> None:
         """Empty result returns empty list and null cursor."""
         page = await repository.list_entries(COMPANY_A, limit=10)
@@ -180,13 +274,13 @@ class TestAuditLogReadContract:
         assert page.next_cursor is None
 
     async def test_company_isolation_user_a_cannot_see_user_b_logs(
-        self, repository: PostgresAuditLogRead
+        self, repository: _InMemoryAuditLogRead
     ) -> None:
         """User A cannot see User B's company logs."""
         e1 = _make_entry(company_id=COMPANY_A, action='document.uploaded')
         e2 = _make_entry(company_id=COMPANY_B, action='document.uploaded')
-        repository._add_memory_entry(e1)
-        repository._add_memory_entry(e2)
+        repository._add_entry(e1)
+        repository._add_entry(e2)
 
         page_a = await repository.list_entries(COMPANY_A, limit=10)
         page_b = await repository.list_entries(COMPANY_B, limit=10)
@@ -196,7 +290,7 @@ class TestAuditLogReadContract:
         assert len(page_b.items) == 1
         assert page_b.items[0].company_id == COMPANY_B_UUID
 
-    async def test_limit_validation(self, repository: PostgresAuditLogRead) -> None:
+    async def test_limit_validation(self, repository: _InMemoryAuditLogRead) -> None:
         """Limit must be between 1 and 100."""
         with pytest.raises(ValueError, match='limit must be between 1 and 100'):
             await repository.list_entries(COMPANY_A, limit=0)
@@ -204,19 +298,19 @@ class TestAuditLogReadContract:
         with pytest.raises(ValueError, match='limit must be between 1 and 100'):
             await repository.list_entries(COMPANY_A, limit=101)
 
-    async def test_invalid_cursor_raises_error(self, repository: PostgresAuditLogRead) -> None:
+    async def test_invalid_cursor_raises_error(self, repository: _InMemoryAuditLogRead) -> None:
         """Invalid cursor raises ValueError."""
         with pytest.raises(ValueError, match='Invalid cursor'):
             await repository.list_entries(COMPANY_A, cursor='not-a-valid-cursor')
 
-    async def test_default_sort_is_created_at_desc(self, repository: PostgresAuditLogRead) -> None:
+    async def test_default_sort_is_created_at_desc(self, repository: _InMemoryAuditLogRead) -> None:
         """Default sort order is created_at DESC."""
         early = datetime(2025, 1, 1, tzinfo=UTC)
         late = datetime(2025, 12, 31, tzinfo=UTC)
         e1 = _make_entry(company_id=COMPANY_A, action='early', created_at=early)
         e2 = _make_entry(company_id=COMPANY_A, action='late', created_at=late)
-        repository._add_memory_entry(e1)
-        repository._add_memory_entry(e2)
+        repository._add_entry(e1)
+        repository._add_entry(e2)
 
         page = await repository.list_entries(COMPANY_A, limit=10)
 
@@ -225,7 +319,7 @@ class TestAuditLogReadContract:
         assert page.items[1].action == 'early'
 
     async def test_multiple_filters_combined_with_and(
-        self, repository: PostgresAuditLogRead
+        self, repository: _InMemoryAuditLogRead
     ) -> None:
         """Multiple filters are combined with AND logic."""
         e1 = _make_entry(
@@ -249,9 +343,9 @@ class TestAuditLogReadContract:
             resource_type='document',
             created_at=datetime(2025, 6, 1, tzinfo=UTC),
         )
-        repository._add_memory_entry(e1)
-        repository._add_memory_entry(e2)
-        repository._add_memory_entry(e3)
+        repository._add_entry(e1)
+        repository._add_entry(e2)
+        repository._add_entry(e3)
 
         # action + actor_id + resource_type
         page = await repository.list_entries(
@@ -266,8 +360,3 @@ class TestAuditLogReadContract:
         assert page.items[0].action == 'document.uploaded'
         assert page.items[0].actor_id == ACTOR_1
         assert page.items[0].resource_type == 'document'
-
-
-# Keep adapter names visible for the contract matrix coverage gate.
-_AuditLogReader = PostgresAuditLogReader
-_AuroraAuditLogRead = AuroraAuditLogRead

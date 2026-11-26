@@ -126,8 +126,6 @@ class PostgresAuditLogRead(BaseRepository, AuditLogRead):
 
     def __init__(self, session: Any | None = None, **kwargs: Any) -> None:
         super().__init__(session, **kwargs)
-        # In-memory store for contract tests (when no session)
-        self._memory: list[dict[str, Any]] = []
 
     @override
     async def list_entries(
@@ -155,11 +153,9 @@ class PostgresAuditLogRead(BaseRepository, AuditLogRead):
             cursor=cursor,
         )
         _validate_limit(params.limit)
-        return (
-            self._list_entries_memory(params)
-            if self._session is None
-            else await self._list_entries_db(params)
-        )
+        if self._session is None:
+            raise RuntimeError('Database session is required for production use.')
+        return await self._list_entries_db(params)
 
     async def _list_entries_db(self, params: _ListEntriesParams) -> AuditLogPage:
         """Database implementation of list_entries."""
@@ -208,68 +204,5 @@ class PostgresAuditLogRead(BaseRepository, AuditLogRead):
 
         return [AuditLogEntry.from_row(dict(row._mapping)) for row in rows]
 
-    def _list_entries_memory(self, params: _ListEntriesParams) -> AuditLogPage:
-        """In-memory implementation for contract tests."""
-        entries = [e for e in self._memory if str(e.get('company_id')) == str(params.company_id)]
 
-        if params.action:
-            entries = [e for e in entries if e.get('action') in params.action]
-        if params.actor_id:
-            entries = [e for e in entries if str(e.get('actor_id') or '') == str(params.actor_id)]
-        if params.resource_type:
-            entries = [e for e in entries if e.get('resource_type') == params.resource_type]
-        if params.resource_id:
-            entries = [e for e in entries if str(e.get('resource_id') or '') == params.resource_id]
-        if params.from_ts:
-            entries = [e for e in entries if e.get('created_at') >= params.from_ts]
-        if params.to_ts:
-            entries = [e for e in entries if e.get('created_at') <= params.to_ts]
-
-        # Sort by created_at DESC, id DESC
-        entries.sort(key=lambda e: (str(e.get('created_at')), str(e.get('id'))), reverse=True)
-
-        # Cursor pagination
-        if params.cursor:
-            try:
-                cursor_payload = _decode_cursor(params.cursor)
-                filtered = []
-                for e in entries:
-                    e_created = str(e.get('created_at'))
-                    e_id = str(e.get('id'))
-                    if e_created < cursor_payload.created_at or (
-                        e_created == cursor_payload.created_at and e_id < str(cursor_payload.id)
-                    ):
-                        filtered.append(e)
-                entries = filtered
-            except ValueError as exc:
-                raise ValueError('Invalid cursor.') from exc
-
-        # Take limit + 1 to detect next page
-        page_entries = entries[: params.limit + 1]
-        next_cursor = None
-        if len(page_entries) > params.limit:
-            page_entries = page_entries[: params.limit]
-            last = page_entries[-1]
-            next_cursor = _encode_cursor(last.get('created_at'), UUID(str(last.get('id'))))
-
-        return AuditLogPage(
-            items=[AuditLogEntry.from_row(e) for e in page_entries],
-            next_cursor=next_cursor,
-        )
-
-    # For contract tests: allow adding entries to memory store
-    def _add_memory_entry(self, entry: dict[str, Any]) -> None:
-        self._memory.append(entry)
-
-
-# Backwards-friendly aliases
-PostgresAuditLogReader = PostgresAuditLogRead
-AuditLogReadAdapter = PostgresAuditLogRead
-AuroraAuditLogRead = PostgresAuditLogRead
-
-__all__ = [
-    'AuditLogReadAdapter',
-    'AuroraAuditLogRead',
-    'PostgresAuditLogRead',
-    'PostgresAuditLogReader',
-]
+__all__ = ['PostgresAuditLogRead']

@@ -5,6 +5,7 @@ from pydantic import model_validator
 from .access_config import AccessConfig
 from .answer_check_config import AnswerCheckConfig
 from .app_config import AppConfig
+from .audit_log_config import AuditLogConfig
 from .auth_config import AuthConfig
 from .cache_config import CacheConfig
 from .caches_config import CachesConfig
@@ -93,6 +94,8 @@ class Config(StrictBaseModel):
     # Phase 2 - Notifications Configuration
     notifications: NotificationsConfig | None = None
     golden_set: GoldenSetConfig | None = None
+    # Phase 2 - Audit Log Configuration
+    audit_log: AuditLogConfig | None = None
 
     @model_validator(mode='before')
     @classmethod

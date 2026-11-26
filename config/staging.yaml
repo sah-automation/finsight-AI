@@ -191,3 +191,7 @@ web:
 
 golden_set:
   kpi_questions_path: tests/golden/questions/phase2_kpi.yaml
+
+audit_log:
+  page_size_default: 50
+  page_size_max: 100

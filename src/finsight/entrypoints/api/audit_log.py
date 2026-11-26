@@ -93,12 +93,16 @@ async def list_audit_logs(
     params: _AuditLogQueryParams = Query(),
 ) -> AuditLogPageResponse:
     """List audit log entries for the authenticated company."""
-    _load_audit_log_paginator()
+    paginator = _load_audit_log_paginator()
+    # Resolve limit using config-derived defaults and bounds
+    resolved_limit = paginator.resolve_limit(params.limit)
     container = get_container()
     audit_log_repository = _get_container_repository(container, 'audit_log_read')
 
     try:
-        page = await _await(_fetch_audit_log_page(audit_log_repository, principal, params))
+        page = await _await(
+            _fetch_audit_log_page(audit_log_repository, principal, params, resolved_limit)
+        )
     except ValueError as exc:
         if 'Invalid cursor' in str(exc):
             raise HTTPException(status_code=400, detail='Invalid cursor.') from exc
@@ -114,7 +118,7 @@ async def list_audit_logs(
 
 
 async def _fetch_audit_log_page(
-    repo: Any, principal: ApiPrincipal, params: _AuditLogQueryParams
+    repo: Any, principal: ApiPrincipal, params: _AuditLogQueryParams, resolved_limit: int
 ) -> Any:
     """Fetch a page of audit log entries."""
     from_ts, to_ts = _parse_date_params(params.from_date, params.to_date)
@@ -126,7 +130,7 @@ async def _fetch_audit_log_page(
         resource_id=params.resource_id,
         from_ts=from_ts,
         to_ts=to_ts,
-        limit=params.limit,
+        limit=resolved_limit,
         cursor=params.cursor,
     )
 
