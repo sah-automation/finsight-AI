@@ -2,152 +2,43 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
-from finsight.composition.container import get_container
-from finsight.core.config import get_config, load_config
-from finsight.core.config.loader import ConfigError
-from finsight.core.types import CompanyId, Role, UserId
+from finsight.core.types import Role, UserId
 
 from ._shared import _await
 from .action_permission import ActionPermission
-from .users_response import (
-    InviteUserRequest,
-    MfaResetResponse,
-    UpdateUserRequest,
-    UserListItem,
-    UserListResponse,
-    UserResponse,
+from .mfa_reset_response import MfaResetResponse
+from .user_helpers import (
+    _build_user_list_item,
+    _build_user_response,
+    _check_email_conflict,
+    _check_invited_status,
+    _check_mfa_reset_eligible,
+    _check_role_limit,
+    _check_seat_limit,
+    _check_self_action,
+    _get_company_id,
+    _get_seat_limits,
+    _get_user_id,
+    _get_user_or_404,
+    _get_user_repo,
+    _resolve_config,
+    _validate_role,
 )
+from .user_list_response import UserListResponse
+from .user_request import InviteUserRequest, UpdateUserRequest  # noqa: TC001
+from .user_response import UserResponse  # noqa: TC001
 
 if TYPE_CHECKING:
-    from finsight.domain.ports.user_repository import UserRepository
-
     from .api_principal import ApiPrincipal
 
 router = APIRouter(prefix='/users', tags=['users'])
 # All endpoints require manage_users permission (System Admin only)
 users_dependency = ActionPermission('manage_users')
-
-
-# Role display names
-ROLE_NAMES: dict[str, str] = {
-    'executive_leadership': 'Executive Leadership',
-    'corporate_finance_planners': 'Corporate Finance & Planners',
-    'audit_compliance': 'Audit & Compliance',
-    'system_admin': 'System Admin',
-}
-
-# Valid roles from config
-VALID_ROLES: set[str] = {
-    'executive_leadership',
-    'corporate_finance_planners',
-    'audit_compliance',
-    'system_admin',
-}
-
-
-def _resolve_config() -> Any:
-    """Load config, raising a 500 HTTPException when unavailable."""
-    try:
-        return get_config()
-    except ConfigError:
-        try:
-            return load_config()
-        except ConfigError as exc:
-            raise HTTPException(
-                status_code=500, detail='Service configuration is unavailable.'
-            ) from exc
-
-
-def _get_user_repo() -> UserRepository:
-    """Get the user repository from the container."""
-    container = get_container()
-    repo = getattr(container, 'user_repository', None)
-    if repo is None:
-        raise HTTPException(status_code=500, detail='User repository not configured.')
-    return repo  # type: ignore[no-any-return]
-
-
-def _get_seat_limits(config: Any) -> tuple[int, dict[str, int]]:
-    """Get seat limit and role limits from config."""
-    access_config = getattr(config, 'access', None)
-    if access_config is None:
-        raise HTTPException(status_code=500, detail='Access configuration not found.')
-
-    seat_limit = getattr(access_config, 'seat_limit', 10)
-    role_limits = getattr(
-        access_config,
-        'role_limits',
-        {
-            'executive_leadership': 3,
-            'corporate_finance_planners': 3,
-            'audit_compliance': 2,
-            'system_admin': 2,
-        },
-    )
-    return seat_limit, role_limits
-
-
-def _get_company_id(principal: ApiPrincipal) -> CompanyId:
-    """Extract company_id from principal."""
-    return CompanyId(principal.company_id)
-
-
-def _get_user_id(principal: ApiPrincipal) -> UserId:
-    """Extract user_id from principal."""
-    user_id = principal.user_id
-    if user_id is None:
-        raise HTTPException(status_code=403, detail='User ID not found in identity.')
-    return UserId(user_id)
-
-
-def _validate_role(role: str) -> None:
-    """Validate that role is a known role."""
-    if role not in VALID_ROLES:
-        raise HTTPException(
-            status_code=422,
-            detail=f'Invalid role: {role}. Valid roles: {sorted(VALID_ROLES)}',
-        )
-
-
-def _build_user_list_item(user: Any, current_user_id: UserId | None) -> UserResponse:
-    """Convert a User entity to UserResponse."""
-    role_id = str(user.role)
-    return UserResponse(
-        contract_version=1,
-        user_id=str(user.id),
-        email=user.email,
-        role=role_id,
-        role_name=ROLE_NAMES.get(role_id, role_id),
-        mfa_status=user.mfa_status.value
-        if hasattr(user.mfa_status, 'value')
-        else str(user.mfa_status),
-        status=user.status.value if hasattr(user.status, 'value') else str(user.status),
-        last_active=user.last_active,
-        created_at=user.created_at,
-    )
-
-
-def _build_user_list_item_simple(user: Any, current_user_id: UserId | None) -> UserResponse:
-    """Convert a User entity to UserResponse for list."""
-    role_id = str(user.role)
-    return UserResponse(
-        contract_version=1,
-        user_id=str(user.id),
-        email=user.email,
-        role=role_id,
-        role_name=ROLE_NAMES.get(role_id, role_id),
-        mfa_status=user.mfa_status.value
-        if hasattr(user.mfa_status, 'value')
-        else str(user.mfa_status),
-        status=user.status.value if hasattr(user.status, 'value') else str(user.status),
-        last_active=user.last_active,
-        created_at=user.created_at,
-    )
 
 
 @router.get(
@@ -171,22 +62,7 @@ async def list_users(
     users = await _await(user_repo.list_users(company_id))
     seat_usage = len(users)
 
-    items = []
-    for user in users:
-        role_id = str(user.role)
-        item = UserListItem(
-            user_id=str(user.id),
-            email=user.email,
-            role=role_id,
-            role_name=ROLE_NAMES.get(role_id, role_id),
-            mfa_status=user.mfa_status.value
-            if hasattr(user.mfa_status, 'value')
-            else str(user.mfa_status),
-            status=user.status.value if hasattr(user.status, 'value') else str(user.status),
-            last_active=user.last_active,
-            is_current_user=str(user.id) == str(current_user_id),
-        )
-        items.append(item)
+    items = [_build_user_list_item(user, current_user_id) for user in users]
 
     return UserListResponse(
         contract_version=1,
@@ -221,33 +97,16 @@ async def invite_user(
     company_id = _get_company_id(principal)
 
     # Validate role
-    _validate_role(request.role)
+    _validate_role(request.role, config)
 
     # Check seat limit
-    total_users = await _await(user_repo.count_all_users(company_id))
-    if total_users >= seat_limit:
-        raise HTTPException(
-            status_code=409,
-            detail=f'Maximum seat limit of {seat_limit} reached. Cannot invite more users.',
-        )
+    await _check_seat_limit(user_repo, company_id, seat_limit)
 
     # Check role limit
-    role_limit = role_limits.get(request.role, 0)
-    role_count = await _await(user_repo.count_users_by_role(company_id, Role(request.role)))
-    if role_count >= role_limit:
-        role_name = ROLE_NAMES.get(request.role, request.role)
-        raise HTTPException(
-            status_code=409,
-            detail=f'Role limit of {role_limit} for {role_name} reached.',
-        )
+    await _check_role_limit(user_repo, company_id, request.role, role_limits)
 
     # Check if user already exists
-    existing = await _await(user_repo.get_user_by_email(company_id, request.email))
-    if existing is not None:
-        raise HTTPException(
-            status_code=409,
-            detail=f'User with email {request.email} already exists in this company.',
-        )
+    await _check_email_conflict(user_repo, company_id, request.email)
 
     # Create user
     user_id = UserId(str(uuid4()))
@@ -260,7 +119,7 @@ async def invite_user(
         )
     )
 
-    return _build_user_list_item_simple(user, None)
+    return _build_user_response(user)
 
 
 @router.patch(
@@ -285,34 +144,21 @@ async def update_user(
 
     # Validate role if provided
     if request.role is not None:
-        _validate_role(request.role)
+        config = _resolve_config()
+        _validate_role(request.role, config)
 
     # Check if user exists
-    existing = await _await(user_repo.get_user(company_id, target_user_id))
-    if existing is None:
-        raise HTTPException(status_code=404, detail='User not found.')
+    existing = await _get_user_or_404(user_repo, company_id, target_user_id)
 
     # If changing email, check for conflicts
     if request.email is not None and request.email != existing.email:
-        email_conflict = await _await(user_repo.get_user_by_email(company_id, request.email))
-        if email_conflict is not None:
-            raise HTTPException(
-                status_code=409,
-                detail=f'User with email {request.email} already exists.',
-            )
+        await _check_email_conflict(user_repo, company_id, request.email)
 
     # If changing role, check role limit (but allow if user already has that role)
     if request.role is not None and request.role != str(existing.role):
         config = _resolve_config()
         _, role_limits = _get_seat_limits(config)
-        role_limit = role_limits.get(request.role, 0)
-        role_count = await _await(user_repo.count_users_by_role(company_id, Role(request.role)))
-        if role_count >= role_limit:
-            role_name = ROLE_NAMES.get(request.role, request.role)
-            raise HTTPException(
-                status_code=409,
-                detail=f'Role limit of {role_limit} for {role_name} reached.',
-            )
+        await _check_role_limit(user_repo, company_id, request.role, role_limits)
 
     # Update user
     updated = await _await(
@@ -327,7 +173,7 @@ async def update_user(
     if updated is None:
         raise HTTPException(status_code=404, detail='User not found.')
 
-    return _build_user_list_item_simple(updated, None)
+    return _build_user_response(updated)
 
 
 @router.delete(
@@ -351,16 +197,10 @@ async def deactivate_user(
     current_user_id = _get_user_id(principal)
 
     # Prevent self-deactivation
-    if str(target_user_id) == str(current_user_id):
-        raise HTTPException(
-            status_code=409,
-            detail='Cannot deactivate your own account.',
-        )
+    _check_self_action(target_user_id, current_user_id)
 
     # Check if user exists
-    existing = await _await(user_repo.get_user(company_id, target_user_id))
-    if existing is None:
-        raise HTTPException(status_code=404, detail='User not found.')
+    await _get_user_or_404(user_repo, company_id, target_user_id)
 
     # Delete user (soft delete via repository)
     deleted = await _await(user_repo.delete_user(company_id, target_user_id))
@@ -391,18 +231,11 @@ async def reset_user_mfa(
     target_user_id = UserId(user_id)
 
     # Check if user exists
-    existing = await _await(user_repo.get_user(company_id, target_user_id))
-    if existing is None:
-        raise HTTPException(status_code=404, detail='User not found.')
+    existing = await _get_user_or_404(user_repo, company_id, target_user_id)
 
-    # Check if user has a role that requires MFA (System Admin, Executive Leadership)
-    # Per issue: applies to System Admin + Executive Leadership roles
+    # Check if user has a role eligible for MFA reset
     user_role = str(existing.role)
-    if user_role not in ('system_admin', 'executive_leadership'):
-        raise HTTPException(
-            status_code=409,
-            detail='MFA reset only applies to System Admin and Executive Leadership roles.',
-        )
+    _check_mfa_reset_eligible(user_role)
 
     # Reset MFA
     updated = await _await(user_repo.reset_mfa(company_id, target_user_id))
@@ -435,18 +268,8 @@ async def resend_user_invite(
     target_user_id = UserId(user_id)
 
     # Check if user exists and is in invited status
-    existing = await _await(user_repo.get_user(company_id, target_user_id))
-    if existing is None:
-        raise HTTPException(status_code=404, detail='User not found.')
-
-    user_status = (
-        existing.status.value if hasattr(existing.status, 'value') else str(existing.status)
-    )
-    if user_status != 'invited':
-        raise HTTPException(
-            status_code=409,
-            detail='Can only resend invitation for users with invited status.',
-        )
+    existing = await _get_user_or_404(user_repo, company_id, target_user_id)
+    _check_invited_status(existing)
 
     # Resend invite
     sent = await _await(user_repo.resend_invite(company_id, target_user_id))

@@ -1193,8 +1193,11 @@ class TestFileClassNaming:
             'charts_response.py',  # Chart response models (Phase 2)
             'dashboard_response.py',  # Dashboard response models (Phase 2)
             'kpis_response.py',  # KPI response models (Phase 2)
+            'mfa_reset_response.py',  # MFA reset response model (Phase 2.6)
             'notifications_response.py',  # Notifications response models (Phase 2.6)
-            'users_response.py',  # Users management response models (Phase 2.6)
+            'user_list_response.py',  # User list response models (Phase 2.6)
+            'user_request.py',  # User request models (Phase 2.6)
+            'user_response.py',  # User response model (Phase 2.6)
             'user.py',  # User entity with MfaStatus and UserStatus enums (Phase 2.6)
             'action_permission.py',  # Action permission and authenticated principal
             'notification_preferences_port.py',  # Notification preferences port classes

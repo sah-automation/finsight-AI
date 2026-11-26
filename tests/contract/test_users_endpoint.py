@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 from finsight.core.config import reset_config
 from finsight.core.types import Role
 from finsight.domain.entities.user import MfaStatus, User, UserStatus
-from finsight.entrypoints.api import users
+from finsight.entrypoints.api import user_helpers, users
 from finsight.entrypoints.api.app import create_app
 
 pytestmark = pytest.mark.contract
@@ -148,7 +148,7 @@ def _client(monkeypatch: pytest.MonkeyPatch, repository: _FakeUserRepository) ->
     monkeypatch.setenv('ENVIRONMENT', 'test')
     reset_config()
     container = SimpleNamespace(user_repository=repository)
-    monkeypatch.setattr(users, 'get_container', lambda: container)
+    monkeypatch.setattr(user_helpers, 'get_container', lambda: container)
     app = FastAPI()
     app.include_router(users.router)
     return TestClient(app)
