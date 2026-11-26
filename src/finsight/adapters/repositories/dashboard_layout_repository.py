@@ -12,6 +12,7 @@ import json
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
+from finsight.adapters.base import BaseRepository
 from finsight.domain.ports.dashboard_layout_repository import (
     DashboardLayoutRepositoryPort,
     LayoutConflictError,
@@ -23,7 +24,6 @@ from finsight.domain.ports.dashboard_layout_repository import (
 from . import _dashboard_layout_repository_config as _config
 from . import _dashboard_layout_repository_fields as _fields
 from . import _dashboard_layout_repository_visibility as _visibility
-from .base_repository import BaseRepository
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator

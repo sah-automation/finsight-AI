@@ -315,6 +315,7 @@ def _build_onboarding_use_case_impl(*args: Any, **kwargs: Any) -> Any:
             'metadata',
         ),
         'audit_log': ('audit_log', 'audit_logger', 'audit_repository', 'audit_log_repository'),
+        'audit_log_read': ('audit_log_read', 'audit_log_reader', 'audit_read_repository'),
         'role_cache': ('role_cache', 'role_cache_port', 'role_cache_repository'),
         'metering': ('metering', 'meter', 'metering_port'),
         'document_stamp': (
@@ -365,6 +366,10 @@ def _build_onboarding_use_case_impl(*args: Any, **kwargs: Any) -> Any:
         )
     if canonical.get('audit_log') is None:
         canonical['audit_log'] = build_audit_log(session=session, config=config, **_extra2)
+    if canonical.get('audit_log_read') is None:
+        canonical['audit_log_read'] = build_audit_log_read(
+            session=session, config=config, **_extra2
+        )
 
     if config is not None:
         switches = getattr(config, 'switches', None)
@@ -381,6 +386,7 @@ def _build_onboarding_use_case_impl(*args: Any, **kwargs: Any) -> Any:
         'partition_manager',
         'partition_metadata_repository',
         'audit_log',
+        'audit_log_read',
         'role_cache',
         'metering',
         'document_stamp',
@@ -755,6 +761,11 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         provided_deps.get('audit_log')
         or _existing(kwargs, 'audit_log', 'audit', 'audit_logger', 'audit_log_port')
         or build_audit_log(session=session, config=config, **_extra)
+    )
+    audit_log_read = (
+        provided_deps.get('audit_log_read')
+        or _existing(kwargs, 'audit_log_read', 'audit_log_reader', 'audit_read_repository')
+        or build_audit_log_read(session=session, config=config, **_extra)
     )
     notification_preferences_repository = provided_deps.get(
         'notification_preferences_repository'
@@ -1143,6 +1154,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         answer_cache=answer_cache,
         change_event_publisher=change_event_publisher,
         audit_log=audit_log,
+        audit_log_read=audit_log_read,
         notification_preferences_repository=notification_preferences_repository,
         unit_of_work=unit_of_work,
         queue=queue,
@@ -1571,6 +1583,43 @@ def _build_audit_log_impl(*args: Any, **kwargs: Any) -> Any:
         (
             'finsight.adapters.audit.postgres_audit_log',
             ('PostgresAuditLog', 'AuditLog'),
+        ),
+    ):
+        try:
+            Cls = _import_adapter(module_path, *names)
+            if Cls is not None:
+                return Cls(session=session, config=config, **_extra)
+        except Exception:  # noqa: S112
+            continue
+    return None
+
+
+def build_audit_log_read(*args: Any, **kwargs: Any) -> Any:
+    return _build_audit_log_read_impl(*args, **kwargs)
+
+
+def _build_audit_log_read_impl(*args: Any, **kwargs: Any) -> Any:
+    provided = _existing(
+        kwargs,
+        'audit_log_read',
+        'audit_log_reader',
+        'audit_read_repository',
+    )
+    if provided is not None:
+        return provided
+    config = resolve_config(*args, **kwargs)
+    session = resolve_session(*args, **kwargs)
+    _extra = {
+        k: v
+        for k, v in kwargs.items()
+        if k not in _SESSION_KEYS
+        and k not in _CONFIG_KEYS
+        and k not in {'audit_log_read', 'audit_log_reader', 'audit_read_repository'}
+    }
+    for module_path, names in (
+        (
+            'finsight.adapters.audit.postgres_audit_log_read',
+            ('PostgresAuditLogRead', 'AuditLogRead'),
         ),
     ):
         try:

@@ -11,12 +11,11 @@ import json
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
+from finsight.adapters.base import BaseRepository
 from finsight.domain.ports.notification_preferences_port import (
     NotificationPreference,
     NotificationPreferencesPort,
 )
-
-from .base_repository import BaseRepository
 
 if TYPE_CHECKING:
     from finsight.core.types import CompanyId, UserId

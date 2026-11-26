@@ -9,7 +9,7 @@ from typing import (
 
 # Host module-level definitions (injected at runtime of this helper)
 try:
-    from finsight.adapters.repositories.base_repository import (
+    from finsight.adapters.base import (
         set_rls_context as _set_rls_context,
     )
 except ImportError:  # pragma: no cover

@@ -1,6 +1,7 @@
 """Repository adapters (Aurora/Postgres document, chunk, metric, job and tenant data)."""
 
-from .base_repository import BaseRepository
+from finsight.adapters.base import BaseRepository
+
 from .postgres_chunk_repository import (
     AuroraChunkRepository,
     ChunkRepo,

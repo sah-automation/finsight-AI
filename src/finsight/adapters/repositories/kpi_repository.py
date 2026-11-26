@@ -13,12 +13,12 @@ import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from finsight.adapters.base import BaseRepository
 from finsight.domain.ports.kpi_repository import FINGERPRINT_FIELDS, KpiRow, KpiRows
 from finsight.domain.ports.kpi_repository import KpiRepository as KpiRepositoryPort
 
 from . import _kpi_repository_memory as _memory
 from . import _kpi_repository_query as _query
-from .base_repository import BaseRepository
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

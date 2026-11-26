@@ -10,10 +10,9 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from finsight.adapters.base import BaseRepository
 from finsight.domain.ports.kpi_rebuild_state import KpiRebuildState as KpiRebuildStatePort
 from finsight.domain.ports.kpi_rebuild_state import KpiRebuildStateValue
-
-from .base_repository import BaseRepository
 
 _SELECT_STATE = """
 SELECT state FROM kpi_rebuild_state WHERE computation_rule_version = :version

@@ -8,7 +8,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from finsight.adapters.repositories.base_repository import BaseRepository
+from finsight.adapters.base import BaseRepository
 from finsight.domain.ports.audit_log import AuditLog as AuditLogPort
 
 

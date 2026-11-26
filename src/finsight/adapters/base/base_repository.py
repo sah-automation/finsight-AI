@@ -71,17 +71,18 @@ class BaseRepository:
                 commit_result = session.commit()
                 if inspect.isawaitable(commit_result):
                     await commit_result
-            return result
         except Exception:
             if hasattr(session, 'rollback') and callable(getattr(session, 'rollback', None)):
                 try:
                     rollback_result = session.rollback()
                     if inspect.isawaitable(rollback_result):
                         await rollback_result
-                except Exception:
+                except Exception:  # noqa: BLE001, S110
                     pass
             self._rls_company_id = None
             raise
+        else:
+            return result
 
     async def _run(self, sql: str, params: dict[str, Any] | None = None) -> Any:
         return await self._execute(sql, params)
@@ -123,7 +124,7 @@ class BaseRepository:
             try:
                 session_any: Any = session
                 session_any.company_id = company_id
-            except Exception:
+            except Exception:  # noqa: BLE001, S110
                 pass
 
     async def set_rls_context(self, company_id: Any) -> None:
@@ -175,3 +176,6 @@ def build_set_rls_sql(company_id: Any) -> str:
     # Escape single quotes to avoid SQL injection when emitting a literal.
     value = str(company_id).replace(chr(39), chr(39) + chr(39))
     return f"SET LOCAL app.company_id = '{value}'"
+
+
+__all__ = ['BaseRepository']

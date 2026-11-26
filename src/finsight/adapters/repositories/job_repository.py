@@ -6,9 +6,8 @@ import contextlib
 import uuid
 from typing import Any
 
+from finsight.adapters.base import BaseRepository
 from finsight.domain.ports.job_repository import JobRepository as JobRepositoryPort
-
-from .base_repository import BaseRepository
 
 _TABLE = 'jobs'
 

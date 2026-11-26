@@ -4,11 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from finsight.adapters.base import BaseRepository
 from finsight.domain.ports.document_table_repository import (
     DocumentTableRepository as DocumentTableRepositoryPort,
 )
-
-from .base_repository import BaseRepository
 
 if TYPE_CHECKING:
     from finsight.domain.entities.document_table import DocumentTable

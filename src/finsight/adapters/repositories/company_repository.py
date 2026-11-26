@@ -5,11 +5,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from finsight.adapters.base import BaseRepository
 from finsight.core.types import CompanyId
 from finsight.domain.entities.company import Company
 from finsight.domain.ports.company_repository import CompanyRepository as CompanyRepositoryPort
-
-from .base_repository import BaseRepository
 
 _TABLE = 'companies'
 

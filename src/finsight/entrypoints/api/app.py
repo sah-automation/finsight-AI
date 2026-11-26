@@ -16,6 +16,7 @@ from finsight.core.errors import ConfigError as CoreConfigError
 from finsight.core.logging import configure_logging, set_switch_values
 from finsight.entrypoints.api import (
     ask,
+    audit_log,
     charts,
     current_user,
     dashboard,
@@ -110,6 +111,7 @@ def _include_routers(app: FastAPI) -> None:
     """Mount the primary routers and their legacy aliases."""
     primary_routers = (
         ask.router,
+        audit_log.router,
         charts.router,
         dashboard.router,
         documents.router,
