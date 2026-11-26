@@ -306,7 +306,7 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
           {messages.navigation.ask}
         </h1>
         <div className="notice flex items-start gap-2">
-          <svg className="size-4 shrink-0" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.75"/><path d="M12 11v5M12 8h.01" fill="none" stroke="currentColor" strokeWidth="1.75"/></svg>
+          <svg className="size-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.75"/><path d="M12 11v5M12 8h.01" fill="none" stroke="currentColor" strokeWidth="1.75"/></svg>
           {messages.permission.denied}
         </div>
       </div>
@@ -370,7 +370,7 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
                 )}
                 {isNotice(workingStatus) && (
                   <div className="notice info">
-                    <svg className="size-4 shrink-0" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.75"/><path d="M12 11v5M12 8h.01" fill="none" stroke="currentColor" strokeWidth="1.75"/></svg>
+                    <svg className="size-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.75"/><path d="M12 11v5M12 8h.01" fill="none" stroke="currentColor" strokeWidth="1.75"/></svg>
                     <div className="min-w-0">
                       <b className="block">{workingStatus}</b>
                       {workingStatus === messages.results.wakingUp && (
@@ -387,12 +387,12 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
                 <div className="status flex items-center gap-2 text-xs text-secondary" role="status" aria-live="polite">
                   {stopped ? (
                     <>
-                      <svg className="size-4" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" fill="none" stroke="currentColor" strokeWidth="1.75"/></svg>
+                      <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" fill="none" stroke="currentColor" strokeWidth="1.75"/></svg>
                       {messages.results.stopped}
                     </>
                   ) : sentences.length > 0 && !errorNotice ? (
                     <>
-                      <svg className="size-4" aria-hidden="true"><path d="m5 12 5 5 9-10" fill="none" stroke="currentColor" strokeWidth="1.75"/></svg>
+                      <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10" fill="none" stroke="currentColor" strokeWidth="1.75"/></svg>
                       {messages.ask.statusDone}
                     </>
                   ) : null}
@@ -400,7 +400,7 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
                 )}
                 {errorNotice && (
                   <div className="notice warn" role="alert">
-                    <svg className="size-4 shrink-0" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" fill="none" stroke="currentColor" strokeWidth="1.75"/></svg>
+                    <svg className="size-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" fill="none" stroke="currentColor" strokeWidth="1.75"/></svg>
                     <div className="min-w-0">
                       <b className="block">{errorNotice}</b>
                     </div>
@@ -491,17 +491,17 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
                         ))}
                         <div className="acts flex gap-0 ml-auto relative">
                           <button className="ib size-9 rounded-md text-secondary hover:bg-subtle hover:text-primary" aria-label={messages.ask.copyAnswer}>
-                            <svg className="size-4" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.75" /><path d="M5 15V6a2 2 0 0 1 2-2h9" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
+                            <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.75" /><path d="M5 15V6a2 2 0 0 1 2-2h9" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
                           </button>
                           <button className="ib size-9 rounded-md text-secondary hover:bg-subtle hover:text-primary" aria-label={messages.ask.goodAnswer}>
-                            <svg className="size-4" aria-hidden="true"><path d="M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 2 2v4h6a2 2 0 0 1 2 2l-1.5 7a2 2 0 0 1-2 1.6H7" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
+                            <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 2 2v4h6a2 2 0 0 1 2 2l-1.5 7a2 2 0 0 1-2 1.6H7" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
                           </button>
                           <button
                             className="ib size-9 rounded-md text-secondary hover:bg-subtle hover:text-primary"
                             aria-label={messages.ask.badAnswer}
                             aria-expanded="false"
                           >
-                            <svg className="size-4" aria-hidden="true"><path d="M7 13V4H4v9zM7 13l4 8a2 2 0 0 0 2-2v-4h6a2 2 0 0 0 2-2l-1.5-7A2 2 0 0 0 17.5 4H7" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
+                            <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 13V4H4v9zM7 13l4 8a2 2 0 0 0 2-2v-4h6a2 2 0 0 0 2-2l-1.5-7A2 2 0 0 0 17.5 4H7" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
                           </button>
                           <div className="rs hidden absolute right-0 top-9 z-10 w-[200px] border border-line rounded-lg bg-surface p-1">
                             <button className="w-full text-left px-3 py-2 rounded-sm text-sm hover:bg-subtle">{messages.ask.feedbackWrongNumbers}</button>
@@ -525,7 +525,7 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
                         onClick={() => handleSend(q)}
                       >
                         {q}
-                        <svg className="size-4" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
+                        <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
                       </button>
                     ))}
                   </div>
@@ -555,7 +555,7 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
                 <span className="block w-full min-w-0 overflow-hidden whitespace-nowrap text-overflow-ellipsis">
                   {messages.ask.scopePeriod}
                 </span>
-                <svg className="size-3 shrink-0" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
+                <svg className="size-3 shrink-0" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
               </span>
               <span className="fchip inline-flex items-center gap-1.5 h-7 px-2.5 min-w-0 rounded-full border border-line bg-surface text-xs text-secondary overflow-hidden">
                 <span className="block w-full min-w-0 overflow-hidden whitespace-nowrap text-overflow-ellipsis">
@@ -567,7 +567,7 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
                 onClick={isStreaming ? handleStop : () => handleSend()}
                 aria-label={isStreaming ? 'Stop' : 'Send question'}
               >
-                <svg className="size-4" aria-hidden="true">
+                <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true">
                   {isStreaming ? (
                     <rect x="7" y="7" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.75" />
                   ) : (
@@ -595,7 +595,7 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
             </div>
           </div>
           <button className="ib size-8 rounded-md text-secondary hover:bg-subtle hover:text-primary" onClick={closeSourcePanel} aria-label={messages.actions.close}>
-            <svg className="size-4" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
+            <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
           </button>
         </div>
         <div className="tabs flex items-center gap-2 p-3 border-b border-line" role="tablist">

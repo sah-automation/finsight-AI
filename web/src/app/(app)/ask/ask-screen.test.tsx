@@ -108,6 +108,99 @@ describe('AskScreen', () => {
     expect(screen.getByText('Searching 124 documents, latest versions only.')).toBeInTheDocument();
   });
 
+  // --- icon geometry (viewBox) ---
+
+  it('declares a viewBox on every inline SVG in every Ask screen state', () => {
+    const seen = new Set<string>();
+    const check = (container: HTMLElement) => {
+      for (const svg of container.querySelectorAll('svg')) {
+        expect(
+          svg.getAttribute('viewBox'),
+          `svg without viewBox clips its 24-unit path: ${svg.outerHTML.slice(0, 100)}`,
+        ).not.toBeNull();
+        seen.add(svg.outerHTML);
+      }
+    };
+
+    // denied state (info icon)
+    const denied = render(<AskScreen user={USER} permissions={[]} />);
+    check(denied.container);
+    denied.unmount();
+
+    // empty state: filter-chip close, send arrow, panel close
+    const empty = renderAsk();
+    check(empty.container);
+    expect(empty.container.querySelector('button.send svg')).toHaveAttribute(
+      'viewBox',
+      '0 0 24 24',
+    );
+    expect(empty.container.querySelector('.fchip svg')).toHaveAttribute(
+      'viewBox',
+      '0 0 24 24',
+    );
+    empty.unmount();
+
+    // "Waking up" notice (2s fake clock)
+    MOCKED_STREAM.mockImplementation(async () => {});
+    const waking = renderAsk();
+    sendQuestion();
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    check(waking.container);
+    waking.unmount();
+
+    // answered: done check, citation chips, feedback buttons, related chevrons
+    MOCKED_STREAM.mockImplementation(async (_input, options) => {
+      const { onEvent } = options;
+      setTimeout(
+        () =>
+          onEvent?.({
+            type: 'citation',
+            citation: { document_id: 'doc-1', citation_id: 'c1', document_title: 'Q3 Report' },
+          }),
+        100,
+      );
+      setTimeout(() => onEvent?.({ type: 'delta', text: SENTENCE_1 }), 150);
+      setTimeout(
+        () => onEvent?.({ type: 'complete', relatedQuestions: ['Cash position at end of August?'] }),
+        200,
+      );
+    });
+    const answered = renderAsk();
+    sendQuestion();
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    check(answered.container);
+    answered.unmount();
+
+    // stopped mid-stream: warning triangle
+    MOCKED_STREAM.mockImplementation(async () => {});
+    const stopped = renderAsk();
+    sendQuestion();
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    check(stopped.container);
+    stopped.unmount();
+
+    // stream error: warning notice
+    MOCKED_STREAM.mockImplementation(async (_input, options) => {
+      setTimeout(() => options.onEvent?.({ type: 'error', code: 'busy' }), 100);
+    });
+    const errored = renderAsk();
+    sendQuestion();
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    check(errored.container);
+    errored.unmount();
+
+    expect(seen.size, 'the state walk must cover every icon in the screen').toBeGreaterThanOrEqual(12);
+  });
+
   it('sends an example question when its button is clicked', () => {
     renderAsk();
     fireEvent.click(screen.getByRole('button', { name: 'Why did gross margin fall in Q3?' }));
