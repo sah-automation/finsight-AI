@@ -266,6 +266,16 @@ OVERSIZED_FILE_EXCEPTIONS: dict[str, dict[str, str]] = {
         'owner': 'entrypoints',
         'removal_condition': 'Extract helpers when Phase 2.6 API stabilizes.',
     },
+    'adapters/metering/dynamo_metering_read.py': {
+        'reason': 'Metering read adapter implements full MeteringRead port with DynamoDB query, pagination, and aggregation.',
+        'owner': 'adapters',
+        'removal_condition': 'Extract aggregation helpers when contract tests cover all query patterns.',
+    },
+    'entrypoints/api/cost.py': {
+        'reason': 'Cost API router for Phase 2.6 aggregates five endpoints, permission checks, month parsing, and response building.',
+        'owner': 'entrypoints',
+        'removal_condition': 'Extract month parsing and response building when Phase 2.6 API stabilizes.',
+    },
 }
 
 # Reviewed exceptions for oversized public functions whose signatures/contracts
@@ -385,6 +395,41 @@ OVERSIZED_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
         'reason': 'Reset MFA endpoint validates role eligibility and resets MFA status.',
         'owner': 'entrypoints',
         'removal_condition': 'Extract role validation helper when Phase 2.6 API stabilizes.',
+    },
+    'adapters/metering/dynamo_metering_read.py::get_service_breakdown': {
+        'reason': 'Service breakdown aggregates costs by service with share calculations.',
+        'owner': 'adapters',
+        'removal_condition': 'Extract share calculation helper when contract tests cover aggregation.',
+    },
+    'adapters/metering/dynamo_metering_read.py::get_model_breakdown': {
+        'reason': 'Model breakdown aggregates costs by model with token counts and used_for.',
+        'owner': 'adapters',
+        'removal_condition': 'Extract token aggregation helper when contract tests cover aggregation.',
+    },
+    'entrypoints/api/cost.py::get_cost_by_service': {
+        'reason': 'Cost by-service endpoint builds response with service items and total.',
+        'owner': 'entrypoints',
+        'removal_condition': 'Extract response building helper when Phase 2.6 API stabilizes.',
+    },
+    'entrypoints/api/cost.py::get_cost_by_model': {
+        'reason': 'Cost by-model endpoint builds response with model items and total.',
+        'owner': 'entrypoints',
+        'removal_condition': 'Extract response building helper when Phase 2.6 API stabilizes.',
+    },
+    'entrypoints/api/cost.py::get_cost_daily': {
+        'reason': 'Cost daily endpoint builds response with daily series points.',
+        'owner': 'entrypoints',
+        'removal_condition': 'Extract response building helper when Phase 2.6 API stabilizes.',
+    },
+    'entrypoints/api/cost.py::get_cost_budget': {
+        'reason': 'Cost budget endpoint builds response with budget status.',
+        'owner': 'entrypoints',
+        'removal_condition': 'Extract response building helper when Phase 2.6 API stabilizes.',
+    },
+    'entrypoints/api/app.py::create_app': {
+        'reason': 'Application factory wires all routers, middleware, and OpenAPI customizations.',
+        'owner': 'entrypoints',
+        'removal_condition': 'Split router wiring into a separate module when factory exceeds 40 lines.',
     },
 }
 # Private helpers currently above the 60-line ratchet. Entries are removed as
@@ -1138,8 +1183,8 @@ class TestMoneyUsesDecimal:
                                 )
 
     def test_no_float_in_value_objects(self) -> None:
-        """No float type annotations in value_objects package (except Confidence)."""
-        allowed_float_files = {'confidence.py'}
+        """No float type annotations in value_objects package (except Confidence and percentages)."""
+        allowed_float_files = {'confidence.py', 'cost_summary.py'}
         for filepath in get_python_files(SRC_ROOT / 'domain/value_objects'):
             if filepath.name in allowed_float_files:
                 continue
@@ -1201,6 +1246,8 @@ class TestFileClassNaming:
             'user.py',  # User entity with MfaStatus and UserStatus enums (Phase 2.6)
             'action_permission.py',  # Action permission and authenticated principal
             'notification_preferences_port.py',  # Notification preferences port classes
+            'cost.py',  # Cost API response models (Phase 2.6)
+            'cost_summary.py',  # Cost summary value objects (Phase 2.6)
         }
 
         # Files where class name doesn't match filename (legacy/existing)

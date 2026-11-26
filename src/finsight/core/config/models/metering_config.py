@@ -12,3 +12,4 @@ class MeteringConfig(StrictBaseModel):
     price_table: str = 'config/prices.yaml'
     shared_cost_split: str = 'requests_and_runtime'
     reconcile_tolerance_percent: int = Field(ge=1, le=25, default=10)
+    monthly_budget_usd: str | None = Field(default=None, pattern=r'^\d+(\.\d+)?$')

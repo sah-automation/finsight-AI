@@ -27,6 +27,13 @@ from .kpi_rebuild_state import KpiRebuildState, KpiRebuildStatePort
 from .kpi_repository import KpiRepository, KpiRepositoryPort
 from .llm_gateway import LLM, LLMGateway
 from .metering_port import MeteringPort
+from .metering_read import (
+    CostQueryPort,
+    CostReadPort,
+    MeteringQuery,
+    MeteringRead,
+    MeteringReadPort,
+)
 from .metric_repository import MetricRepository, MetricsRepository
 from .notification_preferences_port import (
     NotificationPreference,
@@ -61,6 +68,8 @@ __all__ = [
     'ChangeEventPublisher',
     'ChunkRepository',
     'CompanyRepository',
+    'CostQueryPort',
+    'CostReadPort',
     'DashboardLayoutRepository',
     'DashboardLayoutRepositoryPort',
     'DocumentReader',
@@ -85,6 +94,9 @@ __all__ = [
     'LayoutDraft',
     'LayoutRecord',
     'MeteringPort',
+    'MeteringQuery',
+    'MeteringRead',
+    'MeteringReadPort',
     'MetricRepository',
     'MetricsRepository',
     'NotificationPreference',

@@ -18,6 +18,7 @@ from finsight.entrypoints.api import (
     ask,
     audit_log,
     charts,
+    cost,
     current_user,
     dashboard,
     documents,
@@ -31,6 +32,7 @@ from finsight.entrypoints.api import (
     users,
 )
 from finsight.entrypoints.api.correlation_middleware import CorrelationMiddleware
+from finsight.entrypoints.api.cost import _install_cost_openapi_schema
 from finsight.entrypoints.api.readiness import build_readiness_report
 
 
@@ -78,6 +80,7 @@ def create_app() -> FastAPI:
     _install_ask_event_schema(app)
     _install_kpi_openapi_schema(app, config)
     _install_chart_openapi_schema(app, config)
+    _install_cost_openapi_schema(app, config)
     return app
 
 
@@ -113,6 +116,7 @@ def _include_routers(app: FastAPI) -> None:
         ask.router,
         audit_log.router,
         charts.router,
+        cost.router,
         dashboard.router,
         documents.router,
         feedback.router,

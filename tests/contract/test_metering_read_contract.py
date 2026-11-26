@@ -1,0 +1,301 @@
+"""Contract tests for the MeteringRead port."""
+
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
+
+import pytest
+
+from finsight.adapters.metering.dynamo_metering_read import DynamoMeteringRead
+from finsight.core.config.price_table import load_price_table
+
+if TYPE_CHECKING:
+    from finsight.domain.ports import MeteringRead
+
+pytestmark = pytest.mark.contract
+
+COMPANY = 'contract-company-a'
+OTHER_COMPANY = 'contract-company-b'
+YEAR = 2026
+MONTH = 11
+
+
+class _RecordingTable:
+    def __init__(self) -> None:
+        self.items: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def put_item(self, **kwargs: Any) -> dict[str, Any]:
+        return {}
+
+    def batch_write_item(self, **kwargs: Any) -> dict[str, Any]:
+        return {}
+
+    def get_item(self, **kwargs: Any) -> dict[str, Any]:
+        return {}
+
+    def query(self, **kwargs: Any) -> dict[str, Any]:
+        pk = kwargs['ExpressionAttributeValues'][':pk']
+        sk_prefix = kwargs['ExpressionAttributeValues'][':sk']
+        items = [
+            item
+            for (item_pk, item_sk), item in self.items.items()
+            if item_pk == pk and item_sk.startswith(sk_prefix)
+        ]
+        return {'Items': items, 'LastEvaluatedKey': None}
+
+
+def _make_record(
+    *,
+    company: str = COMPANY,
+    service: str = 'llm',
+    model: str = 'openai/gpt-4o-mini',
+    units: int = 100,
+    cost: str = '0.05',
+    trace_id: str | None = None,
+    used_for: str = 'chat',
+    tokens_in: int = 50,
+    tokens_out: int = 50,
+    created_at: str | None = None,
+) -> dict[str, Any]:
+    trace = trace_id or str(uuid4())
+    metadata = {'used_for': used_for, 'tokens_in': tokens_in, 'tokens_out': tokens_out}
+    month_prefix = f'MONTH#{YEAR:04d}-{MONTH:02d}#'
+    record_id = f'{month_prefix}{trace}'
+    created = created_at or f'{YEAR:04d}-{MONTH:02d}-01T12:00:00Z'
+    return {
+        'pk': f'COMPANY#{company}',
+        'sk': record_id,
+        'record_id': record_id,
+        'company_id': company,
+        'currency': 'USD',
+        'service': service,
+        'model': model,
+        'model_name': model,
+        'units': str(units),
+        'unit_count': str(units),
+        'cost': cost,
+        'estimated_cost': cost,
+        'price': cost,
+        'trace_id': trace,
+        'created_at': created,
+        'metadata': json.dumps(metadata),
+    }
+
+
+@pytest.fixture
+def table() -> _RecordingTable:
+    return _RecordingTable()
+
+
+@pytest.fixture
+def metering_read(table: _RecordingTable) -> MeteringRead:
+    return DynamoMeteringRead(
+        table=table,
+        table_name=f'metering-read-contract-{id(table)}',
+        price_table=load_price_table(),
+        monthly_budget_usd='1000.00',
+        reconcile_tolerance_percent=10,
+        shared_cost_split='requests_and_runtime',
+    )
+
+
+def _populate_table(table: _RecordingTable, records: list[dict[str, Any]]) -> None:
+    for record in records:
+        table.items[(record['pk'], record['sk'])] = record
+
+
+class TestMeteringReadContract:
+    async def test_get_monthly_summary_returns_correct_totals(
+        self, metering_read: MeteringRead, table: _RecordingTable
+    ) -> None:
+        records = [
+            _make_record(cost='10.50', trace_id='trace-1'),
+            _make_record(cost='20.75', trace_id='trace-2', service='embedding'),
+            _make_record(cost='5.25', trace_id='trace-3'),
+        ]
+        _populate_table(table, records)
+
+        summary = await metering_read.get_monthly_summary(COMPANY, YEAR, MONTH)
+
+        assert summary.total_usd == Decimal('36.50')
+        assert summary.budget_usd == Decimal('1000.00')
+        assert summary.budget_used_pct == pytest.approx(3.65, rel=1e-2)
+        assert summary.currency == 'USD'
+
+    async def test_get_monthly_summary_empty_month_returns_zero(
+        self, metering_read: MeteringRead
+    ) -> None:
+        summary = await metering_read.get_monthly_summary(COMPANY, YEAR, MONTH)
+
+        assert summary.total_usd == Decimal('0')
+        assert summary.budget_usd == Decimal('1000.00')
+        assert summary.budget_used_pct == 0.0
+        assert summary.currency == 'USD'
+
+    async def test_get_service_breakdown_aggregates_by_service_with_shares(
+        self, metering_read: MeteringRead, table: _RecordingTable
+    ) -> None:
+        records = [
+            _make_record(service='llm', cost='30.00', trace_id='trace-1'),
+            _make_record(service='llm', cost='20.00', trace_id='trace-2'),
+            _make_record(service='embedding', cost='50.00', trace_id='trace-3'),
+        ]
+        _populate_table(table, records)
+
+        rows = await metering_read.get_service_breakdown(COMPANY, YEAR, MONTH)
+
+        assert len(rows) == 2
+        llm_row = next(r for r in rows if r.service == 'llm')
+        embedding_row = next(r for r in rows if r.service == 'embedding')
+        assert llm_row.cost_usd == Decimal('50.00')
+        assert llm_row.usage == 200
+        assert llm_row.share_pct == 50.0
+        assert embedding_row.cost_usd == Decimal('50.00')
+        assert embedding_row.usage == 100
+        assert embedding_row.share_pct == 50.0
+
+    async def test_get_model_breakdown_aggregates_by_model_with_tokens(
+        self, metering_read: MeteringRead, table: _RecordingTable
+    ) -> None:
+        records = [
+            _make_record(
+                model='openai/gpt-4o-mini',
+                cost='15.00',
+                trace_id='trace-1',
+                used_for='chat',
+                tokens_in=100,
+                tokens_out=50,
+            ),
+            _make_record(
+                model='openai/gpt-4o-mini',
+                cost='10.00',
+                trace_id='trace-2',
+                used_for='chat',
+                tokens_in=50,
+                tokens_out=25,
+            ),
+            _make_record(
+                model='anthropic/claude-3-haiku',
+                cost='25.00',
+                trace_id='trace-3',
+                used_for='embedding',
+                tokens_in=200,
+                tokens_out=0,
+            ),
+        ]
+        _populate_table(table, records)
+
+        rows = await metering_read.get_model_breakdown(COMPANY, YEAR, MONTH)
+
+        assert len(rows) == 2
+        gpt_row = next(r for r in rows if r.model == 'openai/gpt-4o-mini')
+        claude_row = next(r for r in rows if r.model == 'anthropic/claude-3-haiku')
+        assert gpt_row.cost_usd == Decimal('25.00')
+        assert gpt_row.calls == 2
+        assert gpt_row.tokens_in == 150
+        assert gpt_row.tokens_out == 75
+        assert gpt_row.used_for == 'chat'
+        assert claude_row.cost_usd == Decimal('25.00')
+        assert claude_row.calls == 1
+        assert claude_row.tokens_in == 200
+        assert claude_row.tokens_out == 0
+        assert claude_row.used_for == 'embedding'
+
+    async def test_get_daily_series_returns_one_point_per_calendar_day(
+        self, metering_read: MeteringRead, table: _RecordingTable
+    ) -> None:
+        records = [
+            _make_record(cost='10.00', trace_id='trace-1', created_at='2026-11-01T10:00:00Z'),
+            _make_record(cost='15.00', trace_id='trace-2', created_at='2026-11-01T14:00:00Z'),
+            _make_record(cost='20.00', trace_id='trace-3', created_at='2026-11-15T10:00:00Z'),
+        ]
+        _populate_table(table, records)
+
+        series = await metering_read.get_daily_series(COMPANY, YEAR, MONTH)
+
+        # November has 30 days
+        assert len(series) == 30
+        day1 = next(p for p in series if p.date == '2026-11-01')
+        day15 = next(p for p in series if p.date == '2026-11-15')
+        day30 = next(p for p in series if p.date == '2026-11-30')
+        assert day1.cost_usd == Decimal('25.00')
+        assert day15.cost_usd == Decimal('20.00')
+        assert day30.cost_usd == Decimal('0')
+
+    async def test_get_budget_status_computes_correctly_with_budget(
+        self, metering_read: MeteringRead, table: _RecordingTable
+    ) -> None:
+        records = [
+            _make_record(cost='300.00', trace_id='trace-1'),
+            _make_record(cost='200.00', trace_id='trace-2'),
+        ]
+        _populate_table(table, records)
+
+        status = await metering_read.get_budget_status(COMPANY, YEAR, MONTH)
+
+        assert status.monthly_budget_usd == Decimal('1000.00')
+        assert status.current_spend_usd == Decimal('500.00')
+        assert status.remaining_usd == Decimal('500.00')
+        assert status.percent_used == 50.0
+        assert status.is_over_budget is False
+
+    async def test_get_budget_status_detects_over_budget(
+        self, metering_read: MeteringRead, table: _RecordingTable
+    ) -> None:
+        records = [
+            _make_record(cost='600.00', trace_id='trace-1'),
+            _make_record(cost='500.00', trace_id='trace-2'),
+        ]
+        _populate_table(table, records)
+
+        status = await metering_read.get_budget_status(COMPANY, YEAR, MONTH)
+
+        assert status.monthly_budget_usd == Decimal('1000.00')
+        assert status.current_spend_usd == Decimal('1100.00')
+        assert status.remaining_usd == Decimal('-100.00')
+        assert status.percent_used == 110.0
+        assert status.is_over_budget is True
+
+    async def test_get_budget_status_without_budget_returns_nulls(
+        self, table: _RecordingTable
+    ) -> None:
+        metering_read = DynamoMeteringRead(
+            table=table,
+            table_name=f'metering-read-no-budget-{id(table)}',
+            price_table=load_price_table(),
+            monthly_budget_usd=None,
+        )
+        records = [_make_record(cost='100.00', trace_id='trace-1')]
+        _populate_table(table, records)
+
+        status = await metering_read.get_budget_status(COMPANY, YEAR, MONTH)
+
+        assert status.monthly_budget_usd is None
+        assert status.current_spend_usd == Decimal('100.00')
+        assert status.remaining_usd is None
+        assert status.percent_used is None
+        assert status.is_over_budget is False
+
+    async def test_company_isolation(
+        self, metering_read: MeteringRead, table: _RecordingTable
+    ) -> None:
+        records = [
+            _make_record(company=COMPANY, cost='100.00', trace_id='trace-a'),
+            _make_record(company=OTHER_COMPANY, cost='200.00', trace_id='trace-b'),
+        ]
+        _populate_table(table, records)
+
+        summary_a = await metering_read.get_monthly_summary(COMPANY, YEAR, MONTH)
+        summary_b = await metering_read.get_monthly_summary(OTHER_COMPANY, YEAR, MONTH)
+
+        assert summary_a.total_usd == Decimal('100.00')
+        assert summary_b.total_usd == Decimal('200.00')
+
+        rows_a = await metering_read.get_service_breakdown(COMPANY, YEAR, MONTH)
+        rows_b = await metering_read.get_service_breakdown(OTHER_COMPANY, YEAR, MONTH)
+
+        assert sum(r.cost_usd for r in rows_a) == Decimal('100.00')
+        assert sum(r.cost_usd for r in rows_b) == Decimal('200.00')
