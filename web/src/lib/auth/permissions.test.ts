@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  canAccessSettings,
   canAsk,
   canManageSettings,
   canUpload,
   canViewAudit,
+  canViewCost,
   canViewDocuments,
   capabilitiesFor,
   landingPath,
@@ -21,6 +23,7 @@ const executive = [
   'chart_export',
   'kpi_view',
   'kpi_export',
+  'view_cost',
 ];
 const planner = [
   'delete',
@@ -44,7 +47,7 @@ const auditor = [
   'kpi_view',
   'kpi_export',
 ];
-const systemAdmin = ['manage_settings', 'manage_users', 'view_audit_log'];
+const systemAdmin = ['manage_settings', 'manage_users', 'view_audit_log', 'view_cost'];
 
 describe('permissions', () => {
   it('builds navigation from API capabilities, not role names', () => {
@@ -53,6 +56,7 @@ describe('permissions', () => {
       'dashboard',
       'charts',
       'documents',
+      'settings',
     ]);
     expect(navigationFor(planner).map((item) => item.id)).toEqual([
       'ask',
@@ -89,6 +93,7 @@ describe('permissions', () => {
       'notifications',
       'users',
       'audit',
+      'cost',
     ]);
     expect(settingsSectionsFor(auditor).map((section) => section.id)).toEqual([
       'profile',
@@ -99,6 +104,35 @@ describe('permissions', () => {
       'profile',
       'notifications',
     ]);
+  });
+
+  // Issue #390: Cost view is the fifth pane and follows the prototype's role
+  // visibility (System Admin and Executive Leadership) via `view_cost`, which
+  // `config/permissions.yaml` grants to exactly those two roles.
+  it('shows the Cost view pane only where the API grants view_cost', () => {
+    expect(settingsSectionsFor(executive).map((section) => section.id)).toEqual([
+      'profile',
+      'notifications',
+      'cost',
+    ]);
+    expect(settingsSectionsFor(planner)).toHaveLength(2);
+    expect(settingsSectionsFor(auditor)).toHaveLength(3);
+    expect(settingsSectionsFor([]).map((section) => section.id)).toEqual([
+      'profile',
+      'notifications',
+    ]);
+
+    expect(canViewCost(executive)).toBe(true);
+    expect(canViewCost(systemAdmin)).toBe(true);
+    expect(canViewCost(planner)).toBe(false);
+    expect(canViewCost(auditor)).toBe(false);
+    expect(canViewCost([])).toBe(false);
+  });
+
+  it('keeps an unknown or forbidden section from blocking Settings access', () => {
+    // An unknown hash falls back to Profile, so access only needs one pane.
+    expect(canAccessSettings(executive)).toBe(true);
+    expect(canAccessSettings([])).toBe(true);
   });
 
   it('keeps audit and executive navigation read-only', () => {

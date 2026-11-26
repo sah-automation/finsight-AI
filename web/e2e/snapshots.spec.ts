@@ -121,3 +121,39 @@ test('access-denied screen', async ({ page }) => {
   await settle(page);
   await capture(page, 'access-denied');
 });
+
+test('settings screen — profile pane', async ({ page }) => {
+  await signIn(page, 'admin@testcompany.com', 'YourPassword123!');
+  await page.goto('/settings');
+
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Settings' }),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Profile', exact: true })).toBeVisible();
+  await expect(page.getByText('Your name, email and photo.')).toBeVisible();
+
+  await settle(page);
+  await capture(page, 'settings');
+});
+
+test('dashboard screen', async ({ page }) => {
+  await signIn(page, 'admin@testcompany.com', 'YourPassword123!');
+  await page.goto('/dashboard');
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByText('Revenue')).toBeVisible();
+
+  await settle(page);
+  await capture(page, 'dashboard');
+});
+
+test('charts screen', async ({ page }) => {
+  await signIn(page, 'admin@testcompany.com', 'YourPassword123!');
+  await page.goto('/charts');
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Charts' })).toBeVisible();
+  await expect(page.getByText('Build a chart')).toBeVisible();
+
+  await settle(page);
+  await capture(page, 'charts');
+});

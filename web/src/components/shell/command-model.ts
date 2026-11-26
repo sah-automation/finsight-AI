@@ -41,6 +41,7 @@ const settingsLabels: Record<SettingsSectionId, string> = {
   notifications: messages.shell.settingsSections.notifications,
   users: messages.shell.settingsSections.users,
   audit: messages.shell.settingsSections.audit,
+  cost: messages.shell.settingsSections.cost,
 };
 
 function pageCommand(

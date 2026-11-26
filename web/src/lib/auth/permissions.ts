@@ -16,6 +16,7 @@ export type PermissionAction =
   | 'manage_users'
   | 'manage_settings'
   | 'view_audit_log'
+  | 'view_cost'
   | 'dashboard_view'
   | 'dashboard_edit_layout'
   | 'chart_export'
@@ -31,7 +32,12 @@ export type NavigationId =
   | 'upload'
   | 'settings';
 
-export type SettingsSectionId = 'profile' | 'notifications' | 'users' | 'audit';
+export type SettingsSectionId =
+  | 'profile'
+  | 'notifications'
+  | 'users'
+  | 'audit'
+  | 'cost';
 
 export interface NavigationItem {
   id: NavigationId;
@@ -61,7 +67,7 @@ const navigation: readonly NavigationItem[] = [
   {
     id: 'settings',
     href: '/settings',
-    requiredAction: ['manage_settings', 'manage_users', 'view_audit_log'],
+    requiredAction: ['manage_settings', 'manage_users', 'view_audit_log', 'view_cost'],
   },
 ];
 
@@ -70,6 +76,7 @@ const settingsSections: readonly SettingsSection[] = [
   { id: 'notifications', href: '/settings#notifications' },
   { id: 'users', href: '/settings#users', requiredAction: 'manage_users' },
   { id: 'audit', href: '/settings#audit', requiredAction: 'view_audit_log' },
+  { id: 'cost', href: '/settings#cost', requiredAction: 'view_cost' },
 ];
 
 /**
@@ -111,6 +118,11 @@ export function canAccessSettings(permissions: readonly string[]): boolean {
 
 export function canViewAudit(permissions: readonly string[]): boolean {
   return hasPermission(permissions, 'view_audit_log');
+}
+
+/** Cost view is the System Admin and Executive Leadership pane (ADR-0014). */
+export function canViewCost(permissions: readonly string[]): boolean {
+  return hasPermission(permissions, 'view_cost');
 }
 
 export function navigationFor(permissions: readonly string[]): NavigationItem[] {

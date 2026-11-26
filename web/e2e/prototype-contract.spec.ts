@@ -270,7 +270,8 @@ test.describe('Prototype contract — structural equivalence', () => {
     while ((match = symbolIdRegex.exec(askHtml)) !== null) {
       if (match[2] && match[3]) {
         const pathMatch = match[3].match(/<path[^>]*d="([^"]+)"/);
-        if (pathMatch) protoIcons.set(match[2], pathMatch[1]);
+        const iconPath = pathMatch?.[1];
+        if (iconPath) protoIcons.set(match[2], iconPath);
       }
     }
 
