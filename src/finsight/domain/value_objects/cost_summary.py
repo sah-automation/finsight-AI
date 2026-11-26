@@ -64,6 +64,7 @@ class BudgetStatus:
     remaining_usd: Decimal | None
     percent_used: float | None
     is_over_budget: bool
+    reconcile_tolerance_percent: int | None = None
 
 
 # Type aliases for backwards compatibility

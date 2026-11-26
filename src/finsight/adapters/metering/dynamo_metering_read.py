@@ -317,6 +317,7 @@ class DynamoMeteringRead(MeteringRead):
             remaining_usd=remaining_usd,
             percent_used=percent_used,
             is_over_budget=is_over_budget,
+            reconcile_tolerance_percent=self.reconcile_tolerance_percent,
         )
 
     async def _fetch_month_records(

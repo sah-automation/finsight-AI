@@ -370,6 +370,8 @@ def _build_onboarding_use_case_impl(*args: Any, **kwargs: Any) -> Any:
         canonical['audit_log_read'] = build_audit_log_read(
             session=session, config=config, **_extra2
         )
+    if canonical.get('metering_read') is None:
+        canonical['metering_read'] = build_metering_read(config=config, **_extra2)
 
     if config is not None:
         switches = getattr(config, 'switches', None)
@@ -387,6 +389,7 @@ def _build_onboarding_use_case_impl(*args: Any, **kwargs: Any) -> Any:
         'partition_metadata_repository',
         'audit_log',
         'audit_log_read',
+        'metering_read',
         'role_cache',
         'metering',
         'document_stamp',
@@ -766,6 +769,11 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         provided_deps.get('audit_log_read')
         or _existing(kwargs, 'audit_log_read', 'audit_log_reader', 'audit_read_repository')
         or build_audit_log_read(session=session, config=config, **_extra)
+    )
+    metering_read = (
+        provided_deps.get('metering_read')
+        or _existing(kwargs, 'metering_read', 'metering_read_port', 'cost_read_port')
+        or build_metering_read(config=config, **_extra)
     )
     notification_preferences_repository = provided_deps.get(
         'notification_preferences_repository'
@@ -1155,6 +1163,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         change_event_publisher=change_event_publisher,
         audit_log=audit_log,
         audit_log_read=audit_log_read,
+        metering_read=metering_read,
         notification_preferences_repository=notification_preferences_repository,
         unit_of_work=unit_of_work,
         queue=queue,
@@ -1999,6 +2008,43 @@ def _build_metering_impl(*args: Any, **kwargs: Any) -> Any:
     if Cls is None:
         raise ImportError('DynamoMetering adapter is unavailable')
     return Cls(config=config, price_table=price_table, **_extra)
+
+
+def build_metering_read(*args: Any, **kwargs: Any) -> Any:
+    return _build_metering_read_impl(*args, **kwargs)
+
+
+def _build_metering_read_impl(*args: Any, **kwargs: Any) -> Any:
+    """Build the DynamoDB metering read adapter."""
+    provided = _existing(
+        kwargs,
+        'metering_read',
+        'metering_read_port',
+        'cost_read_port',
+    )
+    if provided is not None:
+        return provided
+    config = resolve_config(*args, **kwargs)
+    _extra = {
+        k: v
+        for k, v in kwargs.items()
+        if k not in _SESSION_KEYS
+        and k not in _CONFIG_KEYS
+        and k not in {'metering_read', 'metering_read_port', 'cost_read_port'}
+    }
+    for module_path, names in (
+        (
+            'finsight.adapters.metering.dynamo_metering_read',
+            ('DynamoMeteringRead',),
+        ),
+    ):
+        try:
+            Cls = _import_adapter(module_path, *names)
+            if Cls is not None:
+                return Cls(config=config, **_extra)
+        except Exception:  # noqa: S112
+            continue
+    return None
 
 
 def build_tracing(*args: Any, **kwargs: Any) -> Any:

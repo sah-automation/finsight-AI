@@ -178,6 +178,7 @@ class _MeteringReadRepository:
             remaining_usd=remaining,
             percent_used=percent_used,
             is_over_budget=current_spend > budget,
+            reconcile_tolerance_percent=10,
         )
 
 
@@ -357,6 +358,7 @@ def test_get_cost_budget_returns_200_with_budget_status(api: Any) -> None:
         'remaining_usd',
         'percent_used',
         'is_over_budget',
+        'reconcile_tolerance_percent',
     }
     assert body['contract_version'] == 1
     assert body['month'] == '2026-11'
