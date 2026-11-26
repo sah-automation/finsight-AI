@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react';
 
 import { messages } from '@/lib/messages';
+import { resolveDocumentId } from '@/lib/upload/validation';
 
 /** Shape of the form values the submission needs. */
 export interface UploadSubmissionValues {
@@ -327,13 +328,4 @@ function resolveUploadUrl(record: Record<string, unknown>): string | undefined {
         ? (record.presigned_url as Record<string, unknown>)
         : null;
   return text(objectField?.url ?? objectField?.href ?? objectField?.upload_url);
-}
-
-function resolveDocumentId(record: unknown): string | null {
-  if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
-  const candidate = record as Record<string, unknown>;
-  const value = candidate.document_id ?? candidate.documentId ?? candidate.id;
-  if (value === null || value === undefined) return null;
-  const trimmed = String(value).trim();
-  return trimmed || null;
 }

@@ -27,6 +27,7 @@ from finsight.entrypoints.api import (
     source_viewer,
     threads,
     upload,
+    users,
 )
 from finsight.entrypoints.api.correlation_middleware import CorrelationMiddleware
 from finsight.entrypoints.api.readiness import build_readiness_report
@@ -120,6 +121,7 @@ def _include_routers(app: FastAPI) -> None:
         source_viewer.router,
         current_user.router,
         threads.router,
+        users.router,
     )
     for router_obj in primary_routers:
         app.include_router(router_obj)

@@ -18,11 +18,19 @@ from ._shared import (
     _is_use_case,
 )
 
+from ._permissions import (
+    _check_action,
+    _extract_role_actions_and_categories,
+    _get_role_entry,
+    _load_permissions_config,
+)
+
 import contextlib
 import inspect
 from typing import Any
 from fastapi import APIRouter, Body, HTTPException
 from finsight.composition.providers import get_documents_use_case
+from finsight.core.config.loader import ConfigError
 from finsight.core.errors import AuthorizationError, ValidationError, to_user_message
 from finsight.core.types import Role
 
@@ -138,6 +146,44 @@ def _is_privileged(value: Any) -> bool:
 
     text = str(value).strip().lower().replace(' ', '_').replace('-', '_')
     return text == 'corporate_finance_planners'
+
+
+def _role_id_from_candidate(value: Any) -> str | None:
+    """Extract a normalized role id from a role candidate (string or dict)."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip().lower().replace(' ', '_').replace('-', '_')
+        return text or None
+    if isinstance(value, dict):
+        for key in ('role', 'role_id', 'roleId', 'roles', 'name'):
+            if key in value:
+                return _role_id_from_candidate(value.get(key))
+        return None
+    if hasattr(value, 'role') and not isinstance(value, (str, Role, dict)):
+        return _role_id_from_candidate(getattr(value, 'role', value))
+    if hasattr(value, 'value'):
+        return _role_id_from_candidate(value.value)
+    text = str(value).strip().lower().replace(' ', '_').replace('-', '_')
+    return text or None
+
+
+def _purge_allowed(role_candidate: Any) -> bool:
+    """Return True when the candidate role holds the ``document_purge`` action.
+
+    Uses the permission-policy action check (config/permissions.yaml
+    ``role_actions``) instead of a hard-coded privileged-role list.
+    """
+    role_id = _role_id_from_candidate(role_candidate)
+    if not role_id:
+        return False
+    try:
+        config = _load_permissions_config()
+        entry = _get_role_entry(role_id, config)
+        role_actions, _categories = _extract_role_actions_and_categories(entry)
+        return _check_action(role_actions, 'document_purge')
+    except (HTTPException, ConfigError):
+        return False
 
 
 __all__ = [
@@ -553,9 +599,10 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
                 action_raw = 'get'
     action = _normalise_action(action_raw)
 
-    # Privileged operation guard.
-    if action == 'purge' and not _is_privileged(role_candidate):
-        raise _ForbiddenError('Permanent purge requires a privileged role.')
+    # Privileged operation guard — permanent purge is gated by the
+    # ``document_purge`` role action (phase2 §7.1), not a hard-coded role list.
+    if action == 'purge' and not _purge_allowed(role_candidate):
+        raise _ForbiddenError('Permanent purge requires the document_purge permission.')
 
     # Role/privilege guards. Purge already requires a privileged role above; the
     # other lifecycle operations keep working for anonymous/unit callers so the

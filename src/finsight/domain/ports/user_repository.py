@@ -69,3 +69,42 @@ class UserRepository(ABC):
     ) -> bool:
         """Delete a user record. Returns True if deleted."""
         raise NotImplementedError
+
+    @abstractmethod
+    async def reset_mfa(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+    ) -> User | None:
+        """Reset MFA for a user, requiring setup at next sign-in.
+        Returns the updated user or None if not found.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    async def resend_invite(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+    ) -> bool:
+        """Resend invitation email for a user.
+        Returns True if invitation was resent (user exists and was in invited status).
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    async def count_users_by_role(
+        self,
+        company_id: CompanyId,
+        role: Role,
+    ) -> int:
+        """Count users with a specific role within the company."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def count_all_users(
+        self,
+        company_id: CompanyId,
+    ) -> int:
+        """Count all users within the company."""
+        raise NotImplementedError

@@ -54,16 +54,19 @@ user_context = _handle
 
 get_current_user_context = _handle
 
-for _r in (
+# Routers that should have root endpoints (excluding router_users_me which conflicts
+# with the users management API at /users).
+_root_endpoint_routers = (
     router,
     router_me,
     router_current_user,
     router_current_user_underscore,
-    router_users_me,
     router_user_me,
     router_auth_me,
     router_whoami,
-):
+)
+
+for _r in _root_endpoint_routers:
 
     @_r.get('', operation_id='current_user_root_' + _r.prefix.strip('/'))
     async def _get_root(context: Any = None) -> CurrentUser:
@@ -74,6 +77,8 @@ for _r in (
         return await _handle(context=context)  # type: ignore[no-any-return]
 
 
+# router_users_me only gets the /me endpoint (not root) to avoid conflict
+# with the users management API at /users.
 for _r in (router_users_me, router_user_me, router_auth_me):
 
     @_r.get('/me', operation_id='current_user_nested_me_' + _r.prefix.strip('/'))

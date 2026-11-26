@@ -731,10 +731,8 @@ export function DocumentsLibrary({
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-4 py-4 shell:px-6 shell:py-6">
-        {/* Row 1: view switcher + search (inline together at 768px+, stacked on phones). */}
-        <div
-          className="flex flex-wrap items-center gap-3 min-w-0 max-[640px]:flex-col max-[640px]:gap-2"
-        >
+        {/* Row 1: view switcher + search (inline together at 768px+, wrapped on phones). */}
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
           <div
             role="group"
             aria-label={messages.documents.view}

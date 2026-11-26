@@ -256,6 +256,16 @@ OVERSIZED_FILE_EXCEPTIONS: dict[str, dict[str, str]] = {
         'owner': 'entrypoints',
         'removal_condition': 'Extract permission check and pagination when Phase 2 API stabilizes.',
     },
+    'adapters/repositories/user_repository.py': {
+        'reason': 'User repository implements full UserRepository port with in-memory and Postgres paths.',
+        'owner': 'adapters',
+        'removal_condition': 'Split memory and Postgres implementations when contract tests stabilize.',
+    },
+    'entrypoints/api/users.py': {
+        'reason': 'Users management router for Phase 2.6 aggregates CRUD, role limits, MFA reset, and invite resend.',
+        'owner': 'entrypoints',
+        'removal_condition': 'Extract helpers when Phase 2.6 API stabilizes.',
+    },
 }
 
 # Reviewed exceptions for oversized public functions whose signatures/contracts
@@ -350,6 +360,31 @@ OVERSIZED_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
         'reason': 'Layout PUT endpoint handles optimistic locking, conflict response, and permission filtering.',
         'owner': 'entrypoints',
         'removal_condition': 'Extract conflict handling and permission filtering when layout surface stabilizes.',
+    },
+    'adapters/repositories/user_repository.py::create_user': {
+        'reason': 'Create user handles both memory and Postgres paths with RLS context.',
+        'owner': 'adapters',
+        'removal_condition': 'Extract Postgres path to separate helper when contract tests stabilize.',
+    },
+    'entrypoints/api/users.py::list_users': {
+        'reason': 'List users endpoint builds response with seat limits and role limits.',
+        'owner': 'entrypoints',
+        'removal_condition': 'Extract response building helper when Phase 2.6 API stabilizes.',
+    },
+    'entrypoints/api/users.py::invite_user': {
+        'reason': 'Invite user endpoint validates seat/role limits and creates user.',
+        'owner': 'entrypoints',
+        'removal_condition': 'Extract limit validation and user creation helpers when Phase 2.6 API stabilizes.',
+    },
+    'entrypoints/api/users.py::update_user': {
+        'reason': 'Update user endpoint validates role limits and updates user.',
+        'owner': 'entrypoints',
+        'removal_condition': 'Extract validation and update helpers when Phase 2.6 API stabilizes.',
+    },
+    'entrypoints/api/users.py::reset_user_mfa': {
+        'reason': 'Reset MFA endpoint validates role eligibility and resets MFA status.',
+        'owner': 'entrypoints',
+        'removal_condition': 'Extract role validation helper when Phase 2.6 API stabilizes.',
     },
 }
 # Private helpers currently above the 60-line ratchet. Entries are removed as
@@ -1159,6 +1194,8 @@ class TestFileClassNaming:
             'dashboard_response.py',  # Dashboard response models (Phase 2)
             'kpis_response.py',  # KPI response models (Phase 2)
             'notifications_response.py',  # Notifications response models (Phase 2.6)
+            'users_response.py',  # Users management response models (Phase 2.6)
+            'user.py',  # User entity with MfaStatus and UserStatus enums (Phase 2.6)
             'action_permission.py',  # Action permission and authenticated principal
             'notification_preferences_port.py',  # Notification preferences port classes
         }

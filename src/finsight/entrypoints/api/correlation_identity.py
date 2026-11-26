@@ -233,7 +233,11 @@ def _extract_identity(request: Request) -> tuple[Any, Any, Any]:
     claims_list: list[dict[str, Any]] = []
     for candidate in candidates:
         claims_list.extend(_find_claims(candidate))
-    claims_list.extend(_find_claims(scope))
+
+    # Exclude path_params from claims extraction to avoid treating path
+    # parameters as identity claims (e.g., {user_id} in the URL path).
+    scope_for_claims = {k: v for k, v in scope.items() if k != 'path_params'}
+    claims_list.extend(_find_claims(scope_for_claims))
 
     company_id, user_id, role = _apply_claims(company_id, user_id, role, claims_list)
 

@@ -484,6 +484,11 @@
   background: var(--bg-surface);
 }
 .send {
+  /* Flush to the composer's right edge, as in the prototype. Chips are
+     shrinkable (min-w-0 + ellipsis) so this auto margin never has to
+     squeeze the button out of the row at narrow viewports. */
+  margin-left: auto;
+  flex-shrink: 0;
   width: 36px;
   height: 36px;
   border-radius: var(--r-md);
