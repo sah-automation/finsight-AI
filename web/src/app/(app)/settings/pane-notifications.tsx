@@ -155,10 +155,6 @@ export function PaneNotifications({
         </table>
       </div>
 
-      <p className="hint">
-        {messages.settings.notifications.pushHint}
-      </p>
-
       {saved && (
         <div role="status" aria-live="polite" className="saved on">
           <svg className="i" width="16" height="16">

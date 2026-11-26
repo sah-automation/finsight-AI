@@ -39,6 +39,7 @@ interface ChartOutputProps {
       currency: string;
       generated_at: string;
       period_range: string;
+      source_document_list: string[];
       units: string;
     };
     reason: string | null;
@@ -126,7 +127,10 @@ export function ChartOutput({
               ))}
             </tbody>
           </table>
-          <figcaption>{messages.charts.source}</figcaption>
+          <figcaption>
+            {messages.charts.source}:{' '}
+            {exportMeta.source_document_list.join(', ')}
+          </figcaption>
         </div>
         <div className="df">
           <button
@@ -221,6 +225,10 @@ export function ChartOutput({
           {messages.charts.pdf}
         </button>
       </div>
+      <figcaption>
+        {messages.charts.source}:{' '}
+        {exportMeta.source_document_list.join(', ')}
+      </figcaption>
       {data.reason && (
         <p className="text-xs text-muted mt-2">{data.reason}</p>
       )}

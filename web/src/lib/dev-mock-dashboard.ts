@@ -101,6 +101,7 @@ const SEEDED_KPIS: KpiRow[] = [
 ];
 
 const SEEDED_LAYOUT: DashboardLayout = {
+  contract_version: 1,
   kpi_codes: [
     'revenue',
     'expenses',
@@ -114,6 +115,7 @@ const SEEDED_LAYOUT: DashboardLayout = {
     { chart_id: 'chart-expenses', span: 'half' },
     { chart_id: 'chart-profit', span: 'half' },
   ],
+  updated_at: '2026-11-26T09:00:00Z',
   version: 1,
 };
 
@@ -326,6 +328,7 @@ export interface ChartOutputSeed {
     currency: string;
     generated_at: string;
     period_range: string;
+    source_document_list: string[];
     units: string;
   };
   reason: string | null;
@@ -358,6 +361,7 @@ const SEEDED_CHART: ChartOutputSeed = {
     currency: 'USD',
     generated_at: '2026-11-26T09:00:00Z',
     period_range: 'Q4 2025 – Q3 2026',
+    source_document_list: ['Q3 Management Report', 'Q3 Cost Breakdown'],
     units: 'USD thousands',
   },
   reason: null,

@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
+import { API_BASE_PATH } from '@/lib/api/client';
 import { cn } from '@/lib/cn';
 import { messages } from '@/lib/messages';
 
@@ -18,6 +19,20 @@ const CHART_TYPE_LABELS: Record<ChartType, string> = {
 
 const CHART_TYPE_ORDER: ChartType[] = ['trend', 'comparison', 'breakdown'];
 
+// Config-bounded KPI code labels from the API spec enum.
+const KPI_LABELS: Record<string, string> = {
+  revenue: 'Revenue',
+  gross_margin: 'Gross margin',
+  net_margin: 'Net margin',
+  operating_expenses: 'Operating expenses',
+  cash_flow: 'Cash flow',
+  burn_rate: 'Burn rate',
+  runway: 'Runway',
+  dso: 'DSO',
+  dpo: 'DPO',
+  budget_vs_actual: 'Budget vs actual',
+};
+
 interface ChartBuilderProps {
   onBuild: (chartId: string) => void;
 }
@@ -27,13 +42,8 @@ export function ChartBuilder({ onBuild }: ChartBuilderProps) {
   const [metric, setMetric] = useState('');
   const [timeRange, setTimeRange] = useState('4q');
   const [periods, setPeriods] = useState<string[]>([]);
-
-  const availableMetrics = [
-    { id: 'revenue', label: 'Revenue' },
-    { id: 'expenses', label: 'Expenses' },
-    { id: 'profit', label: 'Profit' },
-    { id: 'operating_cash_flow', label: 'Operating Cash Flow' },
-  ];
+  const [availableMetrics, setAvailableMetrics] = useState<Array<{ id: string; label: string }>>([]);
+  const [metricsLoading, setMetricsLoading] = useState(true);
 
   const availablePeriods = [
     { id: 'q3-2026', label: 'Q3 2026' },
@@ -42,11 +52,38 @@ export function ChartBuilder({ onBuild }: ChartBuilderProps) {
     { id: 'q4-2025', label: 'Q4 2025' },
   ];
 
-  const handleBuild = () => {
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await fetch(`${API_BASE_PATH}/kpis`, {
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) throw new Error('failed');
+        const body = (await response.json()) as {
+          items: Array<{ kpi_code: string }>;
+        };
+        const codes = Array.from(new Set(body.items.map((i) => i.kpi_code))).sort();
+        if (!cancelled) {
+          setAvailableMetrics(codes.map((code) => ({
+            id: code,
+            label: KPI_LABELS[code] ?? code,
+          })));
+          setMetricsLoading(false);
+        }
+      } catch {
+        if (!cancelled) setMetricsLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const handleBuild = useCallback(() => {
     if (!metric) return;
     const chartId = `chart-${Date.now()}`;
     onBuild(chartId);
-  };
+  }, [metric, onBuild]);
 
   return (
     <div className="space-y-6 p-4">
@@ -74,17 +111,21 @@ export function ChartBuilder({ onBuild }: ChartBuilderProps) {
       {/* Metric */}
       <div className="field">
         <label>{messages.charts.metric}</label>
-        <Select
-          value={metric}
-          onValueChange={setMetric}
-        >
-          <option value="">{messages.charts.metric}</option>
-          {availableMetrics.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-        </Select>
+        {metricsLoading ? (
+          <span className="text-xs text-muted">Loading metrics…</span>
+        ) : (
+          <Select
+            value={metric}
+            onValueChange={setMetric}
+          >
+            <option value="">{messages.charts.metric}</option>
+            {availableMetrics.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </Select>
+        )}
       </div>
 
       {/* Time range */}

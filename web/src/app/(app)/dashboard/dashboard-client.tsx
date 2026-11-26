@@ -2,11 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useRouter } from 'next/navigation';
+
 import type { CurrentUser } from '@/lib/auth/current-user';
 import { API_BASE_PATH } from '@/lib/api/client';
 import { messages } from '@/lib/messages';
 import { devMockDashboardLayout, devMockFingerprints, devMockKpis } from '@/lib/dev-mock-dashboard';
 
+import { Button } from '@/components/ui/button';
 import { KpiCard } from './kpi-card';
 import { MetricDrawer } from './metric-drawer';
 import { TrendCard } from './trend-card';
@@ -23,8 +26,10 @@ interface KpiRow {
 }
 
 export interface DashboardLayout {
+  contract_version: number;
   kpi_codes: string[];
   charts: { chart_id: string; span: 'full' | 'half' }[];
+  updated_at: string;
   version: number;
 }
 
@@ -40,13 +45,17 @@ export interface DashboardScreenProps {
 export function DashboardScreen({ user, permissions }: DashboardScreenProps) {
   void user;
   void permissions;
+  const router = useRouter();
   const [kpis, setKpis] = useState<KpiRow[]>([]);
   const [layout, setLayout] = useState<DashboardLayout | null>(null);
   const [fingerprints, setFingerprints] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
+  const [documentsProcessing, setDocumentsProcessing] = useState(false);
+  const [actionsUpload, setActionsUpload] = useState(false);
   const [staleWarning, setStaleWarning] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerKpi, setDrawerKpi] = useState<KpiRow | null>(null);
+  const [saveError, setSaveError] = useState<{ current_layout: DashboardLayout } | null>(null);
 
   const autoRefreshSeconds = 30; // dashboard.auto_refresh_seconds
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -75,6 +84,8 @@ export function DashboardScreen({ user, permissions }: DashboardScreenProps) {
       next_cursor: string | null;
     };
     setKpis(body.items);
+    setDocumentsProcessing(body.documents_processing ?? false);
+    setActionsUpload(body.actions?.upload ?? false);
     return body;
   }, []);
 
@@ -153,6 +164,38 @@ export function DashboardScreen({ user, permissions }: DashboardScreenProps) {
     setDrawerOpen(true);
   };
 
+  const saveLayout = useCallback(async () => {
+    if (!layout) return;
+    try {
+      const response = await fetch(`${API_BASE_PATH}/dashboard/layout`, {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          contract_version: 1,
+          kpi_codes: layout.kpi_codes,
+          charts: layout.charts,
+          version: layout.version,
+        }),
+      });
+      if (response.status === 409) {
+        const body = (await response.json()) as {
+          error: string;
+          current_layout: DashboardLayout;
+        };
+        setSaveError(body);
+        return;
+      }
+      if (!response.ok) throw new Error('failed');
+      setSaveError(null);
+    } catch {
+      setSaveError(null);
+    }
+  }, [layout]);
+
   return (
     <div className="space-y-6 px-4 pb-6 sm:px-6 shell:px-8 shell:py-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -167,6 +210,9 @@ export function DashboardScreen({ user, permissions }: DashboardScreenProps) {
             }))}
           </p>
         </div>
+        <Button variant="secondary" onClick={saveLayout} disabled={!layout}>
+          {messages.dashboard.saveLayout}
+        </Button>
       </header>
 
       {staleWarning && (
@@ -182,17 +228,70 @@ export function DashboardScreen({ user, permissions }: DashboardScreenProps) {
         </div>
       )}
 
+      {saveError && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-md bg-warning-subtle text-warning px-3 py-2.5 text-sm leading-5"
+        >
+          <svg aria-hidden="true" className="mt-0.5 size-4 shrink-0" strokeWidth={1.5}>
+            <path d="M13 16h-1l-4-10H4l4 10h2.5Z" fill="currentColor" />
+            <circle cx="13" cy="16" r="1" fill="currentColor" />
+          </svg>
+          <div className="min-w-0">
+            {messages.dashboard.layoutChanged}
+          </div>
+        </div>
+      )}
+
       {/* KPI Grid */}
       <div className="kpis">
         {visibleKpis.map((kpi) => (
           <KpiCard key={kpi.kpi_code} kpi={kpi} onOpenDrawer={handleOpenDrawer} />
         ))}
-        {visibleKpis.length === 0 && loading && (
-          <div className="kpi">
-            <div className="kl">{messages.dashboard.noFigures}</div>
+        {visibleKpis.length === 0 && !loading && (
+          <div className="inf" role="status">
+            <div>
+              {documentsProcessing ? (
+                <div>
+                  <h2>{messages.dashboard.figuresPreparing}</h2>
+                </div>
+              ) : actionsUpload ? (
+                <div>
+                  <h2>{messages.dashboard.noFigures}</h2>
+                  <a href="/upload" className="btn btn-primary">
+                    {messages.dashboard.uploadDocument}
+                  </a>
+                </div>
+              ) : (
+                <div>
+                  <h2>{messages.dashboard.noFigures}</h2>
+                  <p>{messages.dashboard.askFinanceTeam}</p>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
+
+      {/* Charts from layout */}
+      {layout && layout.charts.length > 0 && (
+        <div className="grid2">
+          {layout.charts.map((chart) => (
+            <a
+              key={chart.chart_id}
+              href={`/charts?chart_id=${encodeURIComponent(chart.chart_id)}`}
+              className="card cursor-pointer block"
+              onClick={(e) => {
+                e.preventDefault();
+                router.push(`/charts?chart_id=${encodeURIComponent(chart.chart_id)}`);
+              }}
+            >
+              <div className="sec">{chart.chart_id}</div>
+              <div className="text-muted text-sm">{chart.span}</div>
+            </a>
+          ))}
+        </div>
+      )}
 
       {/* Trend cards row */}
       <div className="grid2">

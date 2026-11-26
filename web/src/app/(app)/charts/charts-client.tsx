@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+
+import { useSearchParams } from 'next/navigation';
 
 import type { CurrentUser } from '@/lib/auth/current-user';
 import { API_BASE_PATH } from '@/lib/api/client';
@@ -33,6 +35,7 @@ interface ChartOutputData {
     currency: string;
     generated_at: string;
     period_range: string;
+    source_document_list: string[];
     units: string;
   };
   reason: string | null;
@@ -46,10 +49,13 @@ export interface ChartsScreenProps {
 export function ChartsScreen({ user, permissions }: ChartsScreenProps) {
   void user;
   void permissions;
+  const searchParams = useSearchParams();
+  const chartIdFromUrl = searchParams.get('chart_id');
   const [output, setOutput] = useState<ChartOutputData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
+  const [hydrated, setHydrated] = useState(false);
 
   const loadChart = useCallback(async (chartId: string) => {
     setLoading(true);
@@ -73,6 +79,18 @@ export function ChartsScreen({ user, permissions }: ChartsScreenProps) {
       setLoading(false);
     }
   }, []);
+
+  // Auto-load a chart when navigated to with ?chart_id=
+  useEffect(() => {
+    if (!hydrated) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setHydrated(true);
+      return;
+    }
+    if (chartIdFromUrl && !output && !loading && !error) {
+      void loadChart(chartIdFromUrl);
+    }
+  }, [chartIdFromUrl, output, loading, error, hydrated, loadChart]);
 
   return (
     <div className="lay">

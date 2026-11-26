@@ -414,6 +414,8 @@ export const messages = {
     figuresPreparing: 'Figures are being prepared.',
     noFigures: 'No figures yet',
     askFinanceTeam: 'Ask your finance team to upload documents.',
+    uploadDocument: 'Upload a document',
+    saveLayout: 'Save layout',
     layoutChanged:
       'The layout changed elsewhere. Check the current layout and save again to reapply.',
     title: 'Dashboard',
