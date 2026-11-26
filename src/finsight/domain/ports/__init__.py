@@ -28,6 +28,11 @@ from .kpi_repository import KpiRepository, KpiRepositoryPort
 from .llm_gateway import LLM, LLMGateway
 from .metering_port import MeteringPort
 from .metric_repository import MetricRepository, MetricsRepository
+from .notification_preferences_port import (
+    NotificationPreference,
+    NotificationPreferencesPort,
+    NotificationPreferencesRepository,
+)
 from .object_storage import ObjectStorage
 from .observability_exporter_port import ObservabilityExporterPort
 from .partition_gateway import PartitionGateway, PartitionManager
@@ -82,6 +87,9 @@ __all__ = [
     'MeteringPort',
     'MetricRepository',
     'MetricsRepository',
+    'NotificationPreference',
+    'NotificationPreferencesPort',
+    'NotificationPreferencesRepository',
     'ObjectStorage',
     'ObservabilityExporterPort',
     'PartitionGateway',

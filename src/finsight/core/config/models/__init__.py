@@ -42,6 +42,7 @@ from .models_answer_config import ModelsAnswerConfig
 from .models_config import ModelsConfig
 from .models_embedding_config import ModelsEmbeddingConfig
 from .models_rerank_config import ModelsRerankConfig
+from .notifications_config import NotificationsConfig
 from .observability_config import ObservabilityConfig
 from .output_gate_config import OutputGateConfig
 from .permissions_config import PermissionsConfig
@@ -121,6 +122,7 @@ __all__ = [
     'ModelsConfig',
     'ModelsEmbeddingConfig',
     'ModelsRerankConfig',
+    'NotificationsConfig',
     'ObservabilityConfig',
     'OutputGateConfig',
     'PermissionsConfig',

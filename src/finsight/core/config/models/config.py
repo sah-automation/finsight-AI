@@ -28,6 +28,7 @@ from .lambda_config import LambdaConfig
 from .llm_config import LlmConfig
 from .metering_config import MeteringConfig
 from .models_config import ModelsConfig
+from .notifications_config import NotificationsConfig
 from .observability_config import ObservabilityConfig
 from .output_gate_config import OutputGateConfig
 from .permissions_config import PermissionsConfig
@@ -89,6 +90,8 @@ class Config(StrictBaseModel):
     charts: ChartsConfig | None = None
     dashboard: DashboardConfig | None = None
     web: WebConfig | None = None
+    # Phase 2 - Notifications Configuration
+    notifications: NotificationsConfig | None = None
     golden_set: GoldenSetConfig | None = None
 
     @model_validator(mode='before')

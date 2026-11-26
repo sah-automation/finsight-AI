@@ -55,6 +55,7 @@ class CompositionContainer:
         vector_write: Any = None,
         change_event_publisher: Any = None,
         audit_log: Any = None,
+        notification_preferences_repository: Any = None,
         event_publisher: Any = None,
         object_storage: Any = None,
         unit_of_work: Any = None,
@@ -389,6 +390,7 @@ class CompositionContainer:
         self.vector_store_write = vector_write
         self.change_event_publisher = change_event_publisher
         self.audit_log = audit_log
+        self.notification_preferences_repository = notification_preferences_repository
         self.event_publisher = change_event_publisher
         self.publisher = change_event_publisher
 
@@ -513,6 +515,7 @@ class CompositionContainer:
             'uow': self.unit_of_work,
             'vector_store': self.vector_store,
             'vector_write': self.vector_write,
+            'notification_preferences': notification_preferences_repository,
         }
 
     def __getitem__(self, key: str) -> Any:
@@ -578,6 +581,8 @@ class CompositionContainer:
             'meter': self.metering,
             'metering_port': self.metering,
             'usage_metering': self.metering,
+            'notification_preferences_repository': self.notification_preferences_repository,
+            'notification_preferences': self.notification_preferences_repository,
             'tracing': self.tracing,
             'tracer': self.tracing,
             'tracing_port': self.tracing,

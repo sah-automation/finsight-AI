@@ -658,6 +658,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             'tracing',
             'hybrid_search',
             'metric_repository',
+            'notification_preferences_repository',
         ):
             value = getattr(container_arg, attr, None)
             if value is not None:
@@ -755,6 +756,9 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         or _existing(kwargs, 'audit_log', 'audit', 'audit_logger', 'audit_log_port')
         or build_audit_log(session=session, config=config, **_extra)
     )
+    notification_preferences_repository = provided_deps.get(
+        'notification_preferences_repository'
+    ) or build_notification_preferences_repository(session=session, config=config, **_extra)
     unit_of_work = provided_deps.get('unit_of_work') or _existing(
         kwargs, 'unit_of_work', 'uow', 'transaction', 'tx'
     )
@@ -1139,6 +1143,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         answer_cache=answer_cache,
         change_event_publisher=change_event_publisher,
         audit_log=audit_log,
+        notification_preferences_repository=notification_preferences_repository,
         unit_of_work=unit_of_work,
         queue=queue,
         waiting_line=waiting_line,
@@ -2254,6 +2259,47 @@ def build_kpi_rebuild_state_repository(*args: Any, **kwargs: Any) -> Any:
     if adapter_class is None:
         raise ImportError('KpiRebuildStateRepository adapter is unavailable')
     return adapter_class(session=session, config=config)
+
+
+def build_notification_preferences_repository(*args: Any, **kwargs: Any) -> Any:
+    return _build_notification_preferences_repository_impl(*args, **kwargs)
+
+
+def _build_notification_preferences_repository_impl(*args: Any, **kwargs: Any) -> Any:
+    provided = _existing(
+        kwargs,
+        'notification_preferences_repository',
+        'notification_prefs_repository',
+        'notification_preferences',
+        'notification_prefs',
+    )
+    if provided is not None:
+        return provided
+    config = resolve_config(*args, **kwargs)
+    session = resolve_session(*args, **kwargs)
+    _extra = {
+        k: v
+        for k, v in kwargs.items()
+        if k not in _SESSION_KEYS
+        and k not in _CONFIG_KEYS
+        and k
+        not in {
+            'notification_preferences_repository',
+            'notification_prefs_repository',
+            'notification_preferences',
+            'notification_prefs',
+        }
+    }
+    try:
+        module = importlib.import_module(
+            'finsight.adapters.repositories.postgres_notification_preferences'
+        )
+        NotificationPreferencesRepository = getattr(module, 'PostgresNotificationPreferences')
+        return NotificationPreferencesRepository(session=session, config=config, **_extra)
+    except ImportError:
+        return None
+    except Exception:
+        raise
 
 
 def build_kpi_computation_service(*args: Any, **kwargs: Any) -> Any:

@@ -484,6 +484,18 @@ web:
     otlp_log_group: /aws/finsight/web-prod
 
 # ============================================================
+# Phase 2 - Notifications Configuration
+# ============================================================
+notifications:
+  event_types:
+    - "ingestion_complete"
+    - "job_failed"
+    - "dashboard_stale"
+    - "weekly_digest"
+  default_email_enabled: true
+  default_push_enabled: false
+
+# ============================================================
 # Phase 2 - Golden Set Configuration
 # ============================================================
 golden_set:

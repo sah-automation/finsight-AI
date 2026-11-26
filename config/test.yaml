@@ -379,5 +379,14 @@ web:
     never_log_file: config/never_log.yaml
     otlp_log_group: /aws/finsight/web-prod
 
+notifications:
+  event_types:
+    - "ingestion_complete"
+    - "job_failed"
+    - "dashboard_stale"
+    - "weekly_digest"
+  default_email_enabled: true
+  default_push_enabled: false
+
 golden_set:
   kpi_questions_path: tests/golden/questions/phase2_kpi.yaml

@@ -1158,6 +1158,9 @@ class TestFileClassNaming:
             'charts_response.py',  # Chart response models (Phase 2)
             'dashboard_response.py',  # Dashboard response models (Phase 2)
             'kpis_response.py',  # KPI response models (Phase 2)
+            'notifications_response.py',  # Notifications response models (Phase 2.6)
+            'action_permission.py',  # Action permission and authenticated principal
+            'notification_preferences_port.py',  # Notification preferences port classes
         }
 
         # Files where class name doesn't match filename (legacy/existing)
