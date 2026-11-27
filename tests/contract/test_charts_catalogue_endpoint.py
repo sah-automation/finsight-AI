@@ -123,7 +123,33 @@ def test_empty_catalogue_is_normal_200(monkeypatch: pytest.MonkeyPatch) -> None:
     reset_config()
 
 
+@pytest.mark.parametrize(
+    'role', ['executive_leadership', 'corporate_finance_planners', 'audit_compliance']
+)
+def test_roles_with_kpi_view_can_read_catalogue(api: Any, role: str) -> None:
+    client, _ = api
+    response = client.get('/charts', headers={'x-company-id': COMPANY, 'x-role': role})
+    assert response.status_code == 200
+
+
 def test_system_admin_is_denied(api: Any) -> None:
     client, _ = api
     response = client.get('/charts', headers={'x-company-id': COMPANY, 'x-role': 'system_admin'})
     assert response.status_code == 403
+
+
+def test_budget_variance_omitted_when_budget_hidden(api: Any) -> None:
+    client, app = api
+    principal = ApiPrincipal(
+        company_id=COMPANY,
+        user_id='user-1',
+        role_id='corporate_finance_planners',
+        access_scope=('invoice',),
+        role_actions=('kpi_view',),
+        category_permissions={'invoice': ('read',)},
+    )
+    app.dependency_overrides[charts.kpi_view_dependency] = lambda: principal
+    response = client.get('/charts', headers=HEADERS)
+    assert response.status_code == 200
+    ids = [item['chart_id'] for item in response.json()['items']]
+    assert 'budget_variance' not in ids
