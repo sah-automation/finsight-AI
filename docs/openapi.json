@@ -199,6 +199,33 @@
         "title": "BudgetStatusResponse",
         "type": "object"
       },
+      "ChartCatalogueResponse": {
+        "additionalProperties": false,
+        "description": "Response for GET /charts.",
+        "properties": {
+          "contract_version": {
+            "const": 1,
+            "enum": [
+              1
+            ],
+            "title": "Contract Version",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChartSpecSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "contract_version",
+          "items"
+        ],
+        "title": "ChartCatalogueResponse",
+        "type": "object"
+      },
       "ChartDataset": {
         "additionalProperties": false,
         "description": "Chart dataset response.",
@@ -435,6 +462,63 @@
           "export"
         ],
         "title": "ChartResponse",
+        "type": "object"
+      },
+      "ChartSpecSummary": {
+        "additionalProperties": false,
+        "description": "Summary of one configured chart spec for the catalogue endpoint.",
+        "properties": {
+          "breakdown_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Breakdown Keys",
+            "type": "array"
+          },
+          "chart_id": {
+            "title": "Chart Id",
+            "type": "string"
+          },
+          "chart_type": {
+            "enum": [
+              "trend_line",
+              "comparison_bar",
+              "breakdown_bar"
+            ],
+            "title": "Chart Type",
+            "type": "string"
+          },
+          "kpi_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kpi Codes",
+            "type": "array"
+          },
+          "periods_selectable": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Periods Selectable",
+            "type": "array"
+          },
+          "supported_periods": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Supported Periods",
+            "type": "array"
+          }
+        },
+        "required": [
+          "chart_id",
+          "chart_type",
+          "kpi_codes",
+          "supported_periods",
+          "periods_selectable",
+          "breakdown_keys"
+        ],
+        "title": "ChartSpecSummary",
         "type": "object"
       },
       "CurrentUser": {
@@ -3122,6 +3206,28 @@
         "summary": " Get Nested Me",
         "tags": [
           "current_user"
+        ]
+      }
+    },
+    "/charts": {
+      "get": {
+        "description": "List configured chart specs visible to the authenticated role.",
+        "operationId": "list_charts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartCatalogueResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Charts",
+        "tags": [
+          "charts"
         ]
       }
     },

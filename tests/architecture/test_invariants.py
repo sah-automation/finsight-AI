@@ -346,6 +346,11 @@ OVERSIZED_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
         'owner': 'entrypoints',
         'removal_condition': 'Extract dataset building and export metadata when Phase 2 API stabilizes.',
     },
+    'entrypoints/api/charts.py::list_charts': {
+        'reason': 'Chart catalogue endpoint aggregates config loading, role filtering, and response building.',
+        'owner': 'entrypoints',
+        'removal_condition': 'Extract catalogue filtering when Phase 2 API stabilizes.',
+    },
     'entrypoints/api/kpis.py::list_kpis': {
         'reason': 'KPI list endpoint aggregates permission check, filter building, and response formatting.',
         'owner': 'entrypoints',

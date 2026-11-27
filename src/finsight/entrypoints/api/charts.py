@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
@@ -30,8 +31,10 @@ from ._shared import _await, _get
 from .action_permission import ActionPermission
 from .api_principal import ApiPrincipal  # noqa: TC001
 from .charts_response import (
+    ChartCatalogueResponse,
     ChartDataset,
     ChartResponse,
+    ChartSpecSummary,
     ExportMetadata,
     VarianceRow,
 )
@@ -94,6 +97,13 @@ def _load_chart_spec(chart_id: str) -> ChartSpec:
     if spec is None:
         raise HTTPException(status_code=404, detail=f'Chart spec not found: {chart_id}')
     return cast('ChartSpec', spec)
+
+
+def _spec_attr(spec: Any, name: str, default: Any = None) -> Any:
+    value = getattr(spec, name, None)
+    if value is None and isinstance(spec, dict):
+        value = spec.get(name, default)
+    return default if value is None else value
 
 
 def _validate_overrides(spec: ChartSpec, params: _ChartQueryParams) -> None:
@@ -272,6 +282,129 @@ async def get_chart(
         _source_documents(rows, versions, index),
     )
     return _serialize_response(chart_id, series, export)
+
+
+def _spec_fields(
+    spec: Any, chart_id: Any
+) -> tuple[Any, Any, list[Any], list[Any], list[Any], list[Any]]:
+    spec_chart_id = _spec_attr(spec, 'chart_id', chart_id)
+    chart_type = _spec_attr(spec, 'chart_type')
+    kpi_codes = list(_spec_attr(spec, 'kpi_codes', []) or ())
+    supported_periods = list(_spec_attr(spec, 'supported_periods', []) or ())
+    periods_selectable = list(_spec_attr(spec, 'periods_selectable', []) or ())
+    breakdown_keys = list(_spec_attr(spec, 'breakdown_keys', []) or ())
+    return (
+        spec_chart_id,
+        chart_type,
+        kpi_codes,
+        supported_periods,
+        periods_selectable,
+        breakdown_keys,
+    )
+
+
+async def _visible_kpi_codes(
+    kpi_codes: list[Any],
+    kpi_repository: Any,
+    company_id: str,
+    versions: list[Any],
+    visibility: KpiVisibilityFilter,
+) -> list[Any]:
+    if not kpi_codes:
+        return []
+    rows: list[dict[str, Any]] = []
+    if kpi_repository is not None and callable(getattr(kpi_repository, 'get_current', None)):
+        fetched = await _await(
+            kpi_repository.get_current(company_id, {'kpi_codes': list(kpi_codes)})
+        )
+        rows = [dict(row) for row in (fetched or ())]
+    visible_rows = visibility.filter(rows, versions)
+    return [code for code in kpi_codes if any(row.get('kpi_code') == code for row in visible_rows)]
+
+
+async def _catalogue_item_for_spec(
+    spec: Any,
+    chart_id: Any,
+    context: Any,
+) -> ChartSpecSummary | None:
+    principal = context.principal
+    versions = context.versions
+    kpi_repository = context.kpi_repository
+    visibility = context.visibility
+    spec_chart_id, chart_type, kpi_codes, supported_periods, periods_selectable, breakdown_keys = (
+        _spec_fields(spec, chart_id)
+    )
+    if not kpi_codes:
+        return None
+    visible_codes = await _visible_kpi_codes(
+        kpi_codes, kpi_repository, principal.company_id, versions, visibility
+    )
+    if not visible_codes:
+        return None
+    return ChartSpecSummary(
+        chart_id=str(spec_chart_id),
+        chart_type=chart_type,
+        kpi_codes=visible_codes,
+        supported_periods=supported_periods,
+        periods_selectable=periods_selectable,
+        breakdown_keys=breakdown_keys,
+    )
+
+
+@router.get('', operation_id='list_charts', response_model=ChartCatalogueResponse)
+async def list_charts(
+    principal: ApiPrincipal = Depends(kpi_view_dependency),
+) -> ChartCatalogueResponse:
+    """List configured chart specs visible to the authenticated role."""
+    if 'kpi_view' not in principal.role_actions:
+        raise HTTPException(status_code=403, detail='You do not have permission to view charts.')
+
+    try:
+        config = get_config()
+    except ConfigError:
+        try:
+            config = load_config()
+        except ConfigError as exc:
+            raise HTTPException(
+                status_code=500, detail='Service configuration is unavailable.'
+            ) from exc
+
+    charts_config = getattr(config, 'charts', None)
+    specs = getattr(charts_config, 'specs', None)
+    if not isinstance(specs, dict):
+        raise HTTPException(status_code=500, detail='Service configuration is unavailable.')
+
+    container = get_container()
+    document_repository = getattr(container, 'document_repository', None)
+    kpi_repository = getattr(container, 'kpi_repository', None)
+
+    versions: list[Any] = []
+    if document_repository is not None and callable(
+        getattr(document_repository, 'list_document_versions', None)
+    ):
+        versions = list(
+            await _await(document_repository.list_document_versions(principal.company_id)) or ()
+        )
+
+    visibility = KpiVisibilityFilter(
+        category_permissions=principal.category_permissions,
+        access_scope=principal.access_scope,
+    )
+
+    context = SimpleNamespace(
+        principal=principal,
+        versions=versions,
+        kpi_repository=kpi_repository,
+        visibility=visibility,
+    )
+
+    items: list[ChartSpecSummary] = []
+    for chart_id, spec in specs.items():
+        item = await _catalogue_item_for_spec(spec, chart_id, context)
+        if item is not None:
+            items.append(item)
+
+    return ChartCatalogueResponse(contract_version=1, items=items)
 
 
 __all__ = ['kpi_view_dependency', 'router']

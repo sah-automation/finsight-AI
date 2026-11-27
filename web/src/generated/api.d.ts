@@ -330,6 +330,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/charts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Charts
+         * @description List configured chart specs visible to the authenticated role.
+         */
+        get: operations["list_charts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/charts/{chart_id}": {
         parameters: {
             query?: never;
@@ -2010,6 +2030,20 @@ export interface components {
             remaining_usd: string | null;
         };
         /**
+         * ChartCatalogueResponse
+         * @description Response for GET /charts.
+         */
+        ChartCatalogueResponse: {
+            /**
+             * Contract Version
+             * @constant
+             * @enum {integer}
+             */
+            contract_version: 1;
+            /** Items */
+            items: components["schemas"]["ChartSpecSummary"][];
+        };
+        /**
          * ChartDataset
          * @description Chart dataset response.
          */
@@ -2080,6 +2114,27 @@ export interface components {
             reason: string | null;
             /** Variance Rows */
             variance_rows: components["schemas"]["VarianceRow"][];
+        };
+        /**
+         * ChartSpecSummary
+         * @description Summary of one configured chart spec for the catalogue endpoint.
+         */
+        ChartSpecSummary: {
+            /** Breakdown Keys */
+            breakdown_keys: string[];
+            /** Chart Id */
+            chart_id: string;
+            /**
+             * Chart Type
+             * @enum {string}
+             */
+            chart_type: "trend_line" | "comparison_bar" | "breakdown_bar";
+            /** Kpi Codes */
+            kpi_codes: string[];
+            /** Periods Selectable */
+            periods_selectable: number[];
+            /** Supported Periods */
+            supported_periods: number[];
         };
         /**
          * CurrentUser
@@ -3483,6 +3538,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_charts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartCatalogueResponse"];
                 };
             };
         };

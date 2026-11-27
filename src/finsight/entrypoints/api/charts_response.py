@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from finsight.core.config.models.chart_spec import ChartType  # noqa: TC001
+
 
 class SourceDocument(BaseModel):
     """Source document entry in export metadata."""
@@ -87,10 +89,34 @@ class ChartResponse(BaseModel):
     export: ExportMetadata
 
 
+class ChartSpecSummary(BaseModel):
+    """Summary of one configured chart spec for the catalogue endpoint."""
+
+    model_config = ConfigDict(extra='forbid', title='ChartSpecSummary')
+
+    chart_id: str
+    chart_type: ChartType
+    kpi_codes: list[str]
+    supported_periods: list[int]
+    periods_selectable: list[int]
+    breakdown_keys: list[str]
+
+
+class ChartCatalogueResponse(BaseModel):
+    """Response for GET /charts."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    contract_version: Literal[1] = Field(..., json_schema_extra={'enum': [1]})
+    items: list[ChartSpecSummary]
+
+
 __all__ = [
+    'ChartCatalogueResponse',
     'ChartDataset',
     'ChartPoint',
     'ChartResponse',
+    'ChartSpecSummary',
     'ExportMetadata',
     'SourceDocument',
     'VarianceRow',
