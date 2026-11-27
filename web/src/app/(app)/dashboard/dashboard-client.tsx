@@ -241,6 +241,29 @@ export function DashboardScreen({ user, permissions }: DashboardScreenProps) {
 
   // Sample mode: full prototype body (controls, Trends, Budget).
   // API mode: API cards + layout chart links; no controls, no Trends/Budget.
+  if (loading) {
+    return (
+      <div className="dscreen">
+        <main className="mainc">
+          <header className="pagebar">
+            <div>
+              <h1>{messages.dashboard.title}</h1>
+              <p>{messages.dashboard.loading}</p>
+            </div>
+          </header>
+          <div className="pbody">
+            <div className="notice info" role="status">
+              <svg className="i" aria-hidden="true">
+                <use href="#sp" />
+              </svg>
+              <span>{messages.dashboard.loadingFigures}</span>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   if (sampleMode) {
     const showBudget = periodIndex === SAMPLE_DEFAULT_PERIOD;
 
@@ -369,21 +392,19 @@ export function DashboardScreen({ user, permissions }: DashboardScreenProps) {
         </header>
         <div className="pbody">
           {staleWarning && (
-            <div
-              role="alert"
-              className="flex items-start gap-3 rounded-md bg-warning-subtle text-warning px-3 py-2.5 text-sm leading-5"
-            >
-              <div className="min-w-0">{staleWarning}</div>
+            <div className="notice warn" role="alert">
+              <svg className="i" aria-hidden="true">
+                <use href="#sp" />
+              </svg>
+              <span>{staleWarning}</span>
             </div>
           )}
           {saveError && (
-            <div
-              role="alert"
-              className="flex items-start gap-3 rounded-md bg-warning-subtle text-warning px-3 py-2.5 text-sm leading-5"
-            >
-              <div className="min-w-0">
-                {messages.dashboard.layoutChanged}
-              </div>
+            <div className="notice warn" role="alert">
+              <svg className="i" aria-hidden="true">
+                <use href="#sp" />
+              </svg>
+              <span>{messages.dashboard.layoutChanged}</span>
             </div>
           )}
           {/* KPI Grid */}

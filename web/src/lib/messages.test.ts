@@ -159,6 +159,8 @@ describe('approved messages', () => {
     expect(messages.dashboard.varianceToBudget).toBe('Variance to budget');
     expect(messages.dashboard.columns.item).toBe('Item');
     expect(messages.dashboard.columns.variance).toBe('Variance');
+    expect(messages.dashboard.loading).toBe('Loading');
+    expect(messages.dashboard.loadingFigures).toBe('Loading figures');
   });
 
   it('holds the charts copy verbatim', () => {

@@ -1279,6 +1279,7 @@ th.c {
 .bv {
   font: 600 24px/30px var(--font);
   letter-spacing: -0.01em;
+  text-align: left;
 }
 
 /* Variance list */

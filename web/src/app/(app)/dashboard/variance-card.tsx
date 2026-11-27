@@ -154,9 +154,14 @@ export function VarianceCard({
     item.actual,
     item.budget,
     `${item.variance < 0 ? '−' : '+'}${num(Math.abs(item.variance), 1)}`,
-    item.unfavourable
-      ? messages.dashboard.unfavorable
-      : messages.dashboard.favorable,
+    <Badge
+      key="result"
+      tone={item.unfavourable ? 'bad' : 'ok'}
+    >
+      {item.unfavourable
+        ? messages.dashboard.unfavorable
+        : messages.dashboard.favorable}
+    </Badge>,
   ]);
 
   const detailHead = [
@@ -173,7 +178,14 @@ export function VarianceCard({
     row.budget,
     row.variance,
     row.variancePct,
-    row.unfavourable ? messages.dashboard.unfavorable : messages.dashboard.favorable,
+    <Badge
+      key="result"
+      tone={row.unfavourable ? 'bad' : 'ok'}
+    >
+      {row.unfavourable
+        ? messages.dashboard.unfavorable
+        : messages.dashboard.favorable}
+    </Badge>,
   ]);
 
   return (

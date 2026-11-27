@@ -100,7 +100,6 @@ export function LineChart({ labels, values, type, ariaLabel }: LineChartProps) {
       />
       {values.map((value, i) => {
         const last = i === values.length - 1;
-        const showValue = !narrow || values.length <= 5 || (values.length - 1 - i) % 2 === 0;
         return (
           <g key={i}>
             <circle
@@ -110,19 +109,9 @@ export function LineChart({ labels, values, type, ariaLabel }: LineChartProps) {
               fill={last ? 'var(--accent)' : 'var(--bg-surface)'}
               stroke="var(--accent)"
               strokeWidth={2}
-            />
-            {showValue && (
-              <text
-                x={x(i)}
-                y={y(value) - 12}
-                textAnchor="middle"
-                fontSize={12}
-                fontWeight={600}
-                fill="var(--text-primary)"
-              >
-                {fmtWithUnit(type, value)}
-              </text>
-            )}
+            >
+              <title>{fmtWithUnit(type, value)}</title>
+            </circle>
             <text
               x={x(i)}
               y={CHART_HEIGHT - 10}

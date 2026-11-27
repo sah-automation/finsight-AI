@@ -419,6 +419,8 @@ export const messages = {
     layoutChanged:
       'The layout changed elsewhere. Check the current layout and save again to reapply.',
     title: 'Dashboard',
+    loading: 'Loading',
+    loadingFigures: 'Loading figures',
     period: 'Period',
     currency: 'Currency: USD',
     timeRange: 'Time range',
