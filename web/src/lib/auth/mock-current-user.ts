@@ -9,7 +9,7 @@ import { BackendUnavailableError } from '@/lib/auth/types';
  * ONLY use in development - never in production.
  */
 export class MockCurrentUserClient implements CurrentUserClient {
-  private readonly users = new Map<string, CurrentUser & { name?: string }>([
+  private readonly users = new Map<string, CurrentUser>([
     ['admin@testcompany.com', {
       company_id: 'aacd404c-30bf-49ec-8675-985b1c308a2e',
       company_name: 'Test Company',
@@ -17,6 +17,8 @@ export class MockCurrentUserClient implements CurrentUserClient {
       role: 'corporate_finance_planners',
       role_id: 'corporate_finance_planners',
       name: 'Priya Nair',
+      email: 'admin@testcompany.com',
+      photo: null,
       permissions: ['chart_export', 'dashboard_edit_layout', 'dashboard_view', 'delete', 'document_purge', 'kpi_export', 'kpi_view', 'read', 'update', 'upload', 'view_original'],
       category_permissions: {
         invoice: ['read', 'upload', 'update', 'delete', 'view_original'],
@@ -34,6 +36,8 @@ export class MockCurrentUserClient implements CurrentUserClient {
       role: 'corporate_finance_planners',
       role_id: 'corporate_finance_planners',
       name: 'Daniel Okoye',
+      email: 'user@testcompany.com',
+      photo: null,
       permissions: ['chart_export', 'dashboard_edit_layout', 'dashboard_view', 'document_purge', 'kpi_export', 'kpi_view', 'read', 'upload'],
       category_permissions: {
         invoice: ['read', 'upload'],
@@ -48,6 +52,8 @@ export class MockCurrentUserClient implements CurrentUserClient {
       role_id: 'restricted_reviewer',
       role_name: 'Restricted Reviewer',
       name: 'Rohan Mehta',
+      email: 'restricted@testcompany.com',
+      photo: null,
       permissions: [],
       category_permissions: {},
     }],

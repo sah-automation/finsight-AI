@@ -13,10 +13,9 @@ export interface UserMenuProps {
 
 export function UserMenu({ user, collapsed = false }: UserMenuProps) {
   const role = roleDisplayName(user.role_name ?? null, user.role_id);
-  const devUser = user as { name?: string };
-  const userName = devUser.name ?? user.company_name;
-  const avatarInitials = devUser.name
-    ? devUser.name.split(' ').map((part) => part[0]).join('').toUpperCase()
+  const userName = user.name ?? user.company_name;
+  const avatarInitials = user.name
+    ? user.name.split(' ').map((part) => part[0]).join('').toUpperCase()
     : user.company_name.slice(0, 1).toUpperCase();
 
   const detailsRef = useRef<HTMLDetailsElement>(null);

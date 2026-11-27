@@ -558,6 +558,30 @@
             "title": "Company Name",
             "type": "string"
           },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Signed-in email address.",
+            "title": "Email"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Display name from the identity directory.",
+            "title": "Name"
+          },
           "permission_actions": {
             "description": "Alias for permissions.",
             "items": {
@@ -573,6 +597,18 @@
             },
             "title": "Permissions",
             "type": "array"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Short-lived profile photo URL.",
+            "title": "Photo"
           },
           "role": {
             "description": "Role identifier (ids from permissions.yaml).",
@@ -673,6 +709,36 @@
           "items"
         ],
         "title": "DailyCostSeriesResponse",
+        "type": "object"
+      },
+      "EmailChangeRequest": {
+        "description": "The new email address, which stays pending until verification.",
+        "properties": {
+          "email": {
+            "description": "New email address to verify.",
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "EmailChangeRequest",
+        "type": "object"
+      },
+      "EmailVerifyRequest": {
+        "description": "The six-digit code issued by the email-change request.",
+        "properties": {
+          "code": {
+            "description": "Exactly six digits.",
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "EmailVerifyRequest",
         "type": "object"
       },
       "ExportMetadata": {
@@ -1354,6 +1420,131 @@
         "title": "NotificationPreferencesResponse",
         "type": "object"
       },
+      "PhotoUploadRequest": {
+        "description": "Declared type and size of the photo the client will upload.",
+        "properties": {
+          "content_type": {
+            "description": "image/png or image/jpeg.",
+            "title": "Content Type",
+            "type": "string"
+          },
+          "size_bytes": {
+            "description": "Photo size in bytes, at most 2097152.",
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "content_type",
+          "size_bytes"
+        ],
+        "title": "PhotoUploadRequest",
+        "type": "object"
+      },
+      "PhotoUploadResponse": {
+        "description": "A short-lived direct-upload target and the constraints it enforces.",
+        "properties": {
+          "content_types": {
+            "description": "Accepted content types.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Content Types",
+            "type": "array"
+          },
+          "key": {
+            "description": "Object key recorded against the caller.",
+            "title": "Key",
+            "type": "string"
+          },
+          "max_bytes": {
+            "default": 2097152,
+            "description": "Maximum accepted photo size.",
+            "title": "Max Bytes",
+            "type": "integer"
+          },
+          "upload_url": {
+            "description": "Short-lived presigned PUT target.",
+            "title": "Upload Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_url",
+          "key"
+        ],
+        "title": "PhotoUploadResponse",
+        "type": "object"
+      },
+      "ProfileResponse": {
+        "description": "The authenticated caller's profile, scoped by the BFF session.",
+        "properties": {
+          "company_name": {
+            "description": "Company display name.",
+            "title": "Company Name",
+            "type": "string"
+          },
+          "contract_version": {
+            "default": 1,
+            "description": "Profile contract version.",
+            "title": "Contract Version",
+            "type": "integer"
+          },
+          "email": {
+            "description": "Current sign-in email address.",
+            "title": "Email",
+            "type": "string"
+          },
+          "email_pending": {
+            "description": "Whether a verification code is outstanding.",
+            "title": "Email Pending",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Display name, empty when the directory holds none.",
+            "title": "Name",
+            "type": "string"
+          },
+          "photo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Short-lived photo URL.",
+            "title": "Photo Url"
+          },
+          "role": {
+            "description": "Role identifier assigned by an administrator.",
+            "title": "Role",
+            "type": "string"
+          },
+          "role_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Human-readable role name.",
+            "title": "Role Name"
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "company_name",
+          "role",
+          "email_pending"
+        ],
+        "title": "ProfileResponse",
+        "type": "object"
+      },
       "ServiceCostListResponse": {
         "additionalProperties": false,
         "description": "Response for GET /cost/by-service.",
@@ -1435,6 +1626,21 @@
           "version"
         ],
         "title": "SourceDocument",
+        "type": "object"
+      },
+      "UpdateProfileRequest": {
+        "description": "A new display name; validation copy is returned by the endpoint.",
+        "properties": {
+          "name": {
+            "description": "Display name, trimmed to 1..100 characters.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "UpdateProfileRequest",
         "type": "object"
       },
       "UpdateUserRequest": {
@@ -6122,6 +6328,214 @@
         "summary": "Update Notification Preference",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/profile": {
+      "get": {
+        "description": "Return the authenticated caller's profile.",
+        "operationId": "get_profile",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Profile",
+        "tags": [
+          "profile"
+        ]
+      },
+      "patch": {
+        "description": "Update the authenticated caller's display name.",
+        "operationId": "update_profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Profile",
+        "tags": [
+          "profile"
+        ]
+      }
+    },
+    "/profile/email-change": {
+      "post": {
+        "description": "Request a six-digit code for a new email address.",
+        "operationId": "request_profile_email_change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Email Change",
+        "tags": [
+          "profile"
+        ]
+      }
+    },
+    "/profile/email-verify": {
+      "post": {
+        "description": "Verify the code and commit the new email address.",
+        "operationId": "verify_profile_email_change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Email Change",
+        "tags": [
+          "profile"
+        ]
+      }
+    },
+    "/profile/photo": {
+      "delete": {
+        "description": "Remove the caller's photo and fall back to initials.",
+        "operationId": "delete_profile_photo",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Delete Profile Photo",
+        "tags": [
+          "profile"
+        ]
+      },
+      "put": {
+        "description": "Issue a short-lived upload target for a validated profile photo.",
+        "operationId": "issue_profile_photo_upload",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoUploadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Issue Profile Photo Upload",
+        "tags": [
+          "profile"
         ]
       }
     },

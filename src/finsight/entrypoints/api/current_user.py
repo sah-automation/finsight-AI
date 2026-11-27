@@ -16,6 +16,9 @@ class CurrentUser(BaseModel):
     role: str = Field(..., description='Role identifier (ids from permissions.yaml).')
     role_id: str = Field(..., description='Role identifier (alias).')
     role_name: str | None = Field(default=None, description='Human-readable role name.')
+    name: str | None = Field(default=None, description='Display name from the identity directory.')
+    email: str | None = Field(default=None, description='Signed-in email address.')
+    photo: str | None = Field(default=None, description='Short-lived profile photo URL.')
     permissions: list[str] = Field(
         default_factory=list,
         description='Flat list of permission actions granted to the role.',

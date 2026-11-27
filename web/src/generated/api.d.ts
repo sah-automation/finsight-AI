@@ -1323,6 +1323,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Profile
+         * @description Return the authenticated caller's profile.
+         */
+        get: operations["get_profile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Profile
+         * @description Update the authenticated caller's display name.
+         */
+        patch: operations["update_profile"];
+        trace?: never;
+    };
+    "/profile/email-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Email Change
+         * @description Request a six-digit code for a new email address.
+         */
+        post: operations["request_profile_email_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/profile/email-verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify Email Change
+         * @description Verify the code and commit the new email address.
+         */
+        post: operations["verify_profile_email_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/profile/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Issue Profile Photo Upload
+         * @description Issue a short-lived upload target for a validated profile photo.
+         */
+        put: operations["issue_profile_photo_upload"];
+        post?: never;
+        /**
+         * Delete Profile Photo
+         * @description Remove the caller's photo and fall back to initials.
+         */
+        delete: operations["delete_profile_photo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/qa": {
         parameters: {
             query?: never;
@@ -2169,6 +2257,16 @@ export interface components {
              */
             company_name: string;
             /**
+             * Email
+             * @description Signed-in email address.
+             */
+            email?: string | null;
+            /**
+             * Name
+             * @description Display name from the identity directory.
+             */
+            name?: string | null;
+            /**
              * Permission Actions
              * @description Alias for permissions.
              */
@@ -2178,6 +2276,11 @@ export interface components {
              * @description Flat list of permission actions granted to the role.
              */
             permissions?: string[];
+            /**
+             * Photo
+             * @description Short-lived profile photo URL.
+             */
+            photo?: string | null;
             /**
              * Role
              * @description Role identifier (ids from permissions.yaml).
@@ -2228,6 +2331,28 @@ export interface components {
             items: components["schemas"]["DailyCostPointResponse"][];
             /** Month */
             month: string;
+        };
+        /**
+         * EmailChangeRequest
+         * @description The new email address, which stays pending until verification.
+         */
+        EmailChangeRequest: {
+            /**
+             * Email
+             * @description New email address to verify.
+             */
+            email: string;
+        };
+        /**
+         * EmailVerifyRequest
+         * @description The six-digit code issued by the email-change request.
+         */
+        EmailVerifyRequest: {
+            /**
+             * Code
+             * @description Exactly six digits.
+             */
+            code: string;
         };
         /**
          * ExportMetadata
@@ -2574,6 +2699,96 @@ export interface components {
             items: components["schemas"]["NotificationPreferenceItem"][];
         };
         /**
+         * PhotoUploadRequest
+         * @description Declared type and size of the photo the client will upload.
+         */
+        PhotoUploadRequest: {
+            /**
+             * Content Type
+             * @description image/png or image/jpeg.
+             */
+            content_type: string;
+            /**
+             * Size Bytes
+             * @description Photo size in bytes, at most 2097152.
+             */
+            size_bytes: number;
+        };
+        /**
+         * PhotoUploadResponse
+         * @description A short-lived direct-upload target and the constraints it enforces.
+         */
+        PhotoUploadResponse: {
+            /**
+             * Content Types
+             * @description Accepted content types.
+             */
+            content_types?: string[];
+            /**
+             * Key
+             * @description Object key recorded against the caller.
+             */
+            key: string;
+            /**
+             * Max Bytes
+             * @description Maximum accepted photo size.
+             * @default 2097152
+             */
+            max_bytes: number;
+            /**
+             * Upload Url
+             * @description Short-lived presigned PUT target.
+             */
+            upload_url: string;
+        };
+        /**
+         * ProfileResponse
+         * @description The authenticated caller's profile, scoped by the BFF session.
+         */
+        ProfileResponse: {
+            /**
+             * Company Name
+             * @description Company display name.
+             */
+            company_name: string;
+            /**
+             * Contract Version
+             * @description Profile contract version.
+             * @default 1
+             */
+            contract_version: number;
+            /**
+             * Email
+             * @description Current sign-in email address.
+             */
+            email: string;
+            /**
+             * Email Pending
+             * @description Whether a verification code is outstanding.
+             */
+            email_pending: boolean;
+            /**
+             * Name
+             * @description Display name, empty when the directory holds none.
+             */
+            name: string;
+            /**
+             * Photo Url
+             * @description Short-lived photo URL.
+             */
+            photo_url?: string | null;
+            /**
+             * Role
+             * @description Role identifier assigned by an administrator.
+             */
+            role: string;
+            /**
+             * Role Name
+             * @description Human-readable role name.
+             */
+            role_name?: string | null;
+        };
+        /**
          * ServiceCostListResponse
          * @description Response for GET /cost/by-service.
          */
@@ -2613,6 +2828,17 @@ export interface components {
             title: string;
             /** Version */
             version: string;
+        };
+        /**
+         * UpdateProfileRequest
+         * @description A new display name; validation copy is returned by the endpoint.
+         */
+        UpdateProfileRequest: {
+            /**
+             * Name
+             * @description Display name, trimmed to 1..100 characters.
+             */
+            name: string;
         };
         /**
          * UpdateUserRequest
@@ -5319,6 +5545,178 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileResponse"];
+                };
+            };
+        };
+    };
+    update_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_profile_email_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_profile_email_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    issue_profile_photo_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoUploadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoUploadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_profile_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileResponse"];
                 };
             };
         };
