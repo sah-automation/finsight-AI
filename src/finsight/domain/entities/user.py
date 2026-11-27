@@ -38,6 +38,9 @@ class User:
     role: Role
     mfa_status: MfaStatus = MfaStatus.NOT_SET_UP
     status: UserStatus = UserStatus.INVITED
+    identity_id: str | None = None
+    name: str = ''
+    photo_key: str | None = None
     last_active: datetime | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
