@@ -1,0 +1,472 @@
+"""HTTP contract tests for the self-scoped Profile API (issue #409).
+
+The tests drive the router through a Starlette test client with only the
+authenticated identity headers the other endpoint tests use. Fake ports are
+injected at the container boundary so assertions stay on observable behaviour:
+status codes, response bodies, store state and audit entries.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from starlette.testclient import TestClient
+
+from finsight.core.errors import CognitoError, ValidationError
+from finsight.domain.entities.user import MfaStatus, User, UserStatus
+from finsight.domain.value_objects.email_change_challenge import EmailChangeChallenge
+from finsight.domain.value_objects.identity_attributes import IdentityAttributes
+from finsight.domain.value_objects.presigned_upload import PresignedUpload
+from finsight.entrypoints.api import profile
+
+pytestmark = pytest.mark.contract
+
+COMPANY = '7e1a0000-0000-4000-8000-000000000001'
+USER = '8e1a0000-0000-4000-8000-000000000001'
+IDENTITY = 'sub-1'
+EMAIL = 'alice@example.com'
+NEW_EMAIL = 'new@example.com'
+HEADERS = {'x-company-id': COMPANY, 'x-user-id': IDENTITY, 'x-role': 'system_admin'}
+
+NAME_ERROR = 'Enter your name.'
+EMAIL_ERROR = 'Enter a valid email address.'
+CODE_ERROR = 'Enter the 6-digit code.'
+PHOTO_ERROR = 'Use a PNG or JPG up to 2 MB.'
+
+
+class _FakeIdentityDirectory:
+    def __init__(self) -> None:
+        self.attributes = {
+            IDENTITY: IdentityAttributes(identity_id=IDENTITY, email=EMAIL, name='Alice Example')
+        }
+        self.pending: dict[str, tuple[str, str]] = {}
+        self.issued_codes: list[str] = []
+        self.fail_reads = False
+
+    async def get_attributes(self, company_id: Any, identity_id: str) -> IdentityAttributes:
+        if self.fail_reads:
+            raise CognitoError('Provider unavailable.')
+        attributes = self.attributes.get(identity_id)
+        if attributes is None:
+            raise CognitoError('Unknown identity.')
+        pending = self.pending.get(identity_id)
+        return replace(attributes, pending_email=pending[1] if pending else None)
+
+    async def find_identity_id_by_email(self, company_id: Any, email: str) -> str | None:
+        for identity_id, attributes in self.attributes.items():
+            if attributes.email.lower() == email.lower():
+                return identity_id
+        return None
+
+    async def set_name(self, company_id: Any, identity_id: str, name: str) -> IdentityAttributes:
+        text = name.strip()
+        if not text or len(text) > 100:
+            raise ValidationError(NAME_ERROR)
+        self.attributes[identity_id] = replace(
+            self.attributes[identity_id], name=text, pending_email=None
+        )
+        return await self.get_attributes(company_id, identity_id)
+
+    async def request_email_change(
+        self, company_id: Any, identity_id: str, email: str
+    ) -> EmailChangeChallenge:
+        if '@' not in email:
+            raise ValidationError(EMAIL_ERROR)
+        code = '123456'
+        self.issued_codes.append(code)
+        self.pending[identity_id] = (code, email)
+        return EmailChangeChallenge(code=code)
+
+    async def verify_email_change(
+        self, company_id: Any, identity_id: str, code: str
+    ) -> IdentityAttributes:
+        pending = self.pending.get(identity_id)
+        if pending is None or pending[0] != code or len(code) != 6:
+            raise ValidationError(CODE_ERROR)
+        del self.pending[identity_id]
+        self.attributes[identity_id] = replace(
+            self.attributes[identity_id], email=pending[1], pending_email=None
+        )
+        return await self.get_attributes(company_id, identity_id)
+
+
+class _FakeUserRepository:
+    def __init__(self, *, identity_id: str | None = IDENTITY) -> None:
+        self.users: dict[str, User] = {
+            USER: User(
+                id=USER,
+                company_id=COMPANY,
+                email=EMAIL,
+                role='system_admin',
+                mfa_status=MfaStatus.NOT_SET_UP,
+                status=UserStatus.ACTIVE,
+                identity_id=identity_id,
+                name='Alice Example',
+            )
+        }
+
+    async def get_user_by_identity_id(self, company_id: Any, identity_id: str) -> User | None:
+        return next(
+            (
+                user
+                for user in self.users.values()
+                if str(user.company_id) == str(company_id) and user.identity_id == identity_id
+            ),
+            None,
+        )
+
+    async def get_user_by_email(self, company_id: Any, email: str) -> User | None:
+        return next(
+            (
+                user
+                for user in self.users.values()
+                if str(user.company_id) == str(company_id) and user.email.lower() == email.lower()
+            ),
+            None,
+        )
+
+    async def get_user(self, company_id: Any, user_id: Any) -> User | None:
+        user = self.users.get(str(user_id))
+        return user if user is not None and str(user.company_id) == str(company_id) else None
+
+    async def link_identity(self, company_id: Any, user_id: Any, identity_id: str) -> User | None:
+        user = await self.get_user(company_id, user_id)
+        if user is None:
+            return None
+        updated = replace(user, identity_id=identity_id)
+        self.users[str(user_id)] = updated
+        return updated
+
+    async def update_name(self, company_id: Any, user_id: Any, name: str) -> User | None:
+        user = await self.get_user(company_id, user_id)
+        if user is None:
+            return None
+        updated = replace(user, name=name)
+        self.users[str(user_id)] = updated
+        return updated
+
+    async def set_email(self, company_id: Any, user_id: Any, email: str) -> User | None:
+        user = await self.get_user(company_id, user_id)
+        if user is None:
+            return None
+        updated = replace(user, email=email)
+        self.users[str(user_id)] = updated
+        return updated
+
+    async def set_photo_key(
+        self, company_id: Any, user_id: Any, photo_key: str | None
+    ) -> User | None:
+        user = await self.get_user(company_id, user_id)
+        if user is None:
+            return None
+        updated = replace(user, photo_key=photo_key)
+        self.users[str(user_id)] = updated
+        return updated
+
+
+class _FakeObjectStorage:
+    def __init__(self, *, head_metadata: dict[str, Any] | None = None) -> None:
+        self.head_metadata = head_metadata or {
+            'content_type': 'image/png',
+            'content_length': 100,
+        }
+        self.deleted: list[str] = []
+        self.uploaded: list[str] = []
+
+    async def generate_presigned_upload_url(
+        self, company_id: Any, key: str, **kwargs: Any
+    ) -> PresignedUpload:
+        self.uploaded.append(key)
+        return PresignedUpload(f'https://uploads.test/{key}', key=key)
+
+    async def generate_presigned_download_url(
+        self, company_id: Any, key: str, **kwargs: Any
+    ) -> PresignedUpload:
+        return PresignedUpload(f'https://downloads.test/{key}', key=key)
+
+    async def head_object(self, company_id: Any, key: str, **kwargs: Any) -> dict[str, Any]:
+        return self.head_metadata
+
+    async def delete_object(self, company_id: Any, key: str, **kwargs: Any) -> bool:
+        self.deleted.append(key)
+        return True
+
+
+class _FakeAuditLog:
+    def __init__(self) -> None:
+        self.entries: list[dict[str, Any]] = []
+
+    async def append(self, company_id: Any = None, **kwargs: Any) -> None:
+        self.entries.append({'company_id': company_id, **kwargs})
+
+
+class _FakeCompanyRepository:
+    async def get_company(self, company_id: Any) -> SimpleNamespace:
+        return SimpleNamespace(name='Test Company')
+
+
+def _client(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    directory: _FakeIdentityDirectory | None = None,
+    repository: _FakeUserRepository | None = None,
+    storage: _FakeObjectStorage | None = None,
+    audit: _FakeAuditLog | None = None,
+) -> TestClient:
+    monkeypatch.setattr(
+        profile,
+        'get_container',
+        lambda: SimpleNamespace(
+            identity_directory=directory or _FakeIdentityDirectory(),
+            user_repository=repository or _FakeUserRepository(),
+            object_storage=storage or _FakeObjectStorage(),
+            audit_log=audit or _FakeAuditLog(),
+            companies=_FakeCompanyRepository(),
+        ),
+    )
+    app = FastAPI()
+    app.include_router(profile.router)
+    return TestClient(app)
+
+
+def _user(responses: dict[str, Any]) -> _FakeUserRepository:
+    repository = _FakeUserRepository()
+    for key, value in responses.items():
+        setattr(repository.users[USER], key, value)
+    return repository
+
+
+def test_get_profile_returns_caller_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _client(monkeypatch)
+
+    response = client.get('/profile', headers=HEADERS)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {
+        'contract_version': 1,
+        'name': 'Alice Example',
+        'email': EMAIL,
+        'company_name': 'Test Company',
+        'role': 'system_admin',
+        'role_name': 'System Administrator',
+        'photo_url': None,
+        'email_pending': False,
+    }
+
+
+def test_get_profile_backfills_identity_link_from_current_email(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repository = _FakeUserRepository(identity_id=None)
+    client = _client(monkeypatch, repository=repository)
+
+    response = client.get('/profile', headers=HEADERS)
+
+    assert response.status_code == 200
+    assert repository.users[USER].identity_id == IDENTITY
+
+
+def test_patch_profile_persists_name_and_audits(monkeypatch: pytest.MonkeyPatch) -> None:
+    directory = _FakeIdentityDirectory()
+    repository = _FakeUserRepository()
+    audit = _FakeAuditLog()
+    client = _client(monkeypatch, directory=directory, repository=repository, audit=audit)
+
+    response = client.patch('/profile', json={'name': '  Alice Renamed  '}, headers=HEADERS)
+
+    assert response.status_code == 200
+    assert response.json()['name'] == 'Alice Renamed'
+    assert repository.users[USER].name == 'Alice Renamed'
+    assert directory.attributes[IDENTITY].name == 'Alice Renamed'
+    assert [entry['action'] for entry in audit.entries] == ['user.name_changed']
+    assert audit.entries[0]['details'] == {'field': 'name'}
+
+
+def test_patch_profile_rejects_empty_name_with_approved_copy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _client(monkeypatch)
+
+    response = client.patch('/profile', json={'name': '   '}, headers=HEADERS)
+
+    assert response.status_code == 400
+    assert response.json()['detail'] == NAME_ERROR
+
+
+def test_email_change_marks_pending_without_changing_current_email(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    directory = _FakeIdentityDirectory()
+    repository = _FakeUserRepository()
+    audit = _FakeAuditLog()
+    client = _client(monkeypatch, directory=directory, repository=repository, audit=audit)
+
+    response = client.post('/profile/email-change', json={'email': NEW_EMAIL}, headers=HEADERS)
+
+    assert response.status_code == 200
+    assert response.json()['email_pending'] is True
+    assert response.json()['email'] == EMAIL
+    assert directory.pending[IDENTITY][1] == NEW_EMAIL
+    assert repository.users[USER].email == EMAIL
+    assert audit.entries == []
+
+
+def test_email_change_rejects_malformed_and_duplicate_emails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _client(monkeypatch)
+
+    malformed = client.post(
+        '/profile/email-change', json={'email': 'not-an-email'}, headers=HEADERS
+    )
+    duplicate = client.post('/profile/email-change', json={'email': EMAIL}, headers=HEADERS)
+
+    assert malformed.status_code == 400
+    assert malformed.json()['detail'] == EMAIL_ERROR
+    assert duplicate.status_code == 409
+
+
+def test_verify_email_commits_both_stores_only_with_correct_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    directory = _FakeIdentityDirectory()
+    repository = _FakeUserRepository()
+    audit = _FakeAuditLog()
+    client = _client(monkeypatch, directory=directory, repository=repository, audit=audit)
+    client.post('/profile/email-change', json={'email': NEW_EMAIL}, headers=HEADERS)
+
+    wrong = client.post('/profile/email-verify', json={'code': '000000'}, headers=HEADERS)
+    assert wrong.status_code == 400
+    assert wrong.json()['detail'] == CODE_ERROR
+    assert repository.users[USER].email == EMAIL
+    assert audit.entries == []
+
+    right = client.post('/profile/email-verify', json={'code': '123456'}, headers=HEADERS)
+    assert right.status_code == 200
+    body = right.json()
+    assert body['email'] == NEW_EMAIL
+    assert body['email_pending'] is False
+    assert repository.users[USER].email == NEW_EMAIL
+    assert directory.attributes[IDENTITY].email == NEW_EMAIL
+    assert [entry['action'] for entry in audit.entries] == ['user.email_changed']
+
+
+def test_second_code_request_supersedes_the_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    directory = _FakeIdentityDirectory()
+    client = _client(monkeypatch, directory=directory)
+
+    client.post('/profile/email-change', json={'email': NEW_EMAIL}, headers=HEADERS)
+    client.post('/profile/email-change', json={'email': 'other@example.com'}, headers=HEADERS)
+
+    stale = client.post('/profile/email-verify', json={'code': '123456'}, headers=HEADERS)
+    assert stale.status_code == 400
+    assert stale.json()['detail'] == CODE_ERROR
+
+
+def test_short_code_is_rejected_with_approved_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _client(monkeypatch)
+
+    response = client.post('/profile/email-verify', json={'code': '123'}, headers=HEADERS)
+
+    assert response.status_code == 400
+    assert response.json()['detail'] == CODE_ERROR
+
+
+def test_photo_upload_issues_target_and_records_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    repository = _FakeUserRepository()
+    storage = _FakeObjectStorage()
+    audit = _FakeAuditLog()
+    client = _client(monkeypatch, repository=repository, storage=storage, audit=audit)
+
+    response = client.put(
+        '/profile/photo',
+        json={'content_type': 'image/png', 'size_bytes': 100},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body['upload_url'].startswith('https://uploads.test/')
+    assert body['key'] == storage.uploaded[0]
+    assert body['max_bytes'] == 2097152
+    assert body['content_types'] == ['image/png', 'image/jpeg']
+    assert repository.users[USER].photo_key == body['key']
+    assert [entry['action'] for entry in audit.entries] == ['user.photo_changed']
+
+
+def test_photo_upload_rejects_invalid_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _client(monkeypatch)
+
+    wrong_type = client.put(
+        '/profile/photo',
+        json={'content_type': 'text/plain', 'size_bytes': 100},
+        headers=HEADERS,
+    )
+    oversized = client.put(
+        '/profile/photo',
+        json={'content_type': 'image/png', 'size_bytes': 2097153},
+        headers=HEADERS,
+    )
+
+    assert wrong_type.status_code == 400
+    assert wrong_type.json()['detail'] == PHOTO_ERROR
+    assert oversized.status_code == 400
+    assert oversized.json()['detail'] == PHOTO_ERROR
+
+
+def test_photo_upload_rejects_bad_stored_object(monkeypatch: pytest.MonkeyPatch) -> None:
+    repository = _FakeUserRepository()
+    storage = _FakeObjectStorage(head_metadata={'content_type': 'text/plain'})
+    client = _client(monkeypatch, repository=repository, storage=storage)
+
+    response = client.put(
+        '/profile/photo',
+        json={'content_type': 'image/png', 'size_bytes': 100},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 400
+    assert response.json()['detail'] == PHOTO_ERROR
+    assert repository.users[USER].photo_key is None
+
+
+def test_photo_removal_clears_key_and_deletes_object(monkeypatch: pytest.MonkeyPatch) -> None:
+    repository = _FakeUserRepository()
+    repository.users[USER].photo_key = f'{COMPANY}/avatars/{USER}.png'
+    storage = _FakeObjectStorage()
+    audit = _FakeAuditLog()
+    client = _client(monkeypatch, repository=repository, storage=storage, audit=audit)
+
+    response = client.delete('/profile/photo', headers=HEADERS)
+
+    assert response.status_code == 200
+    assert response.json()['photo_url'] is None
+    assert repository.users[USER].photo_key is None
+    assert storage.deleted == [f'{COMPANY}/avatars/{USER}.png']
+    assert [entry['action'] for entry in audit.entries] == ['user.photo_removed']
+
+
+def test_profile_has_no_route_for_another_user_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _client(monkeypatch)
+
+    response = client.get(f'/profile/{USER}', headers=HEADERS)
+
+    assert response.status_code == 404
+
+
+def test_identity_directory_failure_is_not_reported_as_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    directory = _FakeIdentityDirectory()
+    directory.fail_reads = True
+    client = _client(monkeypatch, directory=directory)
+
+    response = client.patch('/profile', json={'name': 'Alice Renamed'}, headers=HEADERS)
+
+    assert response.status_code == 502
+    assert response.json()['detail'] == 'Profile service is unavailable.'
