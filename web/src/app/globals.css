@@ -884,7 +884,7 @@ th.c {
   flex-wrap: wrap;
 }
 .pagebar h1 {
-  font: 600 24px/30px var(--font);
+  font: 600 18px/26px var(--font);
   letter-spacing: -0.01em;
 }
 .pagebar p {
@@ -1400,6 +1400,11 @@ svg.i {
   gap: var(--s5);
   align-items: start;
 }
+@media (max-width: 900px) {
+  .lay {
+    grid-template-columns: 1fr;
+  }
+}
 
 /* Chart type segmented control */
 .types {
@@ -1416,7 +1421,7 @@ svg.i {
 }
 .types label {
   text-align: center;
-  padding: 7px 0;
+  padding: 7px 10px;
   border-radius: 6px;
   font-weight: 500;
   color: var(--text-secondary);
@@ -1444,6 +1449,52 @@ svg.i {
   gap: var(--s2);
   align-items: center;
   cursor: pointer;
+}
+
+/* Select inputs in the builder panel — native look with a border, matching
+   the prototype's `select.input{appearance:auto}`. */
+.charts-panel select.input {
+  appearance: auto;
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+}
+.charts-panel select.input:focus {
+  outline: 0;
+  border-color: var(--accent);
+  ring: 2px solid var(--focus-ring);
+}
+
+/* Print: hide chrome so window.print() outputs just the figure output. */
+@media print {
+  .pagebar,
+  .charts-panel,
+  .side,
+  nav,
+  .sumt,
+  .btn {
+    display: none !important;
+  }
+  .pbody {
+    padding: 0;
+  }
+  .lay {
+    display: block;
+    gap: 0;
+  }
+  .fcard {
+    border: none;
+    box-shadow: none;
+    padding: 0;
+  }
+  body {
+    background: white;
+  }
 }
 
 /* Output area */

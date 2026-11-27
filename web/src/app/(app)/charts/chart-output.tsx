@@ -15,7 +15,6 @@ import type { SampleMetricType } from '@/lib/charts-sample';
 import {
   chartExportFilename,
   downloadBlob,
-  renderChartPdf,
   renderChartPng,
 } from '@/lib/chart-export';
 
@@ -131,11 +130,11 @@ export function ChartOutput({
     downloadBlob(blob, chartExportFilename(exportMeta, 'png'));
   }, [buildSheet, exportMeta]);
 
-  const exportPdf = useCallback(async () => {
-    const sheet = buildSheet();
-    const blob = await renderChartPdf(sheet, null);
-    downloadBlob(blob, chartExportFilename(exportMeta, 'pdf'));
-  }, [buildSheet, exportMeta]);
+  const exportPdf = useCallback(() => {
+    // Open the browser print dialog so the user can save as PDF, matching the
+    // prototype's `window.print()` behaviour instead of a direct download.
+    window.print();
+  }, []);
 
   const actions = canExport ? (
     <div className="flex gap-2">

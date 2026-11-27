@@ -4,7 +4,6 @@ import { useCallback, useRef, useState } from 'react';
 
 import { messages } from '@/lib/messages';
 
-import { Select } from '@/components/ui/select';
 import { SAMPLE_METRICS } from '@/lib/charts-sample';
 
 export type ChartKind = 'trend_line' | 'comparison_bar' | 'breakdown_bar';
@@ -103,7 +102,7 @@ export function ChartBuilder({ onBuild }: ChartBuilderProps) {
   return (
     <form
       onChange={emit}
-      className="space-y-6 p-4"
+      className="space-y-4"
       onSubmit={(e) => e.preventDefault()}
     >
       <h2 className="text-base font-semibold">{messages.charts.buildTitle}</h2>
@@ -137,23 +136,25 @@ export function ChartBuilder({ onBuild }: ChartBuilderProps) {
       {/* Metric (trend + comparison). */}
       <div className={cnField('field', config.chart_type !== 'breakdown_bar')}>
         <label htmlFor="charts-metric">{messages.charts.metric}</label>
-        <Select
+        <select
+          className="input"
           id="charts-metric"
           value={config.metric}
-          onValueChange={setMetric}
+          onChange={(e) => setMetric(e.target.value)}
         >
           {Object.values(SAMPLE_METRICS).map((m) => (
             <option key={m.id} value={m.id}>
               {m.label}
             </option>
           ))}
-        </Select>
+        </select>
       </div>
 
       {/* Time range (trend only). */}
       <div className={cnField('field', config.chart_type === 'trend_line')}>
         <label htmlFor="charts-time-range">{messages.charts.timeRange}</label>
         <select
+          className="input"
           id="charts-time-range"
           value={String(config.periods)}
           onChange={(e) => setPeriods(Number(e.target.value))}
@@ -193,6 +194,7 @@ export function ChartBuilder({ onBuild }: ChartBuilderProps) {
       <div className={cnField('field', config.chart_type === 'breakdown_bar')}>
         <label htmlFor="charts-breakdown">{messages.charts.breakdownOf}</label>
         <select
+          className="input"
           id="charts-breakdown"
           value={config.breakdownKey ?? ''}
           onChange={(e) => setBreakdownKey(e.target.value || null)}
@@ -206,6 +208,7 @@ export function ChartBuilder({ onBuild }: ChartBuilderProps) {
       <div className={cnField('field', config.chart_type === 'breakdown_bar')}>
         <label htmlFor="charts-breakdown-period">{messages.charts.period}</label>
         <select
+          className="input"
           id="charts-breakdown-period"
           value={
             config.breakdownPeriodIndex == null
