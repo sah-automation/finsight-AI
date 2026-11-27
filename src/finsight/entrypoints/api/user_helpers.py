@@ -140,9 +140,18 @@ def _build_user_response(user: Any) -> UserResponse:
     )
 
 
-def _build_user_list_item(user: Any, current_user_id: UserId | None) -> UserListItem:
+def _build_user_list_item(
+    user: Any,
+    current_user_id: UserId | None,
+    current_identity_id: str | None = None,
+) -> UserListItem:
     """Convert a User entity to UserListItem."""
     role_id = str(user.role)
+    identity_id = getattr(user, 'identity_id', None)
+    if current_identity_id and identity_id:
+        is_current_user = str(identity_id) == str(current_identity_id)
+    else:
+        is_current_user = current_user_id is not None and str(user.id) == str(current_user_id)
     return UserListItem(
         user_id=str(user.id),
         email=user.email,
@@ -153,7 +162,7 @@ def _build_user_list_item(user: Any, current_user_id: UserId | None) -> UserList
         else str(user.mfa_status),
         status=user.status.value if hasattr(user.status, 'value') else str(user.status),
         last_active=user.last_active,
-        is_current_user=current_user_id is not None and str(user.id) == str(current_user_id),
+        is_current_user=is_current_user,
     )
 
 

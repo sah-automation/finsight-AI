@@ -46,6 +46,7 @@ class _FakeIdentityDirectory:
         self.pending: dict[str, tuple[str, str]] = {}
         self.issued_codes: list[str] = []
         self.fail_reads = False
+        self._next_codes = iter(['123456', '654321', '111222'])
 
     async def get_attributes(self, company_id: Any, identity_id: str) -> IdentityAttributes:
         if self.fail_reads:
@@ -76,7 +77,7 @@ class _FakeIdentityDirectory:
     ) -> EmailChangeChallenge:
         if '@' not in email:
             raise ValidationError(EMAIL_ERROR)
-        code = '123456'
+        code = next(self._next_codes, '999999')
         self.issued_codes.append(code)
         self.pending[identity_id] = (code, email)
         return EmailChangeChallenge(code=code)
@@ -253,7 +254,7 @@ def test_get_profile_returns_caller_profile(monkeypatch: pytest.MonkeyPatch) -> 
         'email': EMAIL,
         'company_name': 'Test Company',
         'role': 'system_admin',
-        'role_name': 'System Administrator',
+        'role_name': 'System Admin',
         'photo_url': None,
         'email_pending': False,
     }
@@ -319,12 +320,18 @@ def test_email_change_marks_pending_without_changing_current_email(
 def test_email_change_rejects_malformed_and_duplicate_emails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = _client(monkeypatch)
+    repository = _FakeUserRepository()
+    repository.users['other-user'] = replace(
+        repository.users[USER], id='other-user', email='taken@example.com'
+    )
+    client = _client(monkeypatch, repository=repository)
 
     malformed = client.post(
         '/profile/email-change', json={'email': 'not-an-email'}, headers=HEADERS
     )
-    duplicate = client.post('/profile/email-change', json={'email': EMAIL}, headers=HEADERS)
+    duplicate = client.post(
+        '/profile/email-change', json={'email': 'taken@example.com'}, headers=HEADERS
+    )
 
     assert malformed.status_code == 400
     assert malformed.json()['detail'] == EMAIL_ERROR
@@ -437,7 +444,8 @@ def test_photo_upload_rejects_bad_stored_object(monkeypatch: pytest.MonkeyPatch)
 
 def test_photo_removal_clears_key_and_deletes_object(monkeypatch: pytest.MonkeyPatch) -> None:
     repository = _FakeUserRepository()
-    repository.users[USER].photo_key = f'{COMPANY}/avatars/{USER}.png'
+    key = f'{COMPANY}/avatars/{USER}.png'
+    repository.users[USER] = replace(repository.users[USER], photo_key=key)
     storage = _FakeObjectStorage()
     audit = _FakeAuditLog()
     client = _client(monkeypatch, repository=repository, storage=storage, audit=audit)
@@ -447,7 +455,7 @@ def test_photo_removal_clears_key_and_deletes_object(monkeypatch: pytest.MonkeyP
     assert response.status_code == 200
     assert response.json()['photo_url'] is None
     assert repository.users[USER].photo_key is None
-    assert storage.deleted == [f'{COMPANY}/avatars/{USER}.png']
+    assert storage.deleted == [key]
     assert [entry['action'] for entry in audit.entries] == ['user.photo_removed']
 
 

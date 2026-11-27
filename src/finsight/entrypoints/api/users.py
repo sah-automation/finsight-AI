@@ -62,7 +62,7 @@ async def list_users(
     users = await _await(user_repo.list_users(company_id))
     seat_usage = len(users)
 
-    items = [_build_user_list_item(user, current_user_id) for user in users]
+    items = [_build_user_list_item(user, current_user_id, principal.user_id) for user in users]
 
     return UserListResponse(
         contract_version=1,

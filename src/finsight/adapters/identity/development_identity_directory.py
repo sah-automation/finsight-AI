@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from finsight.core.errors import AuthenticationError, ValidationError
 from finsight.domain.ports.identity_directory import IdentityDirectory
 from finsight.domain.value_objects.email_change_challenge import EmailChangeChallenge
+from finsight.domain.value_objects.identity_attributes import IdentityAttributes
 
 from ._identity_validation import (
     CODE_ERROR,
@@ -23,7 +24,25 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from finsight.core.types import CompanyId
-    from finsight.domain.value_objects.identity_attributes import IdentityAttributes
+
+
+_DEVELOPMENT_USERS: dict[str, IdentityAttributes] = {
+    'admin@testcompany.com': IdentityAttributes(
+        identity_id='admin@testcompany.com',
+        email='admin@testcompany.com',
+        name='Priya Nair',
+    ),
+    'user@testcompany.com': IdentityAttributes(
+        identity_id='user@testcompany.com',
+        email='user@testcompany.com',
+        name='Daniel Okoye',
+    ),
+    'restricted@testcompany.com': IdentityAttributes(
+        identity_id='restricted@testcompany.com',
+        email='restricted@testcompany.com',
+        name='Rohan Mehta',
+    ),
+}
 
 
 class DevelopmentIdentityDirectory(IdentityDirectory):
@@ -35,7 +54,9 @@ class DevelopmentIdentityDirectory(IdentityDirectory):
     """
 
     def __init__(self, *, users: Mapping[str, IdentityAttributes] | None = None) -> None:
-        self._users: dict[str, IdentityAttributes] = dict(users or {})
+        self._users: dict[str, IdentityAttributes] = dict(
+            users if users is not None else _DEVELOPMENT_USERS
+        )
         self._pending: dict[str, tuple[str, str]] = {}
 
     async def get_attributes(self, company_id: CompanyId, identity_id: str) -> IdentityAttributes:

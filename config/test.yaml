@@ -12,6 +12,7 @@ switches:
   detailed_tracing_enabled: true
   usage_metering_enabled: true
   llm_content_capture_enabled: true
+  identity_directory: "development"
 
 models:
   region: "us-east-1"

@@ -16,6 +16,7 @@ switches:
   # Pilot path (issue #330): prod calls the model-gateway Lambda over the
   # network instead of vendoring litellm into the API package.
   llm_transport: "remote_gateway"
+  identity_directory: "cognito"
 
 models:
   region: "${AWS_REGION}"

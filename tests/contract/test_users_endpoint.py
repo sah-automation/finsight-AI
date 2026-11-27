@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -222,6 +223,24 @@ def test_list_users_returns_users_with_correct_fields(monkeypatch: pytest.Monkey
     assert bob['user_id'] == 'user-2'
     assert bob['role'] == 'executive_leadership'
     assert bob['role_name'] == 'Executive Leadership'
+
+
+def test_current_user_badge_uses_identity_id_when_linked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    linked = replace(_make_user(USER, email='alice@example.com'), identity_id='sub-1')
+    other = _make_user('user-2', email='bob@example.com')
+    repo = _FakeUserRepository([linked, other])
+    client = _client(monkeypatch, repo)
+    headers = {**HEADERS_ADMIN, 'x-user-id': 'sub-1'}
+
+    response = client.get('/users', headers=headers)
+
+    assert response.status_code == 200
+    alice = next(item for item in response.json()['items'] if item['email'] == 'alice@example.com')
+    bob = next(item for item in response.json()['items'] if item['email'] == 'bob@example.com')
+    assert alice['is_current_user'] is True
+    assert bob['is_current_user'] is False
     assert bob['is_current_user'] is False
     reset_config()
 

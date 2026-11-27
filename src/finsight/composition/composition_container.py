@@ -13,6 +13,7 @@ class CompositionContainer:
         session: Any = None,
         company_repository: Any = None,
         user_repository: Any = None,
+        identity_directory: Any = None,
         partition_manager: Any = None,
         partition_metadata_repository: Any = None,
         job_repository: Any = None,
@@ -89,6 +90,9 @@ class CompositionContainer:
         self.mode = mode
         self.company_repository = company_repository
         self.user_repository = user_repository
+        self.identity_directory = (
+            identity_directory if identity_directory is not None else deps.get('identity_directory')
+        )
         self.partition_manager = partition_manager
         self.partition_gateway = partition_manager
         self.partition_metadata_repository = partition_metadata_repository
@@ -458,6 +462,7 @@ class CompositionContainer:
         self.adapters = {
             'company_repository': company_repository,
             'user_repository': user_repository,
+            'identity_directory': self.identity_directory,
             'partition_manager': partition_manager,
             'partition_metadata_repository': partition_metadata_repository,
             'job_repository': self.job_repository,
@@ -526,6 +531,8 @@ class CompositionContainer:
             'company_repo': self.company_repository,
             'user_repository': self.user_repository,
             'user_repo': self.user_repository,
+            'identity_directory': self.identity_directory,
+            'identity_dir': self.identity_directory,
             'partition_manager': self.partition_manager,
             'partition_gateway': self.partition_manager,
             'partition_metadata_repository': self.partition_metadata_repository,

@@ -13,6 +13,7 @@ from finsight.core.config.price_table import PriceTable, load_price_table
 from finsight.application.onboarding import CreateCompany
 
 from .composition_container import CompositionContainer
+from .identity_directory import build_identity_directory
 
 _SESSION_KEYS = (
     'session',
@@ -684,6 +685,11 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
     user_repository = provided_deps.get('user_repository') or build_user_repository(
         session=session, config=config, **_extra
     )
+    identity_directory = provided_deps.get('identity_directory') or _existing(
+        kwargs, 'identity_directory', 'identity_dir', 'identity_provider_directory'
+    )
+    if identity_directory is None:
+        identity_directory = build_identity_directory(config=config)
     partition_metadata_repository = provided_deps.get(
         'partition_metadata_repository'
     ) or build_partition_metadata_repository(session=session, config=config, **_extra)
@@ -1135,6 +1141,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         session=session,
         company_repository=company_repository,
         user_repository=user_repository,
+        identity_directory=identity_directory,
         partition_manager=partition_manager,
         partition_metadata_repository=partition_metadata_repository,
         onboarding_use_case=onboarding_use_case,
