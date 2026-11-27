@@ -180,5 +180,42 @@ class TestUserRepositoryContract:
         # Company isolation
         assert await repository.count_all_users(OTHER_COMPANY) == 0
 
+    async def test_identity_link_lookup_is_company_scoped(self, repository: UserRepository) -> None:
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(
+            OTHER_COMPANY, OTHER_USER, 'bob@example.com', Role('system_admin')
+        )
+
+        assert await repository.get_user_by_identity_id(COMPANY, 'sub-1') is None
+
+        linked = await repository.link_identity(COMPANY, USER, 'sub-1')
+        assert linked is not None
+        assert linked.identity_id == 'sub-1'
+
+        found = await repository.get_user_by_identity_id(COMPANY, 'sub-1')
+        assert found is not None
+        assert found.id == USER
+        assert await repository.get_user_by_identity_id(OTHER_COMPANY, 'sub-1') is None
+
+    async def test_profile_fields_persist(self, repository: UserRepository) -> None:
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+
+        named = await repository.update_name(COMPANY, USER, 'Alice Example')
+        assert named is not None
+        assert named.name == 'Alice Example'
+
+        photo = await repository.set_photo_key(COMPANY, USER, 'company-a/avatars/user-1')
+        assert photo is not None
+        assert photo.photo_key == 'company-a/avatars/user-1'
+
+        cleared = await repository.set_photo_key(COMPANY, USER, None)
+        assert cleared is not None
+        assert cleared.photo_key is None
+
+        changed = await repository.set_email(COMPANY, USER, 'new@example.com')
+        assert changed is not None
+        assert changed.email == 'new@example.com'
+        assert (await repository.get_user(COMPANY, USER)).email == 'new@example.com'
+
 
 _PostgresUserRepository = PostgresUserRepository
