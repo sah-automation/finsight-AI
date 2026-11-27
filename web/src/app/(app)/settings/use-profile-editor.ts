@@ -1,0 +1,241 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+import type { CurrentUser } from '@/lib/auth/current-user';
+import { messages } from '@/lib/messages';
+import {
+  confirmPhotoUpload,
+  fetchProfile,
+  issuePhotoUpload,
+  removePhoto,
+  requestEmailChange,
+  updateProfileName,
+  uploadPhoto,
+  verifyEmailChange,
+  type PhotoUpload,
+  type Profile,
+} from '@/lib/profile/api';
+
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const CODE_RE = /^\d{6}$/;
+const MAX_NAME_LENGTH = 100;
+const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+const CONTENT_TYPES = ['image/png', 'image/jpeg'];
+
+interface StagedPhoto {
+  file: File;
+  preview: string;
+}
+
+function failureMessage(caught: unknown): string {
+  return caught instanceof Error ? caught.message : messages.settings.profile.serviceError;
+}
+
+/** Owns the Profile pane's remote state and edits; the pane only renders it. */
+export function useProfileEditor(user: CurrentUser) {
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [name, setName] = useState(user.name ?? '');
+  const [email, setEmail] = useState(user.email ?? '');
+  const [photoUrl, setPhotoUrl] = useState<string | null>(user.photo ?? null);
+  const [stagedPhoto, setStagedPhoto] = useState<StagedPhoto | null | undefined>(undefined);
+  const [showCode, setShowCode] = useState(false);
+  const [code, setCode] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [badName, setBadName] = useState(false);
+  const [badEmail, setBadEmail] = useState(false);
+  const [badCode, setBadCode] = useState(false);
+  const [badPhoto, setBadPhoto] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const load = useCallback(async (): Promise<Profile> => {
+    const body = await fetchProfile();
+    setProfile(body);
+    return body;
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const initialise = async () => {
+      try {
+        const body = await load();
+        if (!active) return;
+        setName(body.name);
+        setEmail(body.email);
+        setPhotoUrl(body.photo_url ?? null);
+      } catch (caught) {
+        if (active) setError(failureMessage(caught));
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void initialise();
+    return () => {
+      active = false;
+    };
+  }, [load]);
+
+  const baseline = useMemo(
+    () =>
+      profile ?? {
+        name: user.name ?? '',
+        email: user.email ?? '',
+        photo_url: user.photo ?? null,
+      },
+    [profile, user.email, user.name, user.photo],
+  );
+  const isDirty =
+    name !== baseline.name || email !== baseline.email || stagedPhoto !== undefined;
+
+  const revert = useCallback(() => {
+    setName(baseline.name);
+    setEmail(baseline.email);
+    setStagedPhoto(undefined);
+    setShowCode(false);
+    setCode('');
+    setBadName(false);
+    setBadEmail(false);
+    setBadCode(false);
+    setBadPhoto(false);
+    setError(null);
+    setToast(null);
+  }, [baseline]);
+
+  const handleAvatarChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!CONTENT_TYPES.includes(file.type) || file.size <= 0 || file.size > MAX_PHOTO_BYTES) {
+      setBadPhoto(true);
+      setStagedPhoto(undefined);
+      return;
+    }
+    setBadPhoto(false);
+    const reader = new FileReader();
+    reader.onload = () => setStagedPhoto({ file, preview: String(reader.result) });
+    reader.readAsDataURL(file);
+  }, []);
+
+  const handleRemoveAvatar = useCallback(() => {
+    setBadPhoto(false);
+    setStagedPhoto(null);
+  }, []);
+
+  const commitPhoto = useCallback(async () => {
+    if (stagedPhoto === undefined) return;
+    if (stagedPhoto === null) {
+      await removePhoto();
+      setPhotoUrl(null);
+      return;
+    }
+    const request = {
+      content_type: stagedPhoto.file.type,
+      size_bytes: stagedPhoto.file.size,
+    };
+    const target: PhotoUpload = await issuePhotoUpload(request);
+    await uploadPhoto(target, stagedPhoto.file);
+    await confirmPhotoUpload({ ...request, key: target.key });
+    const refreshed = await load();
+    setPhotoUrl(refreshed.photo_url ?? null);
+  }, [load, stagedPhoto]);
+
+  const handleSave = useCallback(async () => {
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
+    const invalidName = !trimmedName || trimmedName.length > MAX_NAME_LENGTH;
+    const invalidEmail = !EMAIL_RE.test(trimmedEmail);
+    setBadName(invalidName);
+    setBadEmail(invalidEmail);
+    if (invalidName || invalidEmail) return;
+
+    setSaving(true);
+    setError(null);
+    setToast(null);
+    try {
+      if (trimmedName !== baseline.name) {
+        const updated = await updateProfileName(trimmedName);
+        setName(updated.name);
+      }
+      await commitPhoto();
+      if (trimmedEmail !== baseline.email) {
+        await requestEmailChange(trimmedEmail);
+        setShowCode(true);
+        setCode('');
+        setBadCode(false);
+        setToast(messages.settings.profile.weSentCode(trimmedEmail));
+        return;
+      }
+      const refreshed = await load();
+      setName(refreshed.name);
+      setStagedPhoto(undefined);
+      setToast(messages.settings.profile.profileSaved);
+    } catch (caught) {
+      setError(failureMessage(caught));
+    } finally {
+      setSaving(false);
+    }
+  }, [baseline, commitPhoto, email, load, name]);
+
+  const handleVerifyCode = useCallback(async () => {
+    const trimmed = code.trim();
+    setBadCode(!CODE_RE.test(trimmed));
+    if (!CODE_RE.test(trimmed)) return;
+    setSaving(true);
+    setError(null);
+    setToast(null);
+    try {
+      const updated = await verifyEmailChange(trimmed);
+      setName(updated.name);
+      setEmail(updated.email);
+      setShowCode(false);
+      setCode('');
+      setToast(messages.settings.profile.emailUpdated);
+    } catch (caught) {
+      setError(failureMessage(caught));
+      setBadCode(true);
+    } finally {
+      setSaving(false);
+    }
+  }, [code]);
+
+  const avatar = stagedPhoto ? stagedPhoto.preview : photoUrl;
+  const hasPhoto = stagedPhoto !== null && (stagedPhoto?.preview ?? photoUrl) !== null;
+  const initials = (name || profile?.name || user.name || user.company_name)
+    .split(' ')
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+
+  return {
+    avatar,
+    badCode,
+    badEmail,
+    badName,
+    badPhoto,
+    code,
+    email,
+    error,
+    handleAvatarChange,
+    handleRemoveAvatar,
+    handleSave,
+    handleVerifyCode,
+    hasPhoto,
+    initials,
+    isDirty,
+    loading,
+    name,
+    profile,
+    revert,
+    saving,
+    setBadCode,
+    setCode,
+    setEmail,
+    setName,
+    setShowCode,
+    showCode,
+    toast,
+  };
+}

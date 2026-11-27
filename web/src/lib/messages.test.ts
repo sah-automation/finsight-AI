@@ -96,6 +96,15 @@ describe('approved messages', () => {
       'Enter a valid email address.',
     );
     expect(messages.settings.profile.enterCode).toBe('Enter the 6-digit code.');
+    expect(messages.settings.profile.saving).toBe('Saving...');
+    expect(messages.settings.profile.emailHint).toBe(
+      'Changing it sends a verification code to the new address.',
+    );
+    expect(messages.settings.profile.codePlaceholder).toBe('6 digits');
+    expect(messages.settings.profile.emailConflict).toBe(
+      'That email address is already in use.',
+    );
+    expect(messages.settings.profile.serviceError).toBe('Profile service is unavailable.');
   });
 
   it('holds the settings notifications copy verbatim', () => {

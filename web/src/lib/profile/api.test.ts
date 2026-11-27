@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { api } from '@/lib/api/client';
-
 import {
+  confirmPhotoUpload,
   fetchProfile,
   issuePhotoUpload,
   removePhoto,
@@ -12,18 +11,18 @@ import {
   verifyEmailChange,
 } from './api';
 
-vi.mock('@/lib/api/client', () => ({
-  API_BASE_PATH: '/api/backend',
-  api: {
-    DELETE: vi.fn(),
-    GET: vi.fn(),
-    PATCH: vi.fn(),
-    POST: vi.fn(),
-    PUT: vi.fn(),
-  },
+const client = vi.hoisted(() => ({
+  DELETE: vi.fn(),
+  GET: vi.fn(),
+  PATCH: vi.fn(),
+  POST: vi.fn(),
+  PUT: vi.fn(),
 }));
 
-const client = api as unknown as Record<string, ReturnType<typeof vi.fn>>;
+vi.mock('@/lib/api/client', () => ({
+  API_BASE_PATH: '/api/backend',
+  api: client,
+}));
 
 const PROFILE = {
   contract_version: 1,
@@ -85,10 +84,20 @@ describe('profile API client adapter', () => {
     await expect(
       issuePhotoUpload({ content_type: 'image/png', size_bytes: 100 }),
     ).resolves.toEqual(UPLOAD);
+    await expect(
+      confirmPhotoUpload({
+        content_type: 'image/png',
+        size_bytes: 100,
+        key: UPLOAD.key,
+      }),
+    ).resolves.toEqual(UPLOAD);
     await expect(removePhoto()).resolves.toEqual(PROFILE);
 
-    expect(client.PUT).toHaveBeenCalledWith('/profile/photo', {
+    expect(client.PUT).toHaveBeenNthCalledWith(1, '/profile/photo', {
       body: { content_type: 'image/png', size_bytes: 100 },
+    });
+    expect(client.PUT).toHaveBeenNthCalledWith(2, '/profile/photo', {
+      body: { content_type: 'image/png', size_bytes: 100, key: UPLOAD.key },
     });
     expect(client.DELETE).toHaveBeenCalledWith('/profile/photo');
   });
@@ -115,10 +124,13 @@ describe('profile API client adapter', () => {
       response: response(409),
     });
 
-    await expect(requestEmailChange('new@example.com')).rejects.toThrow(
-      'That email address is already in use.',
+    const failure = await requestEmailChange('new@example.com').catch(
+      (caught: unknown) => caught as Error,
     );
-    await expect(requestEmailChange('new@example.com')).rejects.not.toThrow(/secret/);
+
+    if (!(failure instanceof Error)) throw new Error('Expected a rejected promise.');
+    expect(failure.message).toBe('That email address is already in use.');
+    expect(failure.message).not.toContain('secret');
   });
 
   it('maps validation failures to the message for the attempted operation', async () => {
