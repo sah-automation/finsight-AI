@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 
 import { messages } from '@/lib/messages';
 
@@ -118,7 +118,7 @@ export function ChartBuilder({ onBuild }: ChartBuilderProps) {
           aria-labelledby="chart-type-label"
         >
           {CHART_KINDS.map(({ kind, label }) => (
-            <>
+            <React.Fragment key={kind}>
               <input
                 type="radio"
                 name="chart-type"
@@ -128,7 +128,7 @@ export function ChartBuilder({ onBuild }: ChartBuilderProps) {
                 onChange={() => setKind(kind)}
               />
               <label htmlFor={`ct-${kind}`}>{label}</label>
-            </>
+            </React.Fragment>
           ))}
         </div>
       </div>
