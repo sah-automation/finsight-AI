@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
@@ -288,6 +288,16 @@ async def get_chart(
     return _serialize_response(chart_id, series, export)
 
 
+@dataclass(frozen=True)
+class _CatalogueContext:
+    """Typed bundle of per-request catalogue dependencies."""
+
+    principal: ApiPrincipal
+    versions: list[Any]
+    kpi_repository: Any
+    visibility: KpiVisibilityFilter
+
+
 def _spec_fields(
     spec: Any, chart_id: Any
 ) -> tuple[Any, Any, list[Any], list[Any], list[Any], list[Any]]:
@@ -387,7 +397,7 @@ async def list_charts(
         access_scope=principal.access_scope,
     )
 
-    context = SimpleNamespace(
+    context = _CatalogueContext(
         principal=principal,
         versions=versions,
         kpi_repository=kpi_repository,
