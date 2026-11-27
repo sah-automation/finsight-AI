@@ -241,6 +241,13 @@ auth:
   token_verification_clock_skew_seconds: 60
 
 # ============================================================
+# Profile (self-scoped email verification)
+# ============================================================
+profile:
+  code_ttl_seconds: 600
+  email_source_address: "${PROFILE_EMAIL_SOURCE_ADDRESS:-noreply@example.com}"
+
+# ============================================================
 # Metering & Pricing
 # ============================================================
 metering:

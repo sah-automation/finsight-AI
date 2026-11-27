@@ -4,5 +4,12 @@ from __future__ import annotations
 
 from .cognito_identity_directory import CognitoIdentityDirectory
 from .development_identity_directory import DevelopmentIdentityDirectory
+from .development_verification_code_sender import DevelopmentVerificationCodeSender
+from .ses_verification_code_sender import SesVerificationCodeSender
 
-__all__ = ['CognitoIdentityDirectory', 'DevelopmentIdentityDirectory']
+__all__ = [
+    'CognitoIdentityDirectory',
+    'DevelopmentIdentityDirectory',
+    'DevelopmentVerificationCodeSender',
+    'SesVerificationCodeSender',
+]

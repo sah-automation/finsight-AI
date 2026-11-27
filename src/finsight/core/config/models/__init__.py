@@ -47,6 +47,7 @@ from .observability_config import ObservabilityConfig
 from .output_gate_config import OutputGateConfig
 from .permissions_config import PermissionsConfig
 from .pii_action import PiiAction
+from .profile_config import ProfileConfig
 from .protection_config import ProtectionConfig
 from .question_flow_config import QuestionFlowConfig
 from .queue_config import QueueConfig
@@ -128,6 +129,7 @@ __all__ = [
     'PermissionsConfig',
     'PiiAction',
     'PreviewApiTarget',
+    'ProfileConfig',
     'ProtectionConfig',
     'QuestionFlowConfig',
     'QueueConfig',

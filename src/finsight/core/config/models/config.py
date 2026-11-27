@@ -33,6 +33,7 @@ from .notifications_config import NotificationsConfig
 from .observability_config import ObservabilityConfig
 from .output_gate_config import OutputGateConfig
 from .permissions_config import PermissionsConfig
+from .profile_config import ProfileConfig
 from .protection_config import ProtectionConfig
 from .question_flow_config import QuestionFlowConfig
 from .queue_config import QueueConfig
@@ -96,6 +97,8 @@ class Config(StrictBaseModel):
     golden_set: GoldenSetConfig | None = None
     # Phase 2 - Audit Log Configuration
     audit_log: AuditLogConfig | None = None
+    # Phase 2.6 - Self-scoped profile delivery
+    profile: ProfileConfig | None = None
 
     @model_validator(mode='before')
     @classmethod

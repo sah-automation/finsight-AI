@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import pytest
+
 from finsight.adapters.identity.development_verification_code_sender import (
     DevelopmentVerificationCodeSender,
 )

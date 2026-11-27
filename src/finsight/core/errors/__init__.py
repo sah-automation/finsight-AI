@@ -243,6 +243,10 @@ class CognitoError(ExternalServiceError):
     """Cognito error."""
 
 
+class EmailDeliveryError(ExternalServiceError):
+    """Verification-code email delivery error."""
+
+
 # Database
 class DatabaseError(RetryableError):
     """Database operation error."""

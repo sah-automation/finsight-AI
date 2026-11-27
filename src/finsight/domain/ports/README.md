@@ -20,6 +20,8 @@ Interfaces (abstract classes or Protocols) that the outside world must fulfil.
 - `AuthPort` - verify token, get role
 - `MeteringPort` - record usage
 - `TracingPort` - emit spans
+- `IdentityDirectory` - read and update the caller's own identity attributes
+- `VerificationCodeSender` - deliver a one-time verification code
 
 **Naming convention:** Ports end with what they are (`Gateway`, `Search`, `Repository`, `Reader`).
 

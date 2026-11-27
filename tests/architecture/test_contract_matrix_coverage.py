@@ -41,6 +41,7 @@ PORT_CONTRACT_FILES = {
     'DocumentTableRepository': 'test_document_table_repository_contract.py',
     'AuditLog': 'test_audit_log_contract.py',
     'IdentityDirectory': 'test_identity_directory_contract.py',
+    'VerificationCodeSender': 'test_verification_code_sender_contract.py',
 }
 
 # Primary adapter exercised by each shared suite.
@@ -72,6 +73,7 @@ PORT_ADAPTER_CLASSES = {
     'DocumentTableRepository': 'PostgresDocumentTableRepository',
     'AuditLog': 'PostgresAuditLog',
     'IdentityDirectory': 'CognitoIdentityDirectory',
+    'VerificationCodeSender': 'SesVerificationCodeSender',
 }
 
 

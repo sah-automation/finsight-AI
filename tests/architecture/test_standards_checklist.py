@@ -252,6 +252,7 @@ def _collect_check_results() -> dict[str, Any]:  # noqa: PLR0912, PLR0915
         'ObjectStorage': 's3_storage',
         'UnitOfWork': 'postgres_unit_of_work',
         'TracingPort': 'tracing_adapter',
+        'VerificationCodeSender': 'ses_verification_code_sender',
     }
     missing_adapters = []
     for port, adapter_stem in port_adapter_map.items():
