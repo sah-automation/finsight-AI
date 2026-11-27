@@ -1421,12 +1421,24 @@
         "type": "object"
       },
       "PhotoUploadRequest": {
-        "description": "Declared type and size of the photo the client will upload.",
+        "description": "Declared type and size of the photo, plus its optional confirmation key.",
         "properties": {
           "content_type": {
             "description": "image/png or image/jpeg.",
             "title": "Content Type",
             "type": "string"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Object key to confirm after the direct upload; omit to issue a target.",
+            "title": "Key"
           },
           "size_bytes": {
             "description": "Photo size in bytes, at most 2097152.",

@@ -154,13 +154,21 @@ def _storage_failure() -> HTTPException:
 async def _upload_target(
     ports: _ProfilePorts, company_id: CompanyId, key: str, content_type: str
 ) -> str:
-    """Issue a presigned target and verify the stored object's metadata."""
+    """Issue a presigned target without touching caller state."""
     try:
         upload = await _await(
             ports.object_storage.generate_presigned_upload_url(
                 company_id, key, content_type=content_type
             )
         )
+    except Exception as exc:
+        raise _storage_failure() from exc
+    return getattr(upload, 'url', None) or str(upload)
+
+
+async def _check_stored_object(ports: _ProfilePorts, company_id: CompanyId, key: str) -> None:
+    """Validate the object only after the browser has uploaded it."""
+    try:
         metadata = await _await(ports.object_storage.head_object(company_id, key))
     except Exception as exc:
         raise _storage_failure() from exc
@@ -168,7 +176,6 @@ async def _upload_target(
     size = _metadata_value(metadata, 'content_length', 'size_bytes', 'ContentLength')
     if actual_type not in CONTENT_TYPES or not isinstance(size, int) or size > MAX_PHOTO_BYTES:
         raise HTTPException(status_code=400, detail=PHOTO_ERROR)
-    return getattr(upload, 'url', None) or str(upload)
 
 
 async def _record_photo(
@@ -177,15 +184,19 @@ async def _record_photo(
     identity_id: str,
     request: PhotoUploadRequest,
 ) -> PhotoUploadResponse:
-    """Validate, issue and record a photo upload for the caller."""
+    """Issue a target, or confirm the uploaded object and record its key."""
     _validate_photo(request.content_type, request.size_bytes)
     user, _ = await _resolve_user(ports, company_id, identity_id)
     key = _avatar_key(company_id, user.id)
+    if request.key is not None:
+        if request.key != key:
+            raise HTTPException(status_code=400, detail=PHOTO_ERROR)
+        await _check_stored_object(ports, company_id, key)
+        updated = await _await(ports.user_repository.set_photo_key(company_id, user.id, key))
+        if updated is None:
+            raise HTTPException(status_code=500, detail='Unable to record the photo.')
+        await _audit_change(ports, company_id, updated, 'user.photo_changed', 'photo')
     upload_url = await _upload_target(ports, company_id, key, request.content_type)
-    updated = await _await(ports.user_repository.set_photo_key(company_id, user.id, key))
-    if updated is None:
-        raise HTTPException(status_code=500, detail='Unable to record the photo.')
-    await _audit_change(ports, company_id, updated, 'user.photo_changed', 'photo')
     return PhotoUploadResponse(upload_url=upload_url, key=key)
 
 

@@ -487,9 +487,18 @@ def test_photo_upload_rejects_bad_stored_object(monkeypatch: pytest.MonkeyPatch)
     storage = _FakeObjectStorage(head_metadata={'content_type': 'text/plain'})
     client = _client(monkeypatch, repository=repository, storage=storage)
 
-    response = client.put(
+    issued = client.put(
         '/profile/photo',
         json={'content_type': 'image/png', 'size_bytes': 100},
+        headers=HEADERS,
+    )
+    response = client.put(
+        '/profile/photo',
+        json={
+            'content_type': 'image/png',
+            'size_bytes': 100,
+            'key': issued.json()['key'],
+        },
         headers=HEADERS,
     )
 

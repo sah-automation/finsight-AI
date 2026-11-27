@@ -2700,7 +2700,7 @@ export interface components {
         };
         /**
          * PhotoUploadRequest
-         * @description Declared type and size of the photo the client will upload.
+         * @description Declared type and size of the photo, plus its optional confirmation key.
          */
         PhotoUploadRequest: {
             /**
@@ -2708,6 +2708,11 @@ export interface components {
              * @description image/png or image/jpeg.
              */
             content_type: string;
+            /**
+             * Key
+             * @description Object key to confirm after the direct upload; omit to issue a target.
+             */
+            key?: string | null;
             /**
              * Size Bytes
              * @description Photo size in bytes, at most 2097152.
