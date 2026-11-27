@@ -997,6 +997,19 @@ th.c {
   color: var(--text-secondary);
   white-space: nowrap;
 }
+/* Icon used in notices — flex:none prevents stretching when notice uses
+   default align-items: stretch (matches prototype/styles.css line 20). */
+svg.i {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
 .badge svg.i {
   width: 12px;
   height: 12px;
@@ -1076,6 +1089,17 @@ th.c {
 }
 .fig td:first-child {
   font-weight: 500;
+}
+
+/* Chart point hover: show value on hover (Trends line charts). */
+.chart-point {
+  cursor: pointer;
+}
+.chart-point-value {
+  visibility: hidden;
+}
+.chart-point:hover .chart-point-value {
+  visibility: visible;
 }
 
 /* Dashboard mobile (mirrors prototype/styles.css lines 190-215) */
@@ -1538,6 +1562,19 @@ th.c {
 .pscrim {
   display: none;
 }
+/* Loading ring (spinner) for the dashboard loading state. */
+.spinner {
+  width: 24px;
+  height: 24px;
+  border: 3px solid var(--border-subtle);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
 .notice {
   display: flex;
   gap: var(--s2);
@@ -1546,6 +1583,8 @@ th.c {
   border: 1px solid var(--border-subtle);
   font-size: 13px;
   line-height: 18px;
+  text-align: left;
+  box-sizing: border-box;
 }
 .notice.info {
   background: var(--info-subtle);

@@ -101,7 +101,7 @@ export function LineChart({ labels, values, type, ariaLabel }: LineChartProps) {
       {values.map((value, i) => {
         const last = i === values.length - 1;
         return (
-          <g key={i}>
+          <g key={i} className="chart-point">
             <circle
               cx={x(i)}
               cy={y(value)}
@@ -112,6 +112,17 @@ export function LineChart({ labels, values, type, ariaLabel }: LineChartProps) {
             >
               <title>{fmtWithUnit(type, value)}</title>
             </circle>
+            <text
+              className="chart-point-value"
+              x={x(i)}
+              y={y(value) - 14}
+              textAnchor="middle"
+              fontSize={11}
+              fontWeight={600}
+              fill="var(--text-primary)"
+            >
+              {fmtWithUnit(type, value)}
+            </text>
             <text
               x={x(i)}
               y={CHART_HEIGHT - 10}

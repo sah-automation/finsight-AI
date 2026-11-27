@@ -158,8 +158,8 @@ describe('dashboard screen — prototype/dashboard.html parity', () => {
     expect(bits.getByText('USD thousands')).toBeInTheDocument();
     expect(bits.getByRole('button', { name: 'Chart' })).toHaveAttribute('aria-pressed', 'true');
     expect(bits.getByRole('button', { name: 'Table' })).toHaveAttribute('aria-pressed', 'false');
-    // The value paints in the table fallback and as a hover tooltip on each point.
-    expect(bits.getAllByText('4,820.5').length).toBe(2);
+    // The value paints in the table fallback, as a hover tooltip, and as the on-hover label.
+    expect(bits.getAllByText('4,820.5').length).toBe(3);
     expect(
       bits.getByText('Source: Q3 Management Report, page 12, table 4.'),
     ).toBeInTheDocument();

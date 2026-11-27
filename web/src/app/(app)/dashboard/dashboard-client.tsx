@@ -253,9 +253,7 @@ export function DashboardScreen({ user, permissions }: DashboardScreenProps) {
           </header>
           <div className="pbody">
             <div className="notice info" role="status">
-              <svg className="i" aria-hidden="true">
-                <use href="#sp" />
-              </svg>
+              <div className="spinner" aria-hidden="true" />
               <span>{messages.dashboard.loadingFigures}</span>
             </div>
           </div>
