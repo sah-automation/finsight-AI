@@ -494,14 +494,14 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
                             <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.75" /><path d="M5 15V6a2 2 0 0 1 2-2h9" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
                           </button>
                           <button className="ib size-9 rounded-md text-secondary hover:bg-subtle hover:text-primary" aria-label={messages.ask.goodAnswer}>
-                            <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 2 2v4h6a2 2 0 0 1 2 2l-1.5 7a2 2 0 0 1-2 1.6H7" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
+                            <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 2 2v4h6a2 2 0 0 1 2 2l-1.500 7a2 2 0 0 1-2 1.600H7" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
                           </button>
                           <button
                             className="ib size-9 rounded-md text-secondary hover:bg-subtle hover:text-primary"
                             aria-label={messages.ask.badAnswer}
                             aria-expanded="false"
                           >
-                            <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 13V4H4v9zM7 13l4 8a2 2 0 0 0 2-2v-4h6a2 2 0 0 0 2-2l-1.5-7A2 2 0 0 0 17.5 4H7" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
+                            <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 13V4H4v9zM7 13l4 8a2 2 0 0 0 2-2v-4h6a2 2 0 0 0 2-2l-1.500-7A2 2 0 0 0 17.500 4H7" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
                           </button>
                           <div className="rs hidden absolute right-0 top-9 z-10 w-[200px] border border-line rounded-lg bg-surface p-1">
                             <button className="w-full text-left px-3 py-2 rounded-sm text-sm hover:bg-subtle">{messages.ask.feedbackWrongNumbers}</button>
