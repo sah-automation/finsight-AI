@@ -104,6 +104,8 @@ def _load_chart_spec(chart_id: str) -> ChartSpec:
 
 
 def _spec_attr(spec: Any, name: str, default: Any = None) -> Any:
+    """Read an attribute from a spec object or mapping."""
+
     value = getattr(spec, name, None)
     if value is None and isinstance(spec, dict):
         value = spec.get(name, default)
