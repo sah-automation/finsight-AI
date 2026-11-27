@@ -176,6 +176,7 @@ class _FakeObjectStorage:
             'content_length': 100,
         }
         self.deleted: list[str] = []
+        self.headed: list[str] = []
         self.uploaded: list[str] = []
 
     async def generate_presigned_upload_url(
@@ -190,6 +191,7 @@ class _FakeObjectStorage:
         return PresignedUpload(f'https://downloads.test/{key}', key=key)
 
     async def head_object(self, company_id: Any, key: str, **kwargs: Any) -> dict[str, Any]:
+        self.headed.append(key)
         return self.head_metadata
 
     async def delete_object(self, company_id: Any, key: str, **kwargs: Any) -> bool:
@@ -384,7 +386,7 @@ def test_short_code_is_rejected_with_approved_copy(monkeypatch: pytest.MonkeyPat
     assert response.json()['detail'] == CODE_ERROR
 
 
-def test_photo_upload_issues_target_and_records_key(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_photo_upload_issues_target_without_recording_it(monkeypatch: pytest.MonkeyPatch) -> None:
     repository = _FakeUserRepository()
     storage = _FakeObjectStorage()
     audit = _FakeAuditLog()
@@ -399,11 +401,65 @@ def test_photo_upload_issues_target_and_records_key(monkeypatch: pytest.MonkeyPa
     assert response.status_code == 200
     body = response.json()
     assert body['upload_url'].startswith('https://uploads.test/')
-    assert body['key'] == storage.uploaded[0]
+    assert body['key'] == f'{COMPANY}/avatars/{USER}'
     assert body['max_bytes'] == 2097152
     assert body['content_types'] == ['image/png', 'image/jpeg']
-    assert repository.users[USER].photo_key == body['key']
+    assert storage.uploaded == [body['key']]
+    assert storage.headed == []
+    assert repository.users[USER].photo_key is None
+    assert audit.entries == []
+
+
+def test_photo_upload_confirms_only_after_the_object_exists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repository = _FakeUserRepository()
+    storage = _FakeObjectStorage()
+    audit = _FakeAuditLog()
+    client = _client(monkeypatch, repository=repository, storage=storage, audit=audit)
+
+    issued = client.put(
+        '/profile/photo',
+        json={'content_type': 'image/png', 'size_bytes': 100},
+        headers=HEADERS,
+    )
+    key = issued.json()['key']
+    confirmed = client.put(
+        '/profile/photo',
+        json={'content_type': 'image/png', 'size_bytes': 100, 'key': key},
+        headers=HEADERS,
+    )
+
+    assert confirmed.status_code == 200
+    assert confirmed.json()['key'] == key
+    assert storage.headed == [key]
+    assert repository.users[USER].photo_key == key
     assert [entry['action'] for entry in audit.entries] == ['user.photo_changed']
+
+
+def test_photo_upload_rejects_a_key_outside_the_callers_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repository = _FakeUserRepository()
+    storage = _FakeObjectStorage()
+    audit = _FakeAuditLog()
+    client = _client(monkeypatch, repository=repository, storage=storage, audit=audit)
+
+    response = client.put(
+        '/profile/photo',
+        json={
+            'content_type': 'image/png',
+            'size_bytes': 100,
+            'key': f'{COMPANY}/avatars/someone-else',
+        },
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 400
+    assert response.json()['detail'] == PHOTO_ERROR
+    assert storage.headed == []
+    assert repository.users[USER].photo_key is None
+    assert audit.entries == []
 
 
 def test_photo_upload_rejects_invalid_requests(monkeypatch: pytest.MonkeyPatch) -> None:
