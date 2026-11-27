@@ -9,6 +9,7 @@ client because CI has no user pool.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -64,23 +65,63 @@ class _StubCognitoClient:
         }
 
 
-def _make_development() -> IdentityDirectory:
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: int) -> None:
+        self.now += seconds
+
+
+@dataclass
+class _RecordingCodeSender:
+    sent: list[tuple[str, str, int]] = field(default_factory=list)
+
+    def send(self, *, email: str, code: str, expires_in_seconds: int) -> None:
+        self.sent.append((email, code, expires_in_seconds))
+
+
+@dataclass
+class _Harness:
+    directory: IdentityDirectory
+    sender: _RecordingCodeSender
+    clock: _Clock
+
+
+def _make_development(sender: _RecordingCodeSender, clock: _Clock) -> IdentityDirectory:
     return DevelopmentIdentityDirectory(
         users={
             IDENTITY: IdentityAttributes(identity_id=IDENTITY, email=ALICE, name='Alice'),
         },
+        code_sender=sender,
+        clock=clock,
     )
 
 
-def _make_cognito() -> IdentityDirectory:
-    return CognitoIdentityDirectory(client=_StubCognitoClient(), user_pool_id='pool-1')
+def _make_cognito(sender: _RecordingCodeSender, clock: _Clock) -> IdentityDirectory:
+    return CognitoIdentityDirectory(
+        client=_StubCognitoClient(),
+        user_pool_id='pool-1',
+        code_sender=sender,
+        clock=clock,
+    )
 
 
 @pytest.fixture(params=[_make_development, _make_cognito], ids=['development', 'cognito'])
-def directory(request: pytest.FixtureRequest) -> IdentityDirectory:
+def harness(request: pytest.FixtureRequest) -> _Harness:
     factory = request.param
     assert callable(factory)
-    return factory()
+    sender = _RecordingCodeSender()
+    clock = _Clock()
+    return _Harness(directory=factory(sender, clock), sender=sender, clock=clock)
+
+
+@pytest.fixture
+def directory(harness: _Harness) -> IdentityDirectory:
+    return harness.directory
 
 
 class TestIdentityDirectoryContract:
@@ -146,3 +187,19 @@ class TestIdentityDirectoryContract:
 
         committed = await directory.verify_email_change(COMPANY, IDENTITY, second.code)
         assert committed.email == NEW_EMAIL
+
+    async def test_request_delivers_the_code_to_the_new_address(self, harness: _Harness) -> None:
+        challenge = await harness.directory.request_email_change(COMPANY, IDENTITY, NEW_EMAIL)
+
+        assert harness.sender.sent == [(NEW_EMAIL, challenge.code, challenge.expires_in_seconds)]
+
+    async def test_expired_code_is_rejected(self, harness: _Harness) -> None:
+        challenge = await harness.directory.request_email_change(COMPANY, IDENTITY, NEW_EMAIL)
+        harness.clock.advance(challenge.expires_in_seconds + 1)
+
+        with pytest.raises(ValidationError, match=r'Enter the 6-digit code\.'):
+            await harness.directory.verify_email_change(COMPANY, IDENTITY, challenge.code)
+
+        unchanged = await harness.directory.get_attributes(COMPANY, IDENTITY)
+        assert unchanged.email == ALICE
+        assert unchanged.pending_email == NEW_EMAIL
