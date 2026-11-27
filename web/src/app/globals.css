@@ -127,6 +127,7 @@
   html {
     color-scheme: light;
     text-rendering: optimizeLegibility;
+    height: 100%;
   }
 
   body {
@@ -818,6 +819,33 @@ th.c {
    Dashboard (prototype/dashboard.html)
    ========================================================================== */
 
+/* Root screen — exact viewport height so full-page screenshots match the
+   prototype, and overflow:hidden clips the closed drawer (.mainc mirror). */
+.dscreen {
+  position: relative;
+  overflow: hidden;
+  height: calc(100dvh - 3rem);
+}
+@media (min-width: 56.25rem) {
+  .dscreen {
+    height: 100dvh;
+  }
+}
+
+/* Main content area — flex column so .pbody (flex:1, overflow:auto) can scroll
+   internally while .dscreen clips at exact viewport height. Mirrors prototype
+   .mainc (styles.css). height:100% fills .dscreen; min-height:0 lets .pbody
+   shrink below content size. */
+.mainc {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+}
+
 /* Page bar */
 .pagebar {
   display: flex;
@@ -896,6 +924,7 @@ th.c {
 .kv {
   font: 600 32px/36px var(--font);
   letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
 }
 .ku {
   font-size: 12px;
@@ -915,6 +944,202 @@ th.c {
   align-items: flex-end;
   font-size: 12px;
   color: var(--accent);
+}
+
+/* Segmented control (Chart/Table toggle, Time range) */
+.seg2 {
+  display: flex;
+  background: var(--bg-subtle);
+  border-radius: var(--r-md);
+  padding: 2px;
+}
+.seg2 button {
+  height: 28px;
+  padding: 0 var(--s3);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.seg2 button[aria-pressed='true'] {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--border-subtle);
+}
+
+/* Badge tones (delta / result badges) */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.badge svg.i {
+  width: 12px;
+  height: 12px;
+}
+.badge.ok {
+  background: var(--positive-subtle);
+  color: var(--positive);
+}
+.badge.info {
+  background: var(--info-subtle);
+  color: var(--info);
+}
+.badge.warn {
+  background: var(--warning-subtle);
+  color: var(--warning);
+}
+.badge.bad {
+  background: var(--negative-subtle);
+  color: var(--negative);
+}
+
+/* Buttons (empty-state link, Save layout, drawer footer) */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  height: 36px;
+  padding: 0 var(--s4);
+  border-radius: var(--r-md);
+  font-weight: 500;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+.btn:hover {
+  background: var(--bg-subtle);
+}
+.btn-primary {
+  background: var(--bg-inverse);
+  color: var(--text-inverse);
+  border-color: var(--bg-inverse);
+}
+.btn-primary:hover {
+  background: #2c2c31;
+}
+
+/* Inputs (Period select) */
+.input {
+  height: 40px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  font: inherit;
+  width: 100%;
+}
+.input:hover {
+  border-color: var(--text-muted);
+}
+
+/* Visually hidden labels */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+/* Figure inside FigureCard: no border/radius (prototype dashboard.html line 31) */
+.fcard .fig {
+  border: 0;
+  border-radius: 0;
+}
+.fig td:first-child {
+  font-weight: 500;
+}
+
+/* Dashboard mobile (mirrors prototype/styles.css lines 190-215) */
+@media (max-width: 900px) {
+  .ctl {
+    width: 100%;
+  }
+  .ctl select {
+    flex: 1 1 120px !important;
+    min-width: 110px !important;
+    width: auto !important;
+  }
+  .kpis {
+    grid-template-columns: 1fr 1fr !important;
+    gap: var(--s2);
+  }
+  .kpi {
+    padding: var(--s3);
+  }
+  .kpi .badge {
+    white-space: normal;
+    height: auto;
+    padding: 2px 6px;
+  }
+  .kd {
+    flex-wrap: wrap;
+  }
+  .ks {
+    gap: 4px;
+  }
+  .ks svg {
+    max-width: 70px;
+  }
+  .bts {
+    grid-template-columns: 1fr 1fr !important;
+  }
+  .bts .bt:last-child {
+    grid-column: 1 / -1;
+  }
+  .vr,
+  .vax {
+    grid-template-columns: 1fr auto !important;
+  }
+  .vr .vl {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .vr > .badge {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .vr .vt {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .grid2 {
+    grid-template-columns: 1fr;
+  }
+  .fcard {
+    padding: var(--s3);
+  }
+  .drawer {
+    width: 100% !important;
+  }
+  .kv {
+    font-size: 26px !important;
+    line-height: 30px !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .pbody {
+    padding: var(--s4);
+  }
+  .pagebar {
+    padding: var(--s4);
+  }
 }
 
 /* 2-column grid */

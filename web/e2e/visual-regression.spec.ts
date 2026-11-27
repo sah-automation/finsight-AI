@@ -34,6 +34,8 @@ interface ScreenSpec {
   protoFile: string;
   appPath: string;
   setup?: (page: import('@playwright/test').Page) => Promise<void>;
+  /** Waits for app content that only appears after the page's data settles. */
+  ready?: string;
 }
 
 const SCREENS: ScreenSpec[] = [
@@ -46,6 +48,19 @@ const SCREENS: ScreenSpec[] = [
     name: 'app-shell',
     protoFile: 'ask.html',
     appPath: '/ask',
+    setup: async (page) => {
+      await page.goto(`${BASE_URL}/sign-in`);
+      await page.getByLabel('Work email').fill('admin@testcompany.com');
+      await page.getByLabel('Password', { exact: true }).fill('YourPassword123!');
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await page.waitForURL((u) => !u.pathname.startsWith('/sign-in'));
+    },
+  },
+  {
+    name: 'dashboard',
+    protoFile: 'dashboard.html',
+    appPath: '/dashboard',
+    ready: '.kpis .kpi',
     setup: async (page) => {
       await page.goto(`${BASE_URL}/sign-in`);
       await page.getByLabel('Work email').fill('admin@testcompany.com');
@@ -131,6 +146,9 @@ for (const viewport of VIEWPORTS) {
         await screen.setup(page);
       }
       await page.goto(`${BASE_URL}${screen.appPath}`);
+      if (screen.ready) {
+        await page.locator(screen.ready).first().waitFor({ state: 'visible' });
+      }
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(400);
       await page.screenshot({ path: appPath, fullPage: true, animations: 'disabled' });

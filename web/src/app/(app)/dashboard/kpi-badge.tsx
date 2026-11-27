@@ -1,37 +1,47 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 import { cn } from '@/lib/cn';
 
 /**
- * Dashboard status badge.
- *
- * Colours come from CSS tokens only (no raw hex). Tone derived from
- * computation_status: Draft (computed, good), Estimated (warning),
- * Updating (needs review, may change).
+ * The prototype's `.badge` (`prototype/styles.css`): tone comes from the
+ * caller, colours from the `.badge.ok/.info/.warn/.bad` tokens only.
  */
-interface BadgeProps {
-  status: 'computed' | 'estimated' | 'needs_review';
+export type BadgeTone = 'ok' | 'info' | 'warn' | 'bad';
+
+export interface BadgeProps {
+  tone: BadgeTone;
+  /** Direction arrow for a change badge (prototype `#up` / `#dn`). */
+  direction?: 'up' | 'down';
+  className?: string;
+  children: ReactNode;
 }
 
-const BADGE_LABEL: Record<string, string> = {
-  computed: 'Draft',
-  estimated: 'Estimated',
-  needs_review: 'Updating',
-};
-
-export function Badge({ status }: BadgeProps) {
+export function Badge({ tone, direction, className, children }: BadgeProps) {
   return (
-    <span
-      className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium leading-4',
-        status === 'computed'
-          ? 'border-accent bg-accent-subtle text-accent'
-          : status === 'estimated'
-            ? 'border-info bg-info-subtle text-info'
-            : 'border-negative bg-negative-subtle text-negative',
-      )}
-    >
-      {BADGE_LABEL[status]}
+    <span className={cn('badge', tone, className)}>
+      {direction ? <DeltaIcon down={direction === 'down'} /> : null}
+      {children}
     </span>
+  );
+}
+
+/** The prototype's `#up` / `#dn` symbols at the size `.badge svg` paints. */
+export function DeltaIcon({ down }: { down: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="12"
+      height="12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={down ? 'M12 5v14M5 12l7 7 7-7' : 'M12 19V5M5 12l7-7 7 7'} />
+    </svg>
   );
 }

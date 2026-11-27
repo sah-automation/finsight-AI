@@ -424,7 +424,19 @@ export const messages = {
     timeRange: 'Time range',
     warning: 'A document was updated. Figures marked Updating may change.',
     stale: 'Updating, figures may change',
+    staleNotice: 'Updating, figures may change.',
     asOf: (period: string) => `As of ${period}.`,
+    asOfSample: (period: string) =>
+      `As of ${period}. Sample data, last updated 12 Oct 2026.`,
+    openDetails: 'Open details.',
+    vsPrevious: (period: string) => `vs ${period}`,
+    sourcesHeading: 'Sources',
+    belowBudget: 'Below budget',
+    aboveBudget: 'Above budget',
+    unfavorable: 'Unfavorable',
+    favorable: 'Favorable',
+    versusBudget: (value: string, result: string) =>
+      `${value} versus budget, ${result.toLowerCase()}`,
     sources: (count: number) =>
       `${count} source${count !== 1 ? 's' : ''}`,
     source: '{count} source',
@@ -441,9 +453,11 @@ export const messages = {
     detailSub: 'Actual vs budget, Q3 2026, USD thousands',
     columns: {
       item: 'Item',
+      lineItem: 'Line item',
       actual: 'Actual',
       budget: 'Budget',
       variance: 'Variance',
+      variancePct: 'Variance %',
       result: 'Result',
     },
   },
