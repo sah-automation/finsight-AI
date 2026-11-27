@@ -12,13 +12,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+
 from finsight.adapters.identity.cognito_identity_directory import CognitoIdentityDirectory
 from finsight.adapters.identity.development_identity_directory import (
     DevelopmentIdentityDirectory,
 )
-from finsight.domain.value_objects.identity_attributes import IdentityAttributes
-
 from finsight.core.errors import ValidationError
+from finsight.domain.value_objects.identity_attributes import IdentityAttributes
 
 if TYPE_CHECKING:
     from finsight.domain.ports.identity_directory import IdentityDirectory
@@ -35,24 +35,33 @@ class _StubCognitoClient:
     """Minimal admin API stub mirroring the calls the adapter is allowed to make."""
 
     def __init__(self) -> None:
-        self.attributes: dict[str, str] = {
-            'sub': IDENTITY,
-            'email': ALICE,
-            'name': 'Alice',
+        self.users: dict[str, dict[str, str]] = {
+            IDENTITY: {'sub': IDENTITY, 'email': ALICE, 'name': 'Alice'},
         }
         self.updated: list[dict[str, str]] = []
 
+    @staticmethod
+    def _as_attributes(values: dict[str, str]) -> list[dict[str, str]]:
+        return [{'Name': name, 'Value': value} for name, value in values.items()]
+
     def admin_get_user(self, **kwargs: Any) -> dict[str, Any]:
-        return {
-            'Attributes': [
-                {'Name': name, 'Value': value} for name, value in self.attributes.items()
-            ]
-        }
+        return {'Attributes': self._as_attributes(self.users[kwargs['Username']])}
 
     def admin_update_user_attributes(self, **kwargs: Any) -> None:
+        values = self.users.setdefault(kwargs['Username'], {})
         for attribute in kwargs.get('UserAttributes', []):
-            self.attributes[attribute['Name']] = attribute['Value']
+            values[attribute['Name']] = attribute['Value']
         self.updated.append(dict(kwargs.get('UserAttributes', [])))
+
+    def list_users(self, **kwargs: Any) -> dict[str, Any]:
+        wanted = kwargs.get('Filter', '').split('=', 1)[-1].strip('"')
+        return {
+            'Users': [
+                {'Attributes': self._as_attributes(values)}
+                for values in self.users.values()
+                if values.get('email') == wanted
+            ]
+        }
 
 
 def _make_development() -> IdentityDirectory:

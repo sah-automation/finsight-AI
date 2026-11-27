@@ -40,6 +40,7 @@ PORT_CONTRACT_FILES = {
     'JobRepository': 'test_job_repository_contract.py',
     'DocumentTableRepository': 'test_document_table_repository_contract.py',
     'AuditLog': 'test_audit_log_contract.py',
+    'IdentityDirectory': 'test_identity_directory_contract.py',
 }
 
 # Primary adapter exercised by each shared suite.
@@ -70,6 +71,7 @@ PORT_ADAPTER_CLASSES = {
     'JobRepository': 'JobRepository',
     'DocumentTableRepository': 'PostgresDocumentTableRepository',
     'AuditLog': 'PostgresAuditLog',
+    'IdentityDirectory': 'CognitoIdentityDirectory',
 }
 
 

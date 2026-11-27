@@ -49,6 +49,7 @@ tests/contract/
 | `JobRepository` | `finsight.adapters.repositories.job_repository.JobRepository` | `tests/contract/test_job_repository_contract.py` |
 | `DocumentTableRepository` | `finsight.adapters.repositories.postgres_document_table_repository.PostgresDocumentTableRepository` | `tests/contract/test_document_table_repository_contract.py` |
 | `AuditLog` | `finsight.adapters.audit.postgres_audit_log.PostgresAuditLog` | `tests/contract/test_audit_log_contract.py` |
+| `IdentityDirectory` | `finsight.adapters.identity.cognito_identity_directory.CognitoIdentityDirectory` | `tests/contract/test_identity_directory_contract.py` |
 
 **Integration-only contract coverage:** ports whose adapters require a database,
 AWS, or another external service do not have an in-memory unit path. Their
