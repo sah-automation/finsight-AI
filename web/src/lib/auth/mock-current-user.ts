@@ -17,7 +17,7 @@ export class MockCurrentUserClient implements CurrentUserClient {
       role: 'corporate_finance_planners',
       role_id: 'corporate_finance_planners',
       name: 'Priya Nair',
-      permissions: ['read', 'upload', 'update', 'delete', 'view_original', 'approve', 'manage_users', 'manage_settings', 'view_audit_log', 'document_purge'],
+      permissions: ['dashboard_view', 'dashboard_edit_layout', 'chart_export', 'kpi_view', 'kpi_export', 'document_purge'],
       category_permissions: {
         invoice: ['read', 'upload', 'update', 'delete', 'view_original'],
         bank_statement: ['read', 'upload', 'update', 'delete', 'view_original'],
@@ -34,7 +34,7 @@ export class MockCurrentUserClient implements CurrentUserClient {
       role: 'corporate_finance_planners',
       role_id: 'corporate_finance_planners',
       name: 'Daniel Okoye',
-      permissions: ['read', 'upload'],
+      permissions: ['dashboard_view', 'dashboard_edit_layout', 'chart_export', 'kpi_view', 'kpi_export', 'document_purge'],
       category_permissions: {
         invoice: ['read', 'upload'],
         bank_statement: ['read', 'upload'],
