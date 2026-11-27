@@ -79,16 +79,20 @@ def _opaque_slug() -> str:
     return uuid4().hex[:12]
 
 
-def _load_chart_spec(chart_id: str) -> ChartSpec:
+def _resolve_config() -> Any:
     try:
-        config = get_config()
+        return get_config()
     except ConfigError:
         try:
-            config = load_config()
+            return load_config()
         except ConfigError as exc:
             raise HTTPException(
                 status_code=500, detail='Service configuration is unavailable.'
             ) from exc
+
+
+def _load_chart_spec(chart_id: str) -> ChartSpec:
+    config = _resolve_config()
     charts_config = getattr(config, 'charts', None)
     specs = getattr(charts_config, 'specs', None)
     if specs is None:
@@ -359,15 +363,7 @@ async def list_charts(
     if 'kpi_view' not in principal.role_actions:
         raise HTTPException(status_code=403, detail='You do not have permission to view charts.')
 
-    try:
-        config = get_config()
-    except ConfigError:
-        try:
-            config = load_config()
-        except ConfigError as exc:
-            raise HTTPException(
-                status_code=500, detail='Service configuration is unavailable.'
-            ) from exc
+    config = _resolve_config()
 
     charts_config = getattr(config, 'charts', None)
     specs = getattr(charts_config, 'specs', None)
