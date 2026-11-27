@@ -253,6 +253,7 @@ export function DashboardScreen({ user, permissions }: DashboardScreenProps) {
           </header>
           <div className="pbody">
             <div className="status" role="status" aria-live="polite">
+              <div className="spin" aria-hidden="true" />
               {messages.dashboard.loadingFigures}
             </div>
             <div className="kpis">

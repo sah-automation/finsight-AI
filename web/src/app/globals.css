@@ -228,7 +228,7 @@
   width: 14px;
   height: 14px;
   border: 2px solid var(--border-strong);
-  border-top-color: var(--accent);
+  border-top-color: var(--warning);
   border-radius: 50%;
   animation: sp 0.8s linear infinite;
 }
