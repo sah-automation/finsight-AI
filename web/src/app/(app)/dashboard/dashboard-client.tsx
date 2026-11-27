@@ -252,9 +252,17 @@ export function DashboardScreen({ user, permissions }: DashboardScreenProps) {
             </div>
           </header>
           <div className="pbody">
-            <div className="notice info" role="status">
-              <div className="spinner" aria-hidden="true" />
-              <span>{messages.dashboard.loadingFigures}</span>
+            <div className="status" role="status" aria-live="polite">
+              {messages.dashboard.loadingFigures}
+            </div>
+            <div className="kpis">
+              {Array(9).fill(null).map((_, i) => (
+                <div key={i} className="sk-kpi" />
+              ))}
+            </div>
+            <div className="grid2">
+              <div className="sk-chart" />
+              <div className="sk-chart" />
             </div>
           </div>
         </main>
