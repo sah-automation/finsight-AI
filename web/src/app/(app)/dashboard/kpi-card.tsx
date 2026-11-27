@@ -1,8 +1,8 @@
 'use client';
 
+import { Spark } from '@/components/chart-figures';
 import { messages } from '@/lib/messages';
 
-import { Spark } from './charts';
 import { Badge } from './kpi-badge';
 
 /**

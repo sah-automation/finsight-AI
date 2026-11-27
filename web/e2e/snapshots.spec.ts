@@ -152,7 +152,9 @@ test('charts screen', async ({ page }) => {
   await page.goto('/charts');
 
   await expect(page.getByRole('heading', { level: 1, name: 'Charts' })).toBeVisible();
-  await expect(page.getByText('Build a chart')).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Build a chart' }),
+  ).toBeVisible();
 
   await settle(page);
   await capture(page, 'charts');

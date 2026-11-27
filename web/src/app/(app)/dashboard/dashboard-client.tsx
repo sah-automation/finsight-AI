@@ -28,7 +28,7 @@ import { KpiCard, DashboardCard } from './kpi-card';
 import { MetricDrawer } from './metric-drawer';
 import { TrendsSection } from './trend-card';
 import { VarianceCard } from './variance-card';
-import { deltaFor, fmtValue } from './fc';
+import { deltaFor, fmtValue } from '@/lib/chart-format';
 
 interface KpiRow {
   kpi_code: string;

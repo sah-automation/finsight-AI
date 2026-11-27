@@ -1,193 +1,229 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
-import { API_BASE_PATH } from '@/lib/api/client';
-import { cn } from '@/lib/cn';
 import { messages } from '@/lib/messages';
 
-import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
+import { SAMPLE_METRICS } from '@/lib/charts-sample';
 
-type ChartType = 'trend' | 'comparison' | 'breakdown';
+export type ChartKind = 'trend_line' | 'comparison_bar' | 'breakdown_bar';
 
-const CHART_TYPE_LABELS: Record<ChartType, string> = {
-  trend: messages.charts.trend,
-  comparison: messages.charts.comparison,
-  breakdown: messages.charts.breakdown,
-};
+export interface BuildConfig {
+  chart_type: ChartKind;
+  /** Short metric key (option value), e.g. `rev`. */
+  metric: string;
+  /** Trend: number of quarters (4 | 6 | 8). */
+  periods: number;
+  /** Comparison: selected quarter indices into SAMPLE_PERIODS. */
+  comparePeriods: number[];
+  /** Breakdown: category key, or null. */
+  breakdownKey: string | null;
+  /** Breakdown: 0 = Q2 2026, 1 = Q3 2026. */
+  breakdownPeriodIndex: number | null;
+}
 
-const CHART_TYPE_ORDER: ChartType[] = ['trend', 'comparison', 'breakdown'];
+const CHART_KINDS: Array<{ kind: ChartKind; label: string }> = [
+  { kind: 'trend_line', label: messages.charts.trend },
+  { kind: 'comparison_bar', label: messages.charts.comparison },
+  { kind: 'breakdown_bar', label: messages.charts.breakdown },
+];
 
-// Config-bounded KPI code labels from the API spec enum.
-const KPI_LABELS: Record<string, string> = {
-  revenue: 'Revenue',
-  gross_margin: 'Gross margin',
-  net_margin: 'Net margin',
-  operating_expenses: 'Operating expenses',
-  cash_flow: 'Cash flow',
-  burn_rate: 'Burn rate',
-  runway: 'Runway',
-  dso: 'DSO',
-  dpo: 'DPO',
-  budget_vs_actual: 'Budget vs actual',
+const COMPARE_PERIODS = ['Q3 2026', 'Q2 2026', 'Q1 2026', 'Q3 2025'];
+
+const DEFAULT_CONFIG: BuildConfig = {
+  chart_type: 'trend_line',
+  metric: 'rev',
+  periods: 4,
+  comparePeriods: [0, 1],
+  breakdownKey: 'cogs',
+  breakdownPeriodIndex: 1,
 };
 
 interface ChartBuilderProps {
-  onBuild: (chartId: string) => void;
+  onBuild: (config: BuildConfig) => void;
 }
 
 export function ChartBuilder({ onBuild }: ChartBuilderProps) {
-  const [chartType, setChartType] = useState<ChartType>('trend');
-  const [metric, setMetric] = useState('');
-  const [timeRange, setTimeRange] = useState('4q');
-  const [periods, setPeriods] = useState<string[]>([]);
-  const [availableMetrics, setAvailableMetrics] = useState<Array<{ id: string; label: string }>>([]);
-  const [metricsLoading, setMetricsLoading] = useState(true);
+  const [config, setConfig] = useState<BuildConfig>(DEFAULT_CONFIG);
+  // `configRef` always holds the latest config so `onBuild` is invoked with
+  // the current values (React state updates are not synchronous within an
+  // event, so closing over `config` would publish a stale config).
+  const configRef = useRef<BuildConfig>(config);
 
-  const availablePeriods = [
-    { id: 'q3-2026', label: 'Q3 2026' },
-    { id: 'q2-2026', label: 'Q2 2026' },
-    { id: 'q1-2026', label: 'Q1 2026' },
-    { id: 'q4-2025', label: 'Q4 2025' },
-  ];
+  const publish = useCallback(
+    (next: BuildConfig) => {
+      configRef.current = next;
+      setConfig(next);
+      onBuild(next);
+    },
+    [onBuild],
+  );
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const response = await fetch(`${API_BASE_PATH}/kpis`, {
-          credentials: 'same-origin',
-          headers: { Accept: 'application/json' },
-        });
-        if (!response.ok) throw new Error('failed');
-        const body = (await response.json()) as {
-          items: Array<{ kpi_code: string }>;
-        };
-        const codes = Array.from(new Set(body.items.map((i) => i.kpi_code))).sort();
-        if (!cancelled) {
-          setAvailableMetrics(codes.map((code) => ({
-            id: code,
-            label: KPI_LABELS[code] ?? code,
-          })));
-          setMetricsLoading(false);
-        }
-      } catch {
-        if (!cancelled) setMetricsLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
+  const setMetric = useCallback(
+    (next: string) =>
+      publish({ ...configRef.current, metric: next }),
+    [publish],
+  );
+  const setPeriods = useCallback(
+    (next: number) =>
+      publish({ ...configRef.current, periods: next }),
+    [publish],
+  );
+  const toggleCompare = useCallback(
+    (index: number) => {
+      const current = configRef.current.comparePeriods;
+      const next = current.includes(index)
+        ? current.filter((i) => i !== index)
+        : [...current, index].sort((a, b) => a - b);
+      publish({ ...configRef.current, comparePeriods: next });
+    },
+    [publish],
+  );
+  const setBreakdownKey = useCallback(
+    (next: string | null) =>
+      publish({ ...configRef.current, breakdownKey: next }),
+    [publish],
+  );
+  const setBreakdownPeriod = useCallback(
+    (next: number | null) =>
+      publish({ ...configRef.current, breakdownPeriodIndex: next }),
+    [publish],
+  );
+  const setKind = useCallback(
+    (next: ChartKind) =>
+      publish({ ...configRef.current, chart_type: next }),
+    [publish],
+  );
 
-  const handleBuild = useCallback(() => {
-    if (!metric) return;
-    const chartId = `chart-${Date.now()}`;
-    onBuild(chartId);
-  }, [metric, onBuild]);
+  const emit = useCallback(() => {
+    publish(configRef.current);
+  }, [publish]);
 
   return (
-    <div className="space-y-6 p-4">
+    <form
+      onChange={emit}
+      className="space-y-6 p-4"
+      onSubmit={(e) => e.preventDefault()}
+    >
       <h2 className="text-base font-semibold">{messages.charts.buildTitle}</h2>
 
-      {/* Chart type segmented control */}
-      <div className="types">
-        {CHART_TYPE_ORDER.map((t) => {
-          const active = chartType === t;
-          return (
-            <label key={t}>
+      {/* Chart type — native radios inside a labelled radiogroup (prototype .types). */}
+      <div className="field">
+        <span className="font-medium" id="chart-type-label">
+          {messages.charts.chartType}
+        </span>
+        <div
+          className="types"
+          role="radiogroup"
+          aria-labelledby="chart-type-label"
+        >
+          {CHART_KINDS.map(({ kind, label }) => (
+            <>
               <input
                 type="radio"
                 name="chart-type"
-                checked={active}
-                onChange={() => setChartType(t)}
-                className="sr-only"
+                id={`ct-${kind}`}
+                value={kind}
+                checked={config.chart_type === kind}
+                onChange={() => setKind(kind)}
               />
-              {CHART_TYPE_LABELS[t]}
-            </label>
-          );
-        })}
-      </div>
-
-      {/* Metric */}
-      <div className="field">
-        <label>{messages.charts.metric}</label>
-        {metricsLoading ? (
-          <span className="text-xs text-muted">Loading metrics…</span>
-        ) : (
-          <Select
-            value={metric}
-            onValueChange={setMetric}
-          >
-            <option value="">{messages.charts.metric}</option>
-            {availableMetrics.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </Select>
-        )}
-      </div>
-
-      {/* Time range */}
-      <div className="field">
-        <label>{messages.charts.timeRange}</label>
-        <div className="seg2">
-          <button
-            className={cn('bt', timeRange === '4q' && 'active')}
-            onClick={() => setTimeRange('4q')}
-          >
-            4Q
-          </button>
-          <button
-            className={cn('bt', timeRange === '6q' && 'active')}
-            onClick={() => setTimeRange('6q')}
-          >
-            6Q
-          </button>
-          <button
-            className={cn('bt', timeRange === '8q' && 'active')}
-            onClick={() => setTimeRange('8q')}
-          >
-            8Q
-          </button>
+              <label htmlFor={`ct-${kind}`}>{label}</label>
+            </>
+          ))}
         </div>
       </div>
 
-      {/* Periods to compare */}
-      <div className="field">
-        <label>{messages.charts.periodsToCompare}</label>
+      {/* Metric (trend + comparison). */}
+      <div className={cnField('field', config.chart_type !== 'breakdown_bar')}>
+        <label htmlFor="charts-metric">{messages.charts.metric}</label>
+        <Select
+          id="charts-metric"
+          value={config.metric}
+          onValueChange={setMetric}
+        >
+          {Object.values(SAMPLE_METRICS).map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </Select>
+      </div>
+
+      {/* Time range (trend only). */}
+      <div className={cnField('field', config.chart_type === 'trend_line')}>
+        <label htmlFor="charts-time-range">{messages.charts.timeRange}</label>
+        <select
+          id="charts-time-range"
+          value={String(config.periods)}
+          onChange={(e) => setPeriods(Number(e.target.value))}
+        >
+          <option value="4">{messages.charts.last4Quarters}</option>
+          <option value="6">{messages.charts.last6Quarters}</option>
+          <option value="8">{messages.charts.last8Quarters}</option>
+        </select>
+      </div>
+
+      {/* Periods to compare (comparison only). */}
+      <div className={cnField('field', config.chart_type === 'comparison_bar')}>
+        <span className="font-medium">{messages.charts.periodsToCompare}</span>
         <p className="text-xs text-muted">
           {messages.charts.choosePeriodsHint}
         </p>
         <div className="checks">
-          {availablePeriods.map((p) => {
-            const selected = periods.includes(p.id);
-            return (
-              <label key={p.id}>
-                <input
-                  type="checkbox"
-                  checked={selected}
-                  onChange={(e) => {
-                    if (e.target.checked) {
-                      setPeriods((prev) => [...prev, p.id]);
-                    } else {
-                      setPeriods((prev) => prev.filter((id) => id !== p.id));
-                    }
-                  }}
-                />
-                {p.label}
-              </label>
-            );
-          })}
+          {COMPARE_PERIODS.map((label, index) => (
+            <label key={label} className="check-item">
+              <input
+                type="checkbox"
+                checked={config.comparePeriods.includes(index)}
+                onChange={() => toggleCompare(index)}
+              />
+              {label}
+            </label>
+          ))}
         </div>
-        {periods.length > 0 && periods.length < 2 && (
-          <p className="text-xs text-negative">{messages.charts.chooseAtLeast2}</p>
-        )}
+        {config.comparePeriods.length < 2 && (
+            <p className="text-xs text-negative">
+              {messages.charts.chooseAtLeast2}
+            </p>
+          )}
       </div>
 
-      <Button variant="primary" onClick={handleBuild} disabled={!metric}>
-        Build chart
-      </Button>
-    </div>
+      {/* Breakdown of (breakdown only). */}
+      <div className={cnField('field', config.chart_type === 'breakdown_bar')}>
+        <label htmlFor="charts-breakdown">{messages.charts.breakdownOf}</label>
+        <select
+          id="charts-breakdown"
+          value={config.breakdownKey ?? ''}
+          onChange={(e) => setBreakdownKey(e.target.value || null)}
+        >
+          <option value="cogs">Cost of goods sold</option>
+          <option value="opex">Operating expenses</option>
+        </select>
+      </div>
+
+      {/* Period (breakdown only). */}
+      <div className={cnField('field', config.chart_type === 'breakdown_bar')}>
+        <label htmlFor="charts-breakdown-period">{messages.charts.period}</label>
+        <select
+          id="charts-breakdown-period"
+          value={
+            config.breakdownPeriodIndex == null
+              ? ''
+              : String(config.breakdownPeriodIndex)
+          }
+          onChange={(e) =>
+            setBreakdownPeriod(e.target.value ? Number(e.target.value) : null)
+          }
+        >
+          <option value="1">{messages.charts.q32026}</option>
+          <option value="0">{messages.charts.q22026}</option>
+        </select>
+      </div>
+    </form>
   );
+}
+
+function cnField(base: string, show: boolean): string {
+  return show ? base : `${base} hidden`;
 }

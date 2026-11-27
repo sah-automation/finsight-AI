@@ -1,9 +1,10 @@
 'use client';
 
-import { Badge } from './kpi-badge';
-import { LineChart } from './charts';
-import { fmtWithUnit } from './fc';
+import { LineChart } from '@/components/chart-figures';
+import { fmtWithUnit } from '@/lib/chart-format';
 import { messages } from '@/lib/messages';
+
+import { Badge } from './kpi-badge';
 import type { DashboardCard } from './kpi-card';
 
 /**

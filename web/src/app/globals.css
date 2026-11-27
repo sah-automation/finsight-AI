@@ -1410,6 +1410,10 @@ svg.i {
   padding: 3px;
   gap: 3px;
 }
+.types input {
+  position: absolute;
+  opacity: 0;
+}
 .types label {
   text-align: center;
   padding: 7px 0;
@@ -1454,6 +1458,25 @@ svg.i {
 }
 .sumt {
   color: var(--text-secondary);
+}
+
+/* Charts builder panel — mirrors prototype .panel but stays open (the dashboard
+   `.panel:not(.open){display:none}` rule must not reach this screen). */
+.charts-panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  padding: var(--s5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.charts-panel .hidden {
+  display: none;
+}
+.charts-panel-title {
+  font: 600 16px/24px var(--font);
+  margin: 0;
 }
 .card {
   border: 1px solid var(--border-subtle);

@@ -1,11 +1,11 @@
 'use client';
 
+import { FigTable, FigureCard } from '@/components/chart-figures';
+import type { SampleBudgetItem } from '@/lib/dashboard-sample';
+import { num } from '@/lib/chart-format';
 import { messages } from '@/lib/messages';
 
-import { FigTable, FigureCard } from './charts';
 import { Badge } from './kpi-badge';
-import { num } from './fc';
-import type { SampleBudgetItem } from '@/lib/dashboard-sample';
 
 /**
  * A bar centered at 50% whose width encodes `|variance| / mx` — mirrors the

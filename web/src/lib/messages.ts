@@ -466,6 +466,8 @@ export const messages = {
   charts: {
     title: 'Charts',
     subtitle: 'Build a chart from your documents, then save it as an image or PDF.',
+    /** Appended to `subtitle` only while the screen draws the seeded sample series. */
+    sampleDataTag: ' Sample data.',
     buildTitle: 'Build a chart',
     chartType: 'Chart type',
     trend: 'Trend',
@@ -479,7 +481,10 @@ export const messages = {
     periodsToCompare: 'Periods to compare',
     choosePeriodsHint: 'Choose 2 to 4 periods.',
     chooseAtLeast2: 'Choose at least 2 periods.',
+    chooseAtLeastTwo: 'Choose at least 2 periods to compare.',
+    useTheList: 'Use the list on the left.',
     breakdownOf: 'Breakdown of',
+    breakdownSub: 'USD thousands and share of total',
     period: 'Period',
     q32026: 'Q3 2026',
     q22026: 'Q2 2026',
@@ -492,6 +497,20 @@ export const messages = {
     tableToggle: 'Table',
     imageSaved: 'Image saved.',
     pdfSaved: 'PDF saved.',
+    empty: 'No figures for this chart.',
+    error: 'Charts are temporarily unavailable. Please try again.',
+    loading: 'Loading figures',
+    trendTitle: (metric: string) => `${metric} trend`,
+    comparisonTitle: (metric: string) => `${metric}, period comparison`,
+    breakdownTitle: (name: string, period: string) =>
+      `${name} breakdown, ${period}`,
+    trendSummary: (metric: string, from: string, fromPeriod: string, to: string, toPeriod: string) =>
+      `${metric} went from ${from} in ${fromPeriod} to ${to} in ${toPeriod}.`,
+    comparisonSummary: (metric: string, periods: string[], values: string[]) =>
+      `${metric} across ${periods.join(', ')}: ${values.join(', ')}.`,
+    breakdownSummary: (name: string, period: string, items: string[]) =>
+      `${name} in ${period}: ${items.join('; ')}.`,
+    figureList: (label: string, value: string) => `${label} ${value}`,
   },
   working: {
     search: 'Searching documents',

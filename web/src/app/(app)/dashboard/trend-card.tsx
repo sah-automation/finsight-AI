@@ -6,10 +6,9 @@ import {
   sampleCaption,
   type SampleMetric,
 } from '@/lib/dashboard-sample';
+import { FigureCard, FigTable, LineChart } from '@/components/chart-figures';
+import { ariaSum, fmtWithUnit } from '@/lib/chart-format';
 import { messages } from '@/lib/messages';
-
-import { ariaSum, fmtWithUnit } from './fc';
-import { FigureCard, FigTable, LineChart } from './charts';
 
 /**
  * The prototype's Trends section: two line charts over the selected window
