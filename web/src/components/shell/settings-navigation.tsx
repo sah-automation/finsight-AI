@@ -66,7 +66,22 @@ export function SettingsNavigation({
                 <Link
                   href={section.href}
                   aria-current={active ? 'page' : undefined}
-                  onClick={onNavigate}
+                  onClick={(e) => {
+                    const hash = section.href.split('#').pop();
+                    // When already on /settings, Next.js Link would call
+                    // pushState(/settings#hash) which does NOT fire hashchange,
+                    // so SettingsScreen never switches panes. Prevent that and
+                    // set location.hash directly so the hashchange listener in
+                    // SettingsScreen picks it up (same approach as the mobile
+                    // tab bar in settings-client.tsx). From other pages, let
+                    // Link navigate normally; SettingsScreen resolves the hash
+                    // on mount.
+                    if (hash && pathname === '/settings') {
+                      e.preventDefault();
+                      location.hash = `#${hash}`;
+                    }
+                    onNavigate?.();
+                  }}
                   className={cn(
                     'flex h-8 items-center rounded-md px-3 text-[13px] text-secondary hover:bg-subtle hover:text-primary',
                     active && 'bg-subtle font-medium text-primary',
