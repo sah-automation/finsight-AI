@@ -517,7 +517,7 @@ test.describe('Settings screen parity with prototype/settings.html', () => {
     await waitProfileReady(page);
 
     await expect(page.getByLabel('Full name')).toHaveValue('Alex Example');
-    await expect(page.getByLabel('Email')).toHaveValue('admin@testcompany.com');
+    await expect(page.getByLabel('Email', { exact: true })).toHaveValue('admin@testcompany.com');
     await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled();
   });
 
@@ -575,7 +575,7 @@ test.describe('Settings screen parity with prototype/settings.html', () => {
     await waitProfileReady(page);
 
     await expect(page.getByLabel('Verification code')).toBeHidden();
-    await page.getByLabel('Email').fill('new@example.com');
+    await page.getByLabel('Email', { exact: true }).fill('new@example.com');
     await page.getByRole('button', { name: 'Save changes' }).click();
 
     await expect(page.getByText('We sent a 6-digit code to new@example.com.')).toBeVisible();
@@ -590,7 +590,7 @@ test.describe('Settings screen parity with prototype/settings.html', () => {
     await page.getByLabel('Verification code').fill('123456');
     await page.getByRole('button', { name: 'Verify email' }).click();
     await expect(page.getByText('Email updated.')).toBeVisible();
-    await expect(page.getByLabel('Email')).toHaveValue('new@example.com');
+    await expect(page.getByLabel('Email', { exact: true })).toHaveValue('new@example.com');
     expect(verified, 'the verified code was submitted').toBe(true);
   });
 

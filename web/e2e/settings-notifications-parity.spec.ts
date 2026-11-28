@@ -40,7 +40,9 @@ interface Box {
 interface SwitchSnap {
   present: boolean;
   checked: boolean;
-  box: Box | null;
+  /** `x` is nulled by the approved-difference strip: without the Push column
+   *  the Email column legitimately sits one column further right. */
+  box: { x: number | null; y: number; w: number; h: number } | null;
   /** Offset of the switch centre from its cell centre, in px. */
   centerOffsetX: number | null;
   bg: string;
@@ -55,6 +57,11 @@ interface RowSnap {
   labelWeight: string;
   descSize: string;
   descColor: string;
+  /** `td.ev` padding — independent of text wrap, so compared at every width. */
+  pad: string;
+  /** Line counts, diagnostic only: used to gate the height comparison. */
+  labelLines?: number;
+  descLines?: number;
   height: number | null;
   email: SwitchSnap;
 }
@@ -80,8 +87,10 @@ interface Snapshot {
   table: {
     fillsWrapper: boolean;
     borderCollapse: string;
-    box: Box | null;
-    wrapperBox: Box | null;
+    /** x/y/w only: the table height is covered by the per-row comparison,
+     *  and the app legitimately has one fewer row than the prototype. */
+    box: Pick<Box, 'x' | 'y' | 'w'> | null;
+    wrapperBox: Pick<Box, 'x' | 'y' | 'w'> | null;
   };
   columns: string[];
   rowsByLabel: Record<string, RowSnap>;
@@ -108,6 +117,15 @@ function collect(): Snapshot {
   const cs = (el: Element | null): CSSStyleDeclaration | null =>
     el ? getComputedStyle(el) : null;
 
+  /** How many line boxes an element occupies, from height ÷ line-height. */
+  const countLines = (el: Element | null): number => {
+    if (!el) return 0;
+    const r = el.getBoundingClientRect();
+    const lh = parseFloat(getComputedStyle(el).lineHeight);
+    if (!Number.isFinite(lh) || lh <= 0) return r.height > 0 ? 1 : 0;
+    return Math.max(1, Math.round(r.height / lh));
+  };
+
   const card = q('#notifications .card, #notifications .settings-card');
   const cardStyle = cs(card);
   const nh = q('#notifications .nh');
@@ -118,11 +136,14 @@ function collect(): Snapshot {
   const savedBox = box(saved);
   const nhBox = box(nh);
   const wrapper = q('#notifications .tw');
-  const wrapperStyle = cs(wrapper);
   const table = wrapper ? q('table', wrapper) : null;
   const tableStyle = cs(table);
   const wrapperBox = box(wrapper);
   const tableBox = box(table);
+  /** Height of the table/wrapper is not collected: it is covered by the
+   *  per-row heights, and the prototype has one extra row (Mentions). */
+  const wh = (b: Box | null): Pick<Box, 'x' | 'y' | 'w'> | null =>
+    b ? { x: b.x, y: b.y, w: b.w } : null;
 
   const fillsWrapper =
     tableBox !== null && wrapperBox !== null
@@ -189,6 +210,16 @@ function collect(): Snapshot {
         labelWeight: cs(labelEl)?.fontWeight ?? 'missing',
         descSize: cs(descEl)?.fontSize ?? 'missing',
         descColor: cs(descEl)?.color ?? 'missing',
+        pad: eventCell
+          ? (() => {
+              const s = cs(eventCell);
+              return s
+                ? `${s.paddingTop} ${s.paddingRight} ${s.paddingBottom} ${s.paddingLeft}`
+                : 'missing';
+            })()
+          : 'missing',
+        labelLines: countLines(labelEl),
+        descLines: countLines(descEl),
         height: box(row)?.h ?? null,
         email,
       };
@@ -235,8 +266,8 @@ function collect(): Snapshot {
     table: {
       fillsWrapper,
       borderCollapse: tableStyle?.borderCollapse ?? 'missing',
-      box: tableBox,
-      wrapperBox,
+      box: wh(tableBox),
+      wrapperBox: wh(wrapperBox),
     },
     columns,
     rowsByLabel,
@@ -350,7 +381,7 @@ function diff(proto: Snapshot, app: Snapshot): string[] {
       walk(
         `${prefix}.${key}`,
         (p as Record<string, unknown>)[key],
-        (a as Record<unknown, unknown>)[key],
+        (a as Record<string, unknown>)[key],
       );
     }
   };
@@ -370,12 +401,36 @@ function stripApprovedDifferences(proto: Snapshot, app: Snapshot): [Snapshot, Sn
   delete (p as { columns?: string[] }).columns;
   delete (a as { columns?: string[] }).columns;
   // ADR-0014: API-driven events replace the sample list; "Mentions" has no
-  // such feature and cannot exist in the app. Rows are compared by label.
+  // such feature and cannot exist in the app. Rows are compared by label, so
+  // every remaining row height is compared individually below.
   for (const label of Object.keys(p.rowsByLabel)) {
     if (!(label in a.rowsByLabel)) delete p.rowsByLabel[label];
   }
   for (const label of Object.keys(a.rowsByLabel)) {
     if (!(label in p.rowsByLabel)) delete a.rowsByLabel[label];
+  }
+  // Without the Push column the Email column sits one 90px column further
+  // right; the in-cell centring (centerOffsetX) still must match. The
+  // prototype's extra column also squeezes the Event column at narrow widths,
+  // so its text wraps where the app's does not and row height then differs by
+  // construction (approved column set). Row heights are therefore compared
+  // only when both documents lay the same text out over the same number of
+  // lines; the line counts are diagnostic and never diffed. Cell padding is
+  // compared at every width regardless.
+  for (const label of Object.keys(p.rowsByLabel)) {
+    const pr = p.rowsByLabel[label];
+    const ar = a.rowsByLabel[label];
+    if (!pr || !ar) continue;
+    if (pr.email.box) pr.email.box.x = null;
+    if (ar.email.box) ar.email.box.x = null;
+    if (pr.labelLines !== ar.labelLines || pr.descLines !== ar.descLines) {
+      pr.height = null;
+      ar.height = null;
+    }
+    delete pr.labelLines;
+    delete ar.labelLines;
+    delete pr.descLines;
+    delete ar.descLines;
   }
   // The push hint is omitted by decision on #390 (it names a channel the pane
   // does not show); asserted explicitly instead of diffed.
@@ -384,15 +439,11 @@ function stripApprovedDifferences(proto: Snapshot, app: Snapshot): [Snapshot, Sn
   return [p, a];
 }
 
-/** The allowances already approved for every Settings pane (see
- *  settings-parity.spec.ts): the bar title uses 18/26 instead of the
- *  prototype's 24/30, so content inside the card starts higher, and the card
- *  is one hint shorter because the push hint is omitted. */
 function isApprovedDrift(m: string): boolean {
-  return (
-    m.includes('.box.y') ||
-    m.startsWith('snapshot.card.box.h')
-  );
+  // Positional y only: content inside the card starts higher because the
+  // approved 18/26 bar title replaces the prototype's 24/30. Matched
+  // case-insensitively so `wrapperBox.y` is caught alongside `box.y`.
+  return /box\.y:/i.test(m) || m.startsWith('snapshot.card.box.h');
 }
 
 test.describe('Notifications pane parity with prototype/settings.html', () => {
@@ -405,7 +456,20 @@ test.describe('Notifications pane parity with prototype/settings.html', () => {
     // right; a plain block header loses that structure entirely.
     expect(proto.nh, 'the prototype paints a .nh header').not.toBe('missing');
     expect(app.nh, 'the app paints the same .nh header').not.toBe('missing');
-    expect(app.nh).toEqual(proto.nh);
+    const { box: protoNhBox, ...protoNhStyles } = proto.nh as Exclude<
+      Snapshot['nh'],
+      'missing'
+    >;
+    const { box: appNhBox, ...appNhStyles } = app.nh as Exclude<
+      Snapshot['nh'],
+      'missing'
+    >;
+    expect(appNhStyles).toEqual(protoNhStyles);
+    // box.y is left to the approved-drift filter below (the 18/26 bar title
+    // makes content start higher); width and x must match exactly.
+    expect(appNhBox, 'the app header has a box').not.toBeNull();
+    expect(appNhBox!.w, 'the header spans the card content box').toBe(protoNhBox!.w);
+    expect(appNhBox!.x, 'the header is aligned like the prototype').toBe(protoNhBox!.x);
 
     // The table must fill the card's content box: this is the "body section
     // shrinks to half wide" regression.
