@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, EmailStr, Field
 
 
@@ -17,6 +19,9 @@ class UpdateUserRequest(BaseModel):
 
     role: str | None = Field(default=None, description='New role identifier (optional)')
     email: EmailStr | None = Field(default=None, description='New email address (optional)')
+    status: Literal['active', 'inactive'] | None = Field(
+        default=None, description='New account status; active reactivates a deactivated user'
+    )
 
 
 __all__ = [

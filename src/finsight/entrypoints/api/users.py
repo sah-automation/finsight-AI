@@ -8,6 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Body, Depends, HTTPException
 
 from finsight.core.types import Role, UserId
+from finsight.domain.entities.user import UserStatus
 
 from ._shared import _await
 from .action_permission import ActionPermission
@@ -137,7 +138,7 @@ async def update_user(
     principal: ApiPrincipal = Depends(users_dependency),
     request: UpdateUserRequest = Body(...),
 ) -> UserResponse:
-    """Update a user's role or email."""
+    """Update a user's role, email or status."""
     user_repo = _get_user_repo()
     company_id = _get_company_id(principal)
     target_user_id = UserId(user_id)
@@ -167,6 +168,7 @@ async def update_user(
             target_user_id,
             email=request.email,
             role=Role(request.role) if request.role is not None else None,
+            status=UserStatus(request.status) if request.status is not None else None,
         )
     )
 

@@ -1682,6 +1682,22 @@
             ],
             "description": "New role identifier (optional)",
             "title": "Role"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "active",
+                  "inactive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New account status; active reactivates a deactivated user",
+            "title": "Status"
           }
         },
         "title": "UpdateUserRequest",
@@ -8076,7 +8092,7 @@
         ]
       },
       "patch": {
-        "description": "Update a user's role or email.",
+        "description": "Update a user's role, email or status.",
         "operationId": "update_user",
         "parameters": [
           {

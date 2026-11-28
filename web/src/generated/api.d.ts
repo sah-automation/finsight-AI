@@ -1947,7 +1947,7 @@ export interface paths {
         head?: never;
         /**
          * Update User
-         * @description Update a user's role or email.
+         * @description Update a user's role, email or status.
          */
         patch: operations["update_user"];
         trace?: never;
@@ -2860,6 +2860,11 @@ export interface components {
              * @description New role identifier (optional)
              */
             role?: string | null;
+            /**
+             * Status
+             * @description New account status; active reactivates a deactivated user
+             */
+            status?: ("active" | "inactive") | null;
         };
         /**
          * UserListItem
