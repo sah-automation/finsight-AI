@@ -23,6 +23,9 @@ class AuditLogEntry:
         resource_id: The specific resource identifier (nullable).
         detail: Additional structured details as JSON.
         created_at: Timestamp when the audit entry was created.
+        actor_display_name: Human-readable actor captured when the row was written.
+        resource_display_text: Human-readable resource captured when the row was written.
+        detail_display_text: Human-readable detail captured when the row was written.
     """
 
     id: uuid.UUID
@@ -33,19 +36,43 @@ class AuditLogEntry:
     resource_id: str | None
     detail: dict[str, Any]
     created_at: datetime
+    actor_display_name: str = 'Unknown user'
+    resource_display_text: str = 'Unknown resource'
+    detail_display_text: str = 'No detail recorded.'
+
+    @staticmethod
+    def _display_value(row: dict[str, Any], key: str) -> str | None:
+        """Read a display value from a row or its persisted detail payload."""
+        value = row.get(key)
+        if value is None and isinstance(row.get('detail'), dict):
+            value = row['detail'].get(key)
+        return str(value) if value else None
 
     @classmethod
     def from_row(cls, row: dict[str, Any]) -> AuditLogEntry:
         """Create an AuditLogEntry from a database row."""
+        detail = dict(row.get('detail') or {})
+        actor_id = row.get('actor_id')
+        actor_display_name = cls._display_value(row, 'actor_display_name')
+        if actor_display_name is None:
+            actor_display_name = f'User {actor_id}' if actor_id else 'Unknown user'
+        resource_display_text = cls._display_value(row, 'resource_display_text')
+        if resource_display_text is None:
+            resource_display_text = str(row['resource_type']) or 'Unknown resource'
+        detail_display_text = cls._display_value(row, 'detail_display_text')
+
         return cls(
             id=uuid.UUID(str(row['id'])),
             company_id=uuid.UUID(str(row['company_id'])),
-            actor_id=uuid.UUID(str(row['actor_id'])) if row.get('actor_id') else None,
+            actor_id=uuid.UUID(str(actor_id)) if actor_id else None,
             action=str(row['action']),
             resource_type=str(row['resource_type']),
             resource_id=str(row['resource_id']) if row.get('resource_id') else None,
-            detail=dict(row.get('detail') or {}),
+            detail=detail,
             created_at=row['created_at'],
+            actor_display_name=actor_display_name,
+            resource_display_text=resource_display_text,
+            detail_display_text=detail_display_text or 'No detail recorded.',
         )
 
 
