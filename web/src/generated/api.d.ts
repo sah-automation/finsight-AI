@@ -2972,6 +2972,12 @@ export interface components {
              */
             items: components["schemas"]["UserListItem"][];
             /**
+             * Role Change Propagation Seconds
+             * @description Seconds before a role change takes effect across the fleet
+             * @default 60
+             */
+            role_change_propagation_seconds: number;
+            /**
              * Role Limits
              * @description Per-role maximum limits
              */

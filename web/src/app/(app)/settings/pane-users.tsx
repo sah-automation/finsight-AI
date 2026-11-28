@@ -78,6 +78,7 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [seatLimit, setSeatLimit] = useState<number | null>(null);
   const [roleLimits, setRoleLimits] = useState<Record<string, number>>({});
+  const [roleChangeSeconds, setRoleChangeSeconds] = useState(60);
   const [loading, setLoading] = useState(true);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogState | null>(null);
@@ -100,6 +101,7 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
           role_limits: seeded.role_limits,
           seat_limit: seeded.seat_limit,
           seat_usage: seeded.users.length,
+          role_change_propagation_seconds: seeded.role_change_propagation_seconds,
         };
       }
     }
@@ -107,6 +109,7 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
       setUsers(list.items);
       setSeatLimit(list.seat_limit);
       setRoleLimits(list.role_limits);
+      setRoleChangeSeconds(list.role_change_propagation_seconds ?? 60);
       setActionError(null);
     } else {
       setUsers([]);
@@ -204,7 +207,7 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
           await load();
           setToast(
             roleChanged
-              ? messages.settings.users.roleChangeTakesEffect
+              ? messages.settings.users.roleChangeTakesEffect(roleChangeSeconds)
               : messages.settings.users.emailUpdatedUsers,
           );
           closeDialog();
@@ -213,7 +216,7 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
         setDialogError(messages.results.temporarilyUnavailable);
       });
     },
-    [closeDialog, dialogEmail, dialogRole, load, runAction],
+    [closeDialog, dialogEmail, dialogRole, load, roleChangeSeconds, runAction],
   );
 
   const submitResetMfa = useCallback(
@@ -485,7 +488,7 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
         </table>
       </div>
 
-      <p className="hint">{messages.settings.users.roleChanges}</p>
+      <p className="hint">{messages.settings.users.roleChanges(roleChangeSeconds)}</p>
 
       {dialog && (
         <div
@@ -557,9 +560,9 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
             )}
             {dialog.kind === 'deactivate' && (
               <p className="mt-4">
-                {messages.settings.users.deactivateBody.replace(
-                  '{name}',
+                {messages.settings.users.deactivateBody(
                   shortName(dialog.row.email),
+                  roleChangeSeconds,
                 )}
               </p>
             )}

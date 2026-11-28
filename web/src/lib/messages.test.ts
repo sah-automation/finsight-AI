@@ -132,7 +132,7 @@ describe('approved messages', () => {
     expect(messages.settings.users.title).toBe('Users');
     expect(messages.settings.users.invite).toBe('Invite user');
     expect(messages.settings.users.mfaRequire).toBe('Require multi-factor sign-in');
-    expect(messages.settings.users.roleChanges).toBe(
+    expect(messages.settings.users.roleChanges(60)).toBe(
       'Role changes take effect within 60 seconds.',
     );
     expect(messages.settings.users.you).toBe('You');

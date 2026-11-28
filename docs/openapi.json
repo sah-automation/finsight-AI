@@ -1823,6 +1823,12 @@
             "title": "Items",
             "type": "array"
           },
+          "role_change_propagation_seconds": {
+            "default": 60,
+            "description": "Seconds before a role change takes effect across the fleet",
+            "title": "Role Change Propagation Seconds",
+            "type": "integer"
+          },
           "role_limits": {
             "additionalProperties": {
               "type": "integer"

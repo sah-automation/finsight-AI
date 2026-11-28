@@ -329,7 +329,7 @@ export const messages = {
       mfaRequire: 'Require multi-factor sign-in',
       mfaDescription: 'Applies to System Admin and Executive Leadership. They set it up at next sign in.',
       mfaToggle: 'Require multi-factor sign-in for System Admin and Executive Leadership',
-      roleChanges: 'Role changes take effect within 60 seconds.',
+      roleChanges: (seconds: number) => `Role changes take effect within ${seconds} seconds.`,
       you: 'You',
       actions: 'Actions',
       tableUser: 'User',
@@ -345,7 +345,8 @@ export const messages = {
       statusInactive: 'Inactive',
       neverActive: 'Never',
       resendInvite: 'Resend invite',
-      roleChangeTakesEffect: 'Role updated. It takes effect within 60 seconds.',
+      roleChangeTakesEffect: (seconds: number) =>
+        `Role updated. It takes effect within ${seconds} seconds.`,
       emailUpdatedUsers: 'Email updated.',
       noChanges: 'No changes.',
       userDeactivated: 'User deactivated.',
@@ -367,7 +368,8 @@ export const messages = {
       resetMfaBody: '{name} will set up multi-factor sign-in again at their next sign in.',
       deactivateTitle: 'Deactivate user?',
       deactivateOk: 'Deactivate',
-      deactivateBody: '{name} will lose access within 60 seconds. Their past activity stays in the audit log.',
+      deactivateBody: (name: string, seconds: number) =>
+        `${name} will lose access within ${seconds} seconds. Their past activity stays in the audit log.`,
       reactivateTitle: 'Reactivate user?',
       reactivateOk: 'Reactivate',
       reactivateBody: '{name} will be able to sign in again.',

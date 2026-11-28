@@ -666,6 +666,7 @@ function userList(items: UserItem[], overrides: Record<string, unknown> = {}) {
       audit_compliance: 2,
       system_admin: 1,
     },
+    role_change_propagation_seconds: 60,
     ...overrides,
   };
 }
