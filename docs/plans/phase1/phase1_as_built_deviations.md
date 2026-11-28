@@ -176,3 +176,9 @@ These records contradict the code or newer decisions. They are listed so agents 
 1. Profile orchestration remains in the entrypoint, matching the existing users and notifications endpoints rather than moving into `application/`. This deviates from `CODING_STANDARDS.md` §3 but keeps the codebase consistent.
 2. The new `identity_directory` switch's values ship in the same change as the code, because there is no prior value to flip in a separate release.
 3. A second `VerificationCodeSender` port was added so SES email delivery follows the existing port/adapter rule; the issue's "one port" wording is satisfied through the identity directory, which delegates to the sender.
+
+## Settings Users and Audit log API integration (issue #411) accepted deviations
+
+1. Permanent user deletion remains out of scope. `DELETE /users/{user_id}` is now soft deactivation: it sets `status = 'inactive'` and leaves the row in place so prior Audit log history stays attributable (`src/finsight/entrypoints/api/users.py:183-212`; `src/finsight/domain/ports/user_repository.py:65-72`; `src/finsight/adapters/repositories/user_repository.py:42-43`, `:398-410`). Reactivation reuses `PATCH /users/{user_id}` with `status: 'active'` (`src/finsight/entrypoints/api/users.py:128-180`). No permanent-delete API or UI control was added.
+2. The prototype's privileged-role MFA policy toggle remains prototype-only. It stays as the static, always-on visual switch drawn by the prototype (`web/src/app/(app)/settings/pane-users.tsx:331-343`); there is no backend contract, persisted setting or config switch behind it (`docs/openapi.json`). This does not change the configured MFA policy or `config/permissions.yaml`.
+3. Users and Audit log snapshots were recaptured against the no-backend development seeds after the API wiring, with only their `web/snapshots/APPROVALS.md` rows updated. A live API continues to win over those seeds.
