@@ -170,3 +170,9 @@ These records contradict the code or newer decisions. They are listed so agents 
 
 - This addendum is documentation only: no adapter code, schema or config value was changed, and no parent plan document was edited.
 - Line numbers in `UI_STANDARDS.md` and the root `openapi.json` are quoted as observed on 2026-11-21. `UI_STANDARDS.md` is user-modified in the working tree, so locate the quoted phrase if an anchor has drifted.
+
+## Profile API (issue #409) accepted trade-offs
+
+1. Profile orchestration remains in the entrypoint, matching the existing users and notifications endpoints rather than moving into `application/`. This deviates from `CODING_STANDARDS.md` §3 but keeps the codebase consistent.
+2. The new `identity_directory` switch's values ship in the same change as the code, because there is no prior value to flip in a separate release.
+3. A second `VerificationCodeSender` port was added so SES email delivery follows the existing port/adapter rule; the issue's "one port" wording is satisfied through the identity directory, which delegates to the sender.
