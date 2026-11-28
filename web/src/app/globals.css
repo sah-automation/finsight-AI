@@ -839,6 +839,14 @@ th.c {
   text-align: center;
   width: 90px;
 }
+/* A table at width:auto shrink-wraps to its content, so a `.tw` table with
+   narrow columns collapsed to roughly half the card. prototype/settings.html
+   pins `table{border-collapse:collapse;width:100%}` for every table in the
+   settings screen; this is that rule, scoped to the settings table wrapper. */
+.tw table {
+  width: 100%;
+  border-collapse: collapse;
+}
 
 /* ==========================================================================
    Dashboard (prototype/dashboard.html)
