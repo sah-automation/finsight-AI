@@ -28,6 +28,10 @@ class UserListResponse(BaseModel):
     seat_limit: int = Field(..., description='Maximum number of users allowed')
     seat_usage: int = Field(..., description='Current number of users')
     role_limits: dict[str, int] = Field(..., description='Per-role maximum limits')
+    role_change_propagation_seconds: int = Field(
+        default=60,
+        description='Seconds before a role change takes effect across the fleet',
+    )
 
 
 __all__ = [
