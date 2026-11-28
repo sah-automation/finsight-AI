@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from finsight.core.types import CompanyId, Role, UserId
-    from finsight.domain.entities.user import User
+    from finsight.domain.entities.user import User, UserStatus
 
 
 class UserRepository(ABC):
@@ -57,8 +57,9 @@ class UserRepository(ABC):
         user_id: UserId,
         email: str | None = None,
         role: Role | None = None,
+        status: UserStatus | None = None,
     ) -> User | None:
-        """Update a user. Returns the updated user (or None)."""
+        """Update a user's email, role or status; return the updated row or None."""
         raise NotImplementedError
 
     @abstractmethod
@@ -67,7 +68,7 @@ class UserRepository(ABC):
         company_id: CompanyId,
         user_id: UserId,
     ) -> bool:
-        """Delete a user record. Returns True if deleted."""
+        """Deactivate a user while preserving the row. Returns True on transition."""
         raise NotImplementedError
 
     @abstractmethod

@@ -31,8 +31,16 @@ _UPDATE_USER = f"""
 UPDATE {_TABLE}
 SET email = COALESCE(:email, email),
     role = COALESCE(:role, role),
+    status = COALESCE(:status, status),
     updated_at = now()
 WHERE company_id = :company_id AND id = :id
+{_RETURNING}
+"""
+
+_DEACTIVATE_USER = f"""
+UPDATE {_TABLE}
+SET status = 'inactive', updated_at = now()
+WHERE company_id = :company_id AND id = :id AND status <> 'inactive'
 {_RETURNING}
 """
 
@@ -168,26 +176,30 @@ def _update_user_memory(
     user_id: UserId,
     email: str | None,
     role: Role | None,
+    status: UserStatus | None,
 ) -> User | None:
     existing = store.get(str(user_id))
     if existing is None:
         return None
-    updated = User(
-        id=existing.id,
-        company_id=existing.company_id,
+    updated = replace(
+        existing,
         email=email if email is not None else existing.email,
         role=role if role is not None else existing.role,
-        mfa_status=existing.mfa_status,
-        status=existing.status,
-        identity_id=existing.identity_id,
-        name=existing.name,
-        photo_key=existing.photo_key,
-        last_active=existing.last_active,
-        created_at=existing.created_at,
+        status=status if status is not None else existing.status,
         updated_at=datetime.now(UTC),
     )
     store[str(user_id)] = updated
     return updated
+
+
+def _deactivate_user_memory(store: dict[str, User], user_id: UserId) -> bool:
+    existing = store.get(str(user_id))
+    if existing is None or existing.status == UserStatus.INACTIVE:
+        return False
+    store[str(user_id)] = replace(
+        existing, status=UserStatus.INACTIVE, updated_at=datetime.now(UTC)
+    )
+    return True
 
 
 def _reset_mfa_memory(
@@ -365,10 +377,11 @@ class UserRepository(UserRepositoryPort, BaseRepository):
         user_id: UserId,
         email: str | None = None,
         role: Role | None = None,
+        status: UserStatus | None = None,
     ) -> User | None:
         if self._session is None:
             store = self._memory.get(str(company_id), {})
-            return _update_user_memory(store, user_id, email, role)
+            return _update_user_memory(store, user_id, email, role, status)
         await self._set_rls_context(company_id)
         result = await self._execute(
             _UPDATE_USER,
@@ -377,6 +390,7 @@ class UserRepository(UserRepositoryPort, BaseRepository):
                 'id': str(user_id),
                 'email': email,
                 'role': (str(role) if role is not None else None),
+                'status': (str(status) if status is not None else None),
             },
         )
         return _row_to_user(await self._fetchone(result))
@@ -387,19 +401,13 @@ class UserRepository(UserRepositoryPort, BaseRepository):
         user_id: UserId,
     ) -> bool:
         if self._session is None:
-            store = self._memory.get(str(company_id), {})
-            existed = str(user_id) in store
-            store.pop(str(user_id), None)
-            return existed
+            return _deactivate_user_memory(self._memory.get(str(company_id), {}), user_id)
         await self._set_rls_context(company_id)
         result = await self._execute(
-            f'DELETE FROM {_TABLE} WHERE company_id = :company_id AND id = :id',
+            _DEACTIVATE_USER,
             {'company_id': str(company_id), 'id': str(user_id)},
         )
-        rowcount = getattr(result, 'rowcount', None)
-        if rowcount is None:
-            return True
-        return bool(rowcount)
+        return await self._fetchone(result) is not None
 
     async def reset_mfa(
         self,
