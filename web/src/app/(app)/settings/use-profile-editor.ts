@@ -16,6 +16,7 @@ import {
   type PhotoUpload,
   type Profile,
 } from '@/lib/profile/api';
+import { profileInitials } from '@/lib/profile/initials';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const CODE_RE = /^\d{6}$/;
@@ -202,12 +203,7 @@ export function useProfileEditor(user: CurrentUser) {
 
   const avatar = stagedPhoto ? stagedPhoto.preview : photoUrl;
   const hasPhoto = stagedPhoto !== null && (stagedPhoto?.preview ?? photoUrl) !== null;
-  const initials = (name || profile?.name || user.name || user.company_name)
-    .split(' ')
-    .map((part) => part[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
+  const initials = profileInitials(name, profile?.name, user.name, user.company_name);
 
   return {
     avatar,
