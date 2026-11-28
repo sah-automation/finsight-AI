@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { API_BASE_PATH } from '@/lib/api/client';
 import { messages } from '@/lib/messages';
 import { Switch } from '@/components/ui/switch';
+import { CheckIcon } from '@/components/shell/icons';
 import { devMockNotifications } from '@/lib/dev-mock-dashboard';
 
 export interface PaneNotificationsProps {
@@ -39,6 +40,7 @@ export function PaneNotifications({
   const [items, setItems] = useState<NotificationPref[]>([]);
   const [loading, setLoading] = useState(true);
   const [saved, setSaved] = useState(false);
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,6 +75,21 @@ export function PaneNotifications({
     void load();
   }, [load]);
 
+  // The prototype's saved(): one timer, reset on each toggle, so the
+  // indicator stays up for a full 2s after the last change.
+  useEffect(
+    () => () => {
+      if (savedTimer.current) clearTimeout(savedTimer.current);
+    },
+    [],
+  );
+
+  const showSaved = useCallback(() => {
+    setSaved(true);
+    if (savedTimer.current) clearTimeout(savedTimer.current);
+    savedTimer.current = setTimeout(() => setSaved(false), 2000);
+  }, []);
+
   const handleToggle = useCallback(
     async (eventType: string, emailEnabled: boolean) => {
       try {
@@ -99,70 +116,84 @@ export function PaneNotifications({
               : item,
           ),
         );
-        setSaved(true);
-        setTimeout(() => setSaved(false), 2000);
+        showSaved();
       } catch {
         // Toggle is optimistic; server call is best-effort for this pane.
       }
     },
-    [],
+    [showSaved],
   );
 
-  if (loading) {
-    return (
-      <div className="flex flex-col gap-4">
-        <p className="text-sm text-muted">{messages.settings.notifications.title}</p>
-        <div className="h-24 rounded-md bg-subtle" />
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-6">
-      <div className="tw">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">{messages.settings.notifications.event}</th>
-              <th scope="col" className="c">
-                {messages.settings.notifications.email}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => {
-              const label = EVENT_LABELS[item.event_type] ?? item.event_type;
-              const desc = EVENT_DESCRIPTIONS[item.event_type] ?? '';
-              return (
-                <tr key={item.event_type}>
-                  <td className="ev">
-                    <b>{label}</b>
-                    <span>{desc}</span>
-                  </td>
-                  <td className="c">
-                    <Switch
-                      checked={item.email_enabled}
-                      onCheckedChange={(checked) =>
-                        void handleToggle(item.event_type, checked)
-                      }
-                      aria-label={label}
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+    <>
+      {/* Prototype settings.html: the notifications card's first child is
+          `.nh` — the title row with the Saved indicator flush right — so the
+          header belongs to this pane, not to the generic card header. The
+          indicator element always exists (opacity 0 at rest) like #nsaved;
+          its content only exists while shown, as in the prototype. */}
+      <div className="nh">
+        <div>
+          <h2>{messages.settings.notifications.title}</h2>
+          <p className="d">{messages.settings.notifications.description}</p>
+        </div>
+        <span
+          role="status"
+          aria-live="polite"
+          className={saved ? 'saved on' : 'saved'}
+        >
+          {saved && (
+            <>
+              <CheckIcon className="i" />
+              {messages.settings.notifications.saved}
+            </>
+          )}
+        </span>
       </div>
 
-      {saved && (
-        <div role="status" aria-live="polite" className="saved on">
-          <svg className="i" width="16" height="16">
-            <path d="m5 12 5 5 9-10" />
-          </svg>
-          {messages.settings.notifications.saved}
+      {loading ? (
+        <div className="h-24 rounded-md bg-subtle" data-state="loading" />
+      ) : (
+        <div className="tw">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{messages.settings.notifications.event}</th>
+                <th scope="col" className="c">
+                  {messages.settings.notifications.email}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => {
+                const label = EVENT_LABELS[item.event_type] ?? item.event_type;
+                const desc = EVENT_DESCRIPTIONS[item.event_type] ?? '';
+                // The prototype labels each switch "<event> by email".
+                const channel =
+                  messages.settings.notifications.email.toLowerCase();
+                return (
+                  <tr key={item.event_type}>
+                    <td className="ev">
+                      <b>{label}</b>
+                      <span>{desc}</span>
+                    </td>
+                    <td className="c">
+                      <Switch
+                        checked={item.email_enabled}
+                        onCheckedChange={(checked) =>
+                          void handleToggle(item.event_type, checked)
+                        }
+                        aria-label={`${label} by ${channel}`}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
-    </div>
+      {/* ADR-0014: no Push column, therefore no push permission hint —
+          the prototype's third card child is deliberately not rendered. */}
+    </>
   );
 }
