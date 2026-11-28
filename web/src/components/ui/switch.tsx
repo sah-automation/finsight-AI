@@ -4,74 +4,58 @@ import * as React from 'react';
 
 import { cn } from '@/lib/cn';
 
-export interface SwitchProps
-  extends React.InputHTMLAttributes<HTMLInputElement> {
+export interface SwitchProps {
   checked?: boolean;
   defaultChecked?: boolean;
   onCheckedChange?: (checked: boolean) => void;
   disabled?: boolean;
-  name?: string;
   id?: string;
-  required?: boolean;
+  className?: string;
   'aria-label'?: string;
   'aria-labelledby'?: string;
 }
 
+/**
+ * The prototype's `.sw` control (`prototype/settings.html`): a 36×20 button
+ * with `role="switch"`. The button *is* the visible pill, so every pixel a
+ * user can see toggles it. An sr-only checkbox with a decorative span left
+ * the pill dead: `elementFromPoint` on the pill hit the span, never the
+ * 1×1 input, so clicks did nothing.
+ *
+ * The track, knob and on/off colours come from the shared `.sw` rules in
+ * globals.css, which mirror the prototype's own styles.
+ */
 export function Switch({
   checked,
   defaultChecked,
   onCheckedChange,
   disabled,
-  name,
   id,
-  required,
   className,
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy,
-  ...props
 }: SwitchProps) {
-  const [isChecked, setIsChecked] = React.useState(defaultChecked ?? false);
+  const [internal, setInternal] = React.useState(defaultChecked ?? false);
+  const isOn = checked ?? internal;
 
-  const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const next = event.target.checked;
-    setIsChecked(next);
+  const handleClick = () => {
+    if (disabled) return;
+    const next = !isOn;
+    setInternal(next);
     onCheckedChange?.(next);
   };
 
   return (
-    <span
-      className={cn(
-        'relative inline-flex shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
-        className,
-      )}
-    >
-      <input
-        type="checkbox"
-        role="switch"
-        checked={checked ?? isChecked}
-        onChange={handleChange}
-        disabled={disabled}
-        name={name}
-        id={id}
-        required={required}
-        aria-label={ariaLabel}
-        aria-labelledby={ariaLabelledBy}
-        aria-checked={checked ?? isChecked}
-        className={cn(
-          'sr-only peer',
-          'focus-visible:outline-none',
-          disabled && 'aria-disabled:true',
-        )}
-        {...props}
-      />
-      <span
-        className={cn(
-          'relative inline-block w-9 h-5 mr-2 rounded-full bg-bg-subtle peer-focus:outline-none',
-          'after:absolute after:left-[2px] after:top-[2px] after:inline-block after:w-3 after:h-3 after:rounded-full after:bg-white after:transition-all after:content-[""]',
-          (checked ?? isChecked) &&
-            'after:translate-x-full after:bg-accent bg-inverse',
-        )}
-      />
-    </span>
+    <button
+      type="button"
+      role="switch"
+      id={id}
+      aria-checked={isOn}
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabelledBy}
+      disabled={disabled}
+      onClick={handleClick}
+      className={cn('sw', className)}
+    />
   );
 }
