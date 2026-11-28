@@ -33,6 +33,11 @@ HEADERS_AUDIT = {'x-company-id': COMPANY, 'x-user-id': USER, 'x-role': 'audit_co
 
 OTHER_COMPANY = '7e1a0000-0000-4000-8000-000000000002'
 OTHER_USER = '8e1a0000-0000-4000-8000-000000000002'
+HEADERS_OTHER_ADMIN = {
+    'x-company-id': OTHER_COMPANY,
+    'x-user-id': OTHER_USER,
+    'x-role': 'system_admin',
+}
 
 
 class _FakeUserRepository:
@@ -83,20 +88,17 @@ class _FakeUserRepository:
         user_id: Any,
         email: str | None = None,
         role: Role | None = None,
+        status: UserStatus | None = None,
     ) -> User | None:
         company_key = self._get_company_key(company_id)
         user = self._users.get(str(user_id))
         if user is None or str(user.company_id) != company_key:
             return None
-        updated = User(
-            id=user.id,
-            company_id=user.company_id,
+        updated = replace(
+            user,
             email=email if email is not None else user.email,
             role=role if role is not None else user.role,
-            mfa_status=user.mfa_status,
-            status=user.status,
-            last_active=user.last_active,
-            created_at=user.created_at,
+            status=status if status is not None else user.status,
         )
         self._users[str(user_id)] = updated
         return updated
@@ -106,7 +108,9 @@ class _FakeUserRepository:
         user = self._users.get(str(user_id))
         if user is None or str(user.company_id) != company_key:
             return False
-        del self._users[str(user_id)]
+        if user.status == UserStatus.INACTIVE:
+            return False
+        self._users[str(user_id)] = replace(user, status=UserStatus.INACTIVE)
         return True
 
     async def reset_mfa(self, company_id: Any, user_id: Any) -> User | None:
@@ -444,9 +448,42 @@ def test_deactivate_user_returns_204(monkeypatch: pytest.MonkeyPatch) -> None:
     print(f'Response body: {response.json() if response.status_code != 204 else "No content"}')
 
     assert response.status_code == 204
-    # Verify user is gone
+    # The row survives with inactive status so past audit activity stays linked.
     get_response = client.get('/users', headers=HEADERS_ADMIN)
-    assert len(get_response.json()['items']) == 0
+    items = get_response.json()['items']
+    assert len(items) == 1
+    assert items[0]['user_id'] == 'user-1'
+    assert items[0]['status'] == 'inactive'
+    assert items[0]['email'] == 'alice@example.com'
+    reset_config()
+
+
+def test_reactivate_user_returns_200_with_active_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    user = _make_user('user-1', email='alice@example.com', status=UserStatus.INACTIVE)
+    repo = _FakeUserRepository([user])
+    client = _client(monkeypatch, repo)
+
+    response = client.patch('/users/user-1', json={'status': 'active'}, headers=HEADERS_ADMIN)
+
+    assert response.status_code == 200
+    assert response.json()['status'] == 'active'
+    assert response.json()['email'] == 'alice@example.com'
+    reset_config()
+
+
+def test_reactivate_is_company_scoped(monkeypatch: pytest.MonkeyPatch) -> None:
+    other = _make_user(OTHER_USER, company_id=OTHER_COMPANY, status=UserStatus.INACTIVE)
+    repo = _FakeUserRepository([other])
+    client = _client(monkeypatch, repo)
+
+    denied = client.patch(f'/users/{OTHER_USER}', json={'status': 'active'}, headers=HEADERS_ADMIN)
+    assert denied.status_code == 404
+
+    allowed = client.patch(
+        f'/users/{OTHER_USER}', json={'status': 'active'}, headers=HEADERS_OTHER_ADMIN
+    )
+    assert allowed.status_code == 200
+    assert allowed.json()['status'] == 'active'
     reset_config()
 
 
