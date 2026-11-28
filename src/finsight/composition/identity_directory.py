@@ -74,6 +74,20 @@ def _code_sender(config: Any, module: Any, value: str, region: str) -> Verificat
     )
 
 
+def build_email_sender(config: Any) -> VerificationCodeSender:
+    """Build the configured email delivery port used by identity and user flows."""
+    module = importlib.import_module('finsight.adapters.identity')
+    value = _switch_value(config)
+    if value == _DEVELOPMENT and _environment(config) == _PRODUCTION:
+        raise ConfigError('The development identity directory cannot run in production.')
+    if value not in {_DEVELOPMENT, _COGNITO}:
+        raise ConfigError(f'Unknown identity_directory switch value: {value}')
+    region = ''
+    if value == _COGNITO:
+        _, region = _cognito_config(config)
+    return _code_sender(config, module, value, region)
+
+
 def build_identity_directory(config: Any) -> IdentityDirectory:
     """Select the identity-directory adapter from the config switch."""
     # Loaded dynamically so the entrypoint->composition->adapter import contract

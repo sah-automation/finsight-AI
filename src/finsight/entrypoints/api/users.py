@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
+from finsight.core.errors import EmailDeliveryError
 from finsight.core.types import Role, UserId
 from finsight.domain.entities.user import UserStatus
 
@@ -23,6 +24,7 @@ from .user_helpers import (
     _check_seat_limit,
     _check_self_action,
     _get_company_id,
+    _get_email_sender,
     _get_seat_limits,
     _get_user_id,
     _get_user_or_404,
@@ -258,6 +260,7 @@ async def reset_user_mfa(
         403: {'description': 'Forbidden - requires manage_users permission'},
         404: {'description': 'User not found'},
         409: {'description': 'Conflict - user is not in invited status'},
+        502: {'description': 'Invitation delivery failed'},
     },
 )
 async def resend_user_invite(
@@ -273,10 +276,12 @@ async def resend_user_invite(
     existing = await _get_user_or_404(user_repo, company_id, target_user_id)
     _check_invited_status(existing)
 
-    # Resend invite
-    sent = await _await(user_repo.resend_invite(company_id, target_user_id))
-    if not sent:
-        raise HTTPException(status_code=409, detail='Failed to resend invitation.')
+    # Deliver a fresh invitation through the configured email port.
+    sender = _get_email_sender()
+    try:
+        await sender.send_invitation(email=str(existing.email))
+    except EmailDeliveryError as exc:
+        raise HTTPException(status_code=502, detail='Unable to deliver the invitation.') from exc
 
 
 __all__ = ['router']

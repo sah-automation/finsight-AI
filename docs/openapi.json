@@ -8182,6 +8182,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "502": {
+            "description": "Invitation delivery failed"
           }
         },
         "summary": "Resend User Invite",

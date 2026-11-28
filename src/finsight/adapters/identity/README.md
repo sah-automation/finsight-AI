@@ -10,8 +10,8 @@ Adapters for the identity ports used by the self-scoped Profile API (issue #409)
 - `CognitoIdentityDirectory` - real adapter over the provider's admin API;
   client, user pool id, clock, TTL and code sender are injected by composition.
 - `DevelopmentIdentityDirectory` - development-only in-memory fake.
-- `SesVerificationCodeSender` - real one-time-code delivery through injected SES.
-- `DevelopmentVerificationCodeSender` - development-only recording fake.
+- `SesVerificationCodeSender` - real one-time-code and invitation delivery through injected SES.
+- `DevelopmentVerificationCodeSender` - development-only recording fake for both.
 
 **Does not belong here:**
 - HTTP routing or validation copy (entrypoints).

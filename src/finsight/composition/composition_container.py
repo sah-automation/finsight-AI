@@ -14,6 +14,7 @@ class CompositionContainer:
         company_repository: Any = None,
         user_repository: Any = None,
         identity_directory: Any = None,
+        verification_code_sender: Any = None,
         partition_manager: Any = None,
         partition_metadata_repository: Any = None,
         job_repository: Any = None,
@@ -92,6 +93,11 @@ class CompositionContainer:
         self.user_repository = user_repository
         self.identity_directory = (
             identity_directory if identity_directory is not None else deps.get('identity_directory')
+        )
+        self.verification_code_sender = (
+            verification_code_sender
+            if verification_code_sender is not None
+            else deps.get('verification_code_sender')
         )
         self.partition_manager = partition_manager
         self.partition_gateway = partition_manager

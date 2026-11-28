@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import HTTPException
 
@@ -17,6 +17,7 @@ from .user_response import UserResponse
 
 if TYPE_CHECKING:
     from finsight.domain.ports.user_repository import UserRepository
+    from finsight.domain.ports.verification_code_sender import VerificationCodeSender
 
     from .api_principal import ApiPrincipal
 
@@ -77,6 +78,15 @@ def _get_user_repo() -> UserRepository:
     if repo is None:
         raise HTTPException(status_code=500, detail='User repository not configured.')
     return repo  # type: ignore[no-any-return]
+
+
+def _get_email_sender() -> VerificationCodeSender:
+    """Get the email delivery port from the container."""
+    container = get_container()
+    sender = getattr(container, 'verification_code_sender', None)
+    if sender is None:
+        raise HTTPException(status_code=500, detail='Email delivery is not configured.')
+    return cast('VerificationCodeSender', sender)
 
 
 def _get_seat_limits(config: Any) -> tuple[int, dict[str, int]]:
