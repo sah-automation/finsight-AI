@@ -26,11 +26,6 @@ class IdentityDirectory(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    async def find_identity_id_by_email(self, company_id: CompanyId, email: str) -> str | None:
-        """Find an identity id by a current (verified) email address."""
-        raise NotImplementedError
-
-    @abstractmethod
     async def set_name(
         self, company_id: CompanyId, identity_id: str, name: str
     ) -> IdentityAttributes:

@@ -9,9 +9,11 @@ from finsight.core.errors import ConfigError
 
 if TYPE_CHECKING:
     from finsight.domain.ports.identity_directory import IdentityDirectory
+    from finsight.domain.ports.verification_code_sender import VerificationCodeSender
 
 _COGNITO = 'cognito'
 _DEVELOPMENT = 'development'
+_PRODUCTION = 'production'
 
 
 def _switch_value(config: Any) -> str:
@@ -33,13 +35,43 @@ def _cognito_config(config: Any) -> tuple[str, str]:
     return str(user_pool_id), str(region)
 
 
-def _cognito_client(region: str) -> Any:
-    """Create the injected provider client without reading config directly."""
+def _profile_config(config: Any) -> tuple[int, str]:
+    """Return code TTL and the verified sender address from typed config."""
+    profile = getattr(config, 'profile', None)
+    ttl = getattr(profile, 'code_ttl_seconds', None)
+    source = getattr(profile, 'email_source_address', None)
+    if not isinstance(ttl, int) or not source:
+        raise ConfigError(
+            'Profile delivery requires profile.code_ttl_seconds and profile.email_source_address.'
+        )
+    return ttl, str(source)
+
+
+def _environment(config: Any) -> str:
+    app = getattr(config, 'app', None)
+    return str(getattr(app, 'environment', ''))
+
+
+def _aws_client(module_name: str, region: str) -> Any:
+    """Create an injected AWS client without reading config or env directly."""
     try:
-        import boto3  # type: ignore[import-untyped]
+        boto3 = importlib.import_module('boto3')
     except ImportError as exc:  # pragma: no cover - boto3 is a runtime dependency
-        raise ConfigError('boto3 is required for the Cognito identity directory.') from exc
-    return boto3.client('cognito-idp', region_name=region)
+        raise ConfigError(f'boto3 is required for {module_name}.') from exc
+    return boto3.client(module_name, region_name=region)
+
+
+def _code_sender(config: Any, module: Any, value: str, region: str) -> VerificationCodeSender:
+    """Select the code-delivery adapter that matches the directory switch."""
+    _, source = _profile_config(config)
+    if value == _DEVELOPMENT:
+        if _environment(config) == _PRODUCTION:
+            raise ConfigError('The development identity directory cannot run in production.')
+        return cast('VerificationCodeSender', module.DevelopmentVerificationCodeSender())
+    return cast(
+        'VerificationCodeSender',
+        module.SesVerificationCodeSender(client=_aws_client('ses', region), source_email=source),
+    )
 
 
 def build_identity_directory(config: Any) -> IdentityDirectory:
@@ -48,14 +80,24 @@ def build_identity_directory(config: Any) -> IdentityDirectory:
     # remains intact (only direct imports are checked).
     module = importlib.import_module('finsight.adapters.identity')
     value = _switch_value(config)
+    ttl, _ = _profile_config(config)
     if value == _DEVELOPMENT:
-        return cast('IdentityDirectory', module.DevelopmentIdentityDirectory())
+        return cast(
+            'IdentityDirectory',
+            module.DevelopmentIdentityDirectory(
+                code_sender=_code_sender(config, module, value, ''),
+                code_ttl_seconds=ttl,
+            ),
+        )
     if value == _COGNITO:
         user_pool_id, region = _cognito_config(config)
         return cast(
             'IdentityDirectory',
             module.CognitoIdentityDirectory(
-                client=_cognito_client(region), user_pool_id=user_pool_id
+                client=_aws_client('cognito-idp', region),
+                user_pool_id=user_pool_id,
+                code_sender=_code_sender(config, module, value, region),
+                code_ttl_seconds=ttl,
             ),
         )
     raise ConfigError(f'Unknown identity_directory switch value: {value}')

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import secrets
 
@@ -37,3 +38,8 @@ def _validate_code(code: str) -> None:
 
 def _new_code() -> str:
     return f'{secrets.randbelow(1_000_000):06d}'
+
+
+def _code_digest(code: str) -> str:
+    """Hash a code so provider state never holds the secret in plain text."""
+    return hashlib.sha256(code.encode('utf-8')).hexdigest()

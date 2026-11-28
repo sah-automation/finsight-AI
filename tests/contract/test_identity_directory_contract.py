@@ -80,7 +80,7 @@ class _Clock:
 class _RecordingCodeSender:
     sent: list[tuple[str, str, int]] = field(default_factory=list)
 
-    def send(self, *, email: str, code: str, expires_in_seconds: int) -> None:
+    async def send(self, *, email: str, code: str, expires_in_seconds: int) -> None:
         self.sent.append((email, code, expires_in_seconds))
 
 
@@ -140,10 +140,6 @@ class TestIdentityDirectoryContract:
 
         assert updated.name == 'Alice Example'
         assert (await directory.get_attributes(COMPANY, IDENTITY)).name == 'Alice Example'
-
-    async def test_find_identity_by_email(self, directory: IdentityDirectory) -> None:
-        assert await directory.find_identity_id_by_email(COMPANY, ALICE) == IDENTITY
-        assert await directory.find_identity_id_by_email(COMPANY, NEW_EMAIL) is None
 
     async def test_email_change_is_pending_until_verified(
         self, directory: IdentityDirectory

@@ -35,17 +35,6 @@ async def _audit_change(
     )
 
 
-async def _audit_many(
-    ports: _ProfilePorts,
-    company_id: CompanyId,
-    user: User,
-    actions: list[tuple[str, str]],
-) -> None:
-    """Append several committed changes in order."""
-    for action, field in actions:
-        await _audit_change(ports, company_id, user, action, field)
-
-
 def _as_text(value: Any) -> str:
     """Normalize a metadata value without logging it."""
     return str(value) if value is not None else ''

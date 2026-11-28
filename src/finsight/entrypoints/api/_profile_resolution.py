@@ -6,12 +6,15 @@ from typing import TYPE_CHECKING, cast
 
 from fastapi import HTTPException
 
+from finsight.core.logging import get_logger
 from finsight.core.types import CompanyId, UserId
 
 from ._profile_validation import _profile_errors
 from ._shared import _await
 from .profile_response import ProfileResponse
 from .user_helpers import ROLE_NAMES
+
+_LOGGER = get_logger(__name__)
 
 if TYPE_CHECKING:
     from finsight.domain.entities.user import User
@@ -51,7 +54,8 @@ async def _photo_url(ports: _ProfilePorts, company_id: CompanyId, key: str) -> s
         presigned = await _await(
             ports.object_storage.generate_presigned_download_url(company_id, key)
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
+        _LOGGER.warning('Unable to render the profile photo URL.', exc_info=True)
         return None
     return getattr(presigned, 'url', None) or (str(presigned) or None)
 

@@ -843,6 +843,28 @@ Proposed permissions (confirm with the client):
 
 **Rollback:** revert the permissions file in a pull request. No data change.
 
+### 5.30 Identity directory for the Profile API
+
+| | Pilot | Standard |
+|---|---|---|
+| Setting | `switches.identity_directory: development` | `switches.identity_directory: cognito` |
+| Effect | In-memory users and recorded code delivery | Cognito admin API with SES code delivery |
+
+**Code rules**
+- The switch is read from typed config only. A missing or unknown value fails startup.
+- `development` is never selectable when `app.environment` is `production`.
+- Both adapters satisfy `tests/contract/test_identity_directory_contract.py`; both
+  senders satisfy `tests/contract/test_verification_code_sender_contract.py`.
+- Codes and pending-email state for the Cognito path live in provider attributes,
+  never in Lambda memory. Codes, email addresses and photo bytes are never logged.
+
+**Owner:** the Identity team owns the switch and the SES sender identity.
+**Test:** `make config-check`, `pytest tests/unit/switches/test_identity_directory_switch.py`,
+and both shared contract suites.
+**Rollback:** set `switches.identity_directory` back to the prior value and deploy.
+Changing the directory does not migrate identity data; a pending email change is
+kept in the provider and can be re-requested by the user.
+
 ---
 
 ## 6. Latency targets and budget

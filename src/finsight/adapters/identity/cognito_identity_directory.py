@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+import time
 from typing import TYPE_CHECKING, Any
 
 from finsight.core.errors import AuthenticationError, CognitoError, ValidationError
@@ -13,6 +14,7 @@ from finsight.domain.value_objects.identity_attributes import IdentityAttributes
 from ._identity_validation import (
     CODE_ERROR,
     EMAIL_ERROR,
+    _code_digest,
     _new_code,
     _validate_code,
     _validate_email,
@@ -20,24 +22,41 @@ from ._identity_validation import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from finsight.core.types import CompanyId
+    from finsight.domain.ports.verification_code_sender import VerificationCodeSender
 
 _PENDING_ATTRIBUTE = 'custom:pending_email'
+_DIGEST_ATTRIBUTE = 'custom:pending_code_digest'
+_EXPIRES_ATTRIBUTE = 'custom:pending_code_expires_at'
 
 
 class CognitoIdentityDirectory(IdentityDirectory):
     """Identity directory backed by the provider's admin API.
 
-    Configuration and the provider client are injected by composition; this
-    module never reads configuration or the environment directly. The code
-    itself stays local to the adapter and is never written to the provider.
+    Configuration, client, clock and code sender are injected by composition;
+    this module never reads configuration or the environment directly. Pending
+    code state lives in the provider, so a cold Lambda never loses a challenge.
     """
 
-    def __init__(self, *, client: Any, user_pool_id: str, code_ttl_seconds: int = 600) -> None:
+    def __init__(
+        self,
+        *,
+        client: Any,
+        user_pool_id: str,
+        code_sender: VerificationCodeSender,
+        clock: Callable[[], float] | None = None,
+        code_ttl_seconds: int = 600,
+    ) -> None:
         self._client = client
         self._user_pool_id = user_pool_id
         self._code_ttl_seconds = code_ttl_seconds
-        self._codes: dict[str, tuple[str, str]] = {}
+        self._code_sender = code_sender
+        self._clock: Callable[[], float] = clock or time.time
+
+    def _now(self) -> float:
+        return float(self._clock())
 
     def _get_attributes(self, identity_id: str) -> dict[str, str]:
         try:
@@ -70,20 +89,6 @@ class CognitoIdentityDirectory(IdentityDirectory):
             pending_email=values.get(_PENDING_ATTRIBUTE) or None,
         )
 
-    async def find_identity_id_by_email(self, company_id: CompanyId, email: str) -> str | None:
-        normalized = _validate_email(email)
-        try:
-            response = self._client.list_users(
-                UserPoolId=self._user_pool_id, Filter=f'email="{normalized}"'
-            )
-        except Exception as exc:
-            raise CognitoError(f'Unable to search identities: {exc}') from exc
-        for user in response.get('Users', []):
-            values = {item['Name']: item['Value'] for item in user.get('Attributes', [])}
-            if values.get('email', '').lower() == normalized.lower():
-                return values.get('sub')
-        return None
-
     async def set_name(
         self, company_id: CompanyId, identity_id: str, name: str
     ) -> IdentityAttributes:
@@ -98,24 +103,43 @@ class CognitoIdentityDirectory(IdentityDirectory):
         if new_email.lower() == current.email.lower():
             raise ValidationError(EMAIL_ERROR)
         code = _new_code()
-        self._codes[identity_id] = (code, new_email)
-        self._update_attributes(identity_id, {_PENDING_ATTRIBUTE: new_email})
-        return EmailChangeChallenge(code=code, expires_in_seconds=self._code_ttl_seconds)
+        expires_at = self._now() + self._code_ttl_seconds
+        self._update_attributes(
+            identity_id,
+            {
+                _PENDING_ATTRIBUTE: new_email,
+                _DIGEST_ATTRIBUTE: _code_digest(code),
+                _EXPIRES_ATTRIBUTE: str(expires_at),
+            },
+        )
+        challenge = EmailChangeChallenge(code=code, expires_in_seconds=self._code_ttl_seconds)
+        await self._code_sender.send(
+            email=new_email, code=challenge.code, expires_in_seconds=challenge.expires_in_seconds
+        )
+        return challenge
 
     async def verify_email_change(
         self, company_id: CompanyId, identity_id: str, code: str
     ) -> IdentityAttributes:
         _validate_code(code)
-        pending = self._codes.get(identity_id)
-        if pending is None or not secrets.compare_digest(pending[0], code.strip()):
+        values = self._get_attributes(identity_id)
+        stored = values.get(_DIGEST_ATTRIBUTE)
+        if not stored or not secrets.compare_digest(stored, _code_digest(code)):
+            raise ValidationError(CODE_ERROR)
+        try:
+            expires_at = float(values.get(_EXPIRES_ATTRIBUTE, '0'))
+        except ValueError as exc:
+            raise ValidationError(CODE_ERROR) from exc
+        if expires_at <= self._now():
             raise ValidationError(CODE_ERROR)
         self._update_attributes(
             identity_id,
             {
-                'email': pending[1],
+                'email': values.get(_PENDING_ATTRIBUTE, ''),
                 'email_verified': 'true',
                 _PENDING_ATTRIBUTE: '',
+                _DIGEST_ATTRIBUTE: '',
+                _EXPIRES_ATTRIBUTE: '',
             },
         )
-        del self._codes[identity_id]
         return await self.get_attributes(company_id, identity_id)

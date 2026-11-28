@@ -57,12 +57,6 @@ class _FakeIdentityDirectory:
         pending = self.pending.get(identity_id)
         return replace(attributes, pending_email=pending[1] if pending else None)
 
-    async def find_identity_id_by_email(self, company_id: Any, email: str) -> str | None:
-        for identity_id, attributes in self.attributes.items():
-            if attributes.email.lower() == email.lower():
-                return identity_id
-        return None
-
     async def set_name(self, company_id: Any, identity_id: str, name: str) -> IdentityAttributes:
         text = name.strip()
         if not text or len(text) > 100:
@@ -228,7 +222,7 @@ def _client(
             user_repository=repository or _FakeUserRepository(),
             object_storage=storage or _FakeObjectStorage(),
             audit_log=audit or _FakeAuditLog(),
-            companies=_FakeCompanyRepository(),
+            company_repository=_FakeCompanyRepository(),
         ),
     )
     app = FastAPI()

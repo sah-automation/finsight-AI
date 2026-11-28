@@ -5,9 +5,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from finsight.composition.container import get_container
+from finsight.core.logging import get_logger
 
 from ._current_user_0 import _get
 from ._shared import _await
+
+_LOGGER = get_logger(__name__)
 
 if TYPE_CHECKING:
     from finsight.domain.entities.user import User
@@ -77,9 +80,9 @@ async def _profile_fields(
         if photo is None:
             user = await _user_for(container, company_id, identity_id, email)
             photo = await _photo_url(container, company_id, user)
-    except Exception:  # noqa: BLE001, S110
+    except Exception:
         # Optional enrichment must never turn a successful sign-in into an error.
-        pass
+        _LOGGER.warning('Current-user profile enrichment failed.', exc_info=True)
     return name, email, photo
 
 

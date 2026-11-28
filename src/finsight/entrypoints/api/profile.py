@@ -66,8 +66,9 @@ def _ports() -> _ProfilePorts:
             container, 'object_storage', error='Object storage not configured.'
         ),
         audit_log=_get_port(container, 'audit_log', error='Audit log not configured.'),
-        companies=getattr(container, 'companies', None)
-        or getattr(container, 'company_repository', None),
+        companies=_get_port(
+            container, 'company_repository', error='Company repository not configured.'
+        ),
     )
 
 
