@@ -1,73 +1,136 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { API_BASE_PATH } from '@/lib/api/client';
-import { messages } from '@/lib/messages';
+import type { components } from '@/generated/api';
+import { api } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { devMockAudit } from '@/lib/dev-mock-dashboard';
+import { messages } from '@/lib/messages';
 
 export interface PaneAuditProps {
   permissions: readonly string[];
 }
 
-interface AuditEntry {
-  actor: string;
+type AuditEntry = components['schemas']['AuditLogEntryResponse'];
+type AuditPage = components['schemas']['AuditLogPageResponse'];
+
+interface AuditFilters {
+  query: string;
   action: string;
-  resource: string;
-  detail: string;
-  timestamp: string;
+}
+
+const PAGE_SIZE = 8;
+
+/** One bounded page, requested from the API rather than sliced in the browser. */
+async function fetchAuditPage(
+  filters: AuditFilters,
+  cursor?: string,
+): Promise<AuditPage> {
+  const result = await api.GET('/audit-logs', {
+    params: {
+      query: {
+        query: filters.query || undefined,
+        action: filters.action ? [filters.action] : undefined,
+        limit: PAGE_SIZE,
+        cursor,
+      },
+    },
+  });
+  if (result.data) return result.data;
+
+  // The snapshot environment has no backend. The development seed keeps the
+  // approved pane reviewable; production shows the failure state instead.
+  const seeded = devMockAudit();
+  if (seeded) {
+    return { contract_version: 1, items: seeded, next_cursor: null };
+  }
+  throw new Error('audit log unavailable');
+}
+
+async function fetchAuditActions(): Promise<string[]> {
+  const result = await api.GET('/audit-logs/actions');
+  if (result.data) return result.data.actions;
+  const seeded = devMockAudit();
+  return seeded ? Array.from(new Set(seeded.map((e) => e.action))).sort() : [];
+}
+
+function timestamp(value: string): string {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(parsed);
 }
 
 export function PaneAudit({ permissions }: PaneAuditProps) {
   void permissions;
-  const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [query, setQuery] = useState('');
-  const [actionFilter, setActionFilter] = useState('');
-  const [shown, setShown] = useState(8);
+  const [action, setAction] = useState('');
+  const [items, setItems] = useState<AuditEntry[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [actionOptions, setActionOptions] = useState<string[]>([]);
-
-  const load = useCallback(async () => {
-    try {
-      const response = await fetch(`${API_BASE_PATH}/audit-logs`, {
-        method: 'GET',
-        credentials: 'same-origin',
-        headers: { Accept: 'application/json' },
-      });
-      if (!response.ok) throw new Error('failed');
-      const body = (await response.json()) as {
-        contract_version: number;
-        items: AuditEntry[];
-        next_cursor: string | null;
-      };
-      setEntries(body.items);
-      setActionOptions(
-        Array.from(new Set(body.items.map((e) => e.action))).sort(),
-      );
-    } catch {
-      const seeded = devMockAudit();
-      if (seeded) {
-        setEntries(seeded);
-        setActionOptions(
-          Array.from(new Set(seeded.map((e) => e.action))).sort(),
-        );
-      }
-    }
-  }, []);
+  const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState<string | null>(null);
+  const requestRef = useRef(0);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load();
-  }, [load]);
+    const token = ++requestRef.current;
+    void (async () => {
+      try {
+        const page = await fetchAuditPage({ query, action });
+        if (token !== requestRef.current) return;
+        setItems(page.items);
+        setNextCursor(page.next_cursor);
+        setFailure(null);
+      } catch {
+        if (token !== requestRef.current) return;
+        setItems([]);
+        setNextCursor(null);
+        setFailure(messages.results.temporarilyUnavailable);
+      } finally {
+        if (token === requestRef.current) setLoading(false);
+      }
+    })();
+  }, [query, action]);
 
-  const filtered = entries.filter(
-    (e) =>
-      (!actionFilter || e.action === actionFilter) &&
-      (!query ||
-        (e.actor + e.resource + e.detail).toLowerCase().includes(query.toLowerCase())),
-  );
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const values = await fetchAuditActions();
+        if (active) setActionOptions(values);
+      } catch {
+        if (active) setActionOptions([]);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loading) return;
+    const token = requestRef.current;
+    setLoading(true);
+    try {
+      const page = await fetchAuditPage({ query, action }, nextCursor);
+      if (token !== requestRef.current) return;
+      setItems((current) => [...current, ...page.items]);
+      setNextCursor(page.next_cursor);
+    } catch {
+      if (token === requestRef.current) {
+        setFailure(messages.results.temporarilyUnavailable);
+      }
+    } finally {
+      if (token === requestRef.current) setLoading(false);
+    }
+  }, [action, loading, nextCursor, query]);
 
   return (
     <>
@@ -95,7 +158,7 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
-            setShown(8);
+            setLoading(true);
           }}
         />
         <label className="sr-only" htmlFor="audit-action">
@@ -103,16 +166,16 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
         </label>
         <Select
           id="audit-action"
-          value={actionFilter}
-          onValueChange={(v) => {
-            setActionFilter(v);
-            setShown(8);
+          value={action}
+          onValueChange={(value) => {
+            setAction(value);
+            setLoading(true);
           }}
         >
           <option value="">{messages.settings.audit.action}</option>
-          {actionOptions.map((a) => (
-            <option key={a} value={a}>
-              {a}
+          {actionOptions.map((option) => (
+            <option key={option} value={option}>
+              {option}
             </option>
           ))}
         </Select>
@@ -130,22 +193,24 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
             </tr>
           </thead>
           <tbody>
-            {filtered.slice(0, shown).length === 0 ? (
+            {items.length === 0 ? (
               <tr>
                 <td colSpan={5} className="text-muted text-center">
-                  {messages.settings.audit.noEntries}
+                  {failure ?? messages.settings.audit.noEntries}
                 </td>
               </tr>
             ) : (
-              filtered.slice(0, shown).map((e) => (
-                <tr key={e.timestamp + e.actor + e.action}>
-                  <td>{e.actor}</td>
+              items.map((entry) => (
+                <tr key={entry.id}>
+                  <td>{entry.actor_display_name}</td>
                   <td>
-                    <span className="act">{e.action}</span>
+                    <span className="act">{entry.action}</span>
                   </td>
-                  <td>{e.resource}</td>
-                  <td>{e.detail}</td>
-                  <td className="whitespace-nowrap">{e.timestamp}</td>
+                  <td>{entry.resource_display_text}</td>
+                  <td>{entry.detail_display_text}</td>
+                  <td className="whitespace-nowrap">
+                    {timestamp(entry.created_at)}
+                  </td>
                 </tr>
               ))
             )}
@@ -156,8 +221,8 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
       <div className="actions" style={{ justifyContent: 'center' }}>
         <Button
           variant="secondary"
-          onClick={() => setShown((s) => s + 8)}
-          disabled={filtered.length <= shown}
+          onClick={() => void loadMore()}
+          disabled={!nextCursor || loading}
         >
           {messages.settings.audit.showMore}
         </Button>

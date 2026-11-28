@@ -323,25 +323,36 @@ async function stubPane(page: Page, id: string): Promise<void> {
             contract_version: 1,
             items: [
               {
-                actor: 'Ravi Menon', action: 'document_uploaded',
-                resource: 'Q3 Management Report', detail: 'Uploaded version 2 (48 pages)',
-                timestamp: '2026-10-12T09:00:00Z',
+                id: 'audit-1', actor_id: null, action: 'document.uploaded',
+                resource_type: 'document', resource_id: 'doc-1', detail: {},
+                actor_display_name: 'Ravi Menon',
+                resource_display_text: 'Q3 Management Report',
+                detail_display_text: 'Uploaded version 2 (48 pages)',
+                created_at: '2026-10-12T09:00:00Z',
               },
               {
-                actor: 'Asha Kapoor', action: 'document_uploaded',
-                resource: 'Q3 Cost Breakdown', detail: 'Uploaded version 1 (21 pages)',
-                timestamp: '2026-10-10T09:00:00Z',
+                id: 'audit-2', actor_id: null, action: 'document.uploaded',
+                resource_type: 'document', resource_id: 'doc-2', detail: {},
+                actor_display_name: 'Asha Kapoor',
+                resource_display_text: 'Q3 Cost Breakdown',
+                detail_display_text: 'Uploaded version 1 (21 pages)',
+                created_at: '2026-10-10T09:00:00Z',
               },
               {
-                actor: 'Meera Shah', action: 'user_invited',
-                resource: 'meera.shah@testcompany.com', detail: 'Invited as Audit & Compliance',
-                timestamp: '2026-10-08T09:00:00Z',
+                id: 'audit-3', actor_id: null, action: 'user.invited',
+                resource_type: 'user', resource_id: 'user-4', detail: {},
+                actor_display_name: 'Meera Shah',
+                resource_display_text: 'meera.shah@testcompany.com',
+                detail_display_text: 'Invited as Audit & Compliance',
+                created_at: '2026-10-08T09:00:00Z',
               },
               {
-                actor: 'System', action: 'dashboard_stale',
-                resource: 'Revenue KPI',
-                detail: 'Figure may change after document update',
-                timestamp: '2026-11-25T08:00:00Z',
+                id: 'audit-4', actor_id: null, action: 'dashboard.stale',
+                resource_type: 'kpi', resource_id: 'revenue', detail: {},
+                actor_display_name: 'System',
+                resource_display_text: 'Revenue KPI',
+                detail_display_text: 'Figure may change after document update',
+                created_at: '2026-11-25T08:00:00Z',
               },
             ],
             next_cursor: null,
@@ -601,7 +612,7 @@ test.describe('Settings audit log API integration', () => {
     ).toBe(true);
 
     await page.getByPlaceholder('Search actor, resource or detail').fill('no match');
-    await expect(page.locator('#audit .tw tbody tr')).toContainText('No entries match.');
+    await expect(page.locator('#audit .tw tbody')).toContainText('No entries match.');
   });
 
   test('pane presence follows capabilities, not a role name in the component', async ({ page }) => {
