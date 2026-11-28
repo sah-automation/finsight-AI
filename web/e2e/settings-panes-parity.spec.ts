@@ -629,3 +629,330 @@ test.describe('Settings audit log API integration', () => {
     await expect(page.getByRole('link', { name: 'Audit log', exact: true })).toHaveCount(0);
   });
 });
+
+type UserItem = {
+  user_id: string;
+  email: string;
+  role: string;
+  role_name: string;
+  mfa_status: string;
+  status: string;
+  last_active: string | null;
+  is_current_user: boolean;
+};
+
+function userItem(overrides: Partial<UserItem> = {}): UserItem {
+  return {
+    user_id: 'u-1',
+    email: 'alice@example.com',
+    role: 'system_admin',
+    role_name: 'System Admin',
+    mfa_status: 'enabled',
+    status: 'active',
+    last_active: '2026-11-25T09:00:00Z',
+    is_current_user: true,
+    ...overrides,
+  };
+}
+
+function userList(items: UserItem[], overrides: Record<string, unknown> = {}) {
+  return {
+    contract_version: 1,
+    items,
+    seat_limit: 10,
+    seat_usage: items.length,
+    role_limits: {
+      executive_leadership: 3,
+      corporate_finance_planners: 4,
+      audit_compliance: 2,
+      system_admin: 1,
+    },
+    ...overrides,
+  };
+}
+
+function userResponse(item: UserItem) {
+  return { contract_version: 1, ...item };
+}
+
+function deferred() {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
+async function openRowMenu(page: Page, email: string): Promise<void> {
+  const row = page.locator('#users tbody tr').filter({ hasText: email });
+  await row.locator('button[aria-haspopup="menu"]').click();
+  await expect(page.getByRole('menu')).toBeVisible();
+}
+
+test.describe('Settings users API integration', () => {
+  test('invites through the API and renders the row only after the response', async ({ page }) => {
+    await signIn(page);
+    let items = [
+      userItem(),
+      userItem({
+        user_id: 'u-2',
+        email: 'bob@example.com',
+        role: 'executive_leadership',
+        role_name: 'Executive Leadership',
+        is_current_user: false,
+      }),
+      userItem({
+        user_id: 'u-3',
+        email: 'carol@example.com',
+        role: 'audit_compliance',
+        role_name: 'Audit & Compliance',
+        mfa_status: 'not_set_up',
+        status: 'invited',
+        last_active: null,
+        is_current_user: false,
+      }),
+    ];
+    const posted: Record<string, unknown>[] = [];
+    const inviteGate = deferred();
+    await routePath(page, '/api/backend/users', async (route) => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill(jsonBody(userList(items)));
+      }
+      if (route.request().method() === 'POST') {
+        posted.push(route.request().postDataJSON() as Record<string, unknown>);
+        await inviteGate.promise;
+        const created = userItem({
+          user_id: 'u-4',
+          email: 'new.user@example.com',
+          role: 'audit_compliance',
+          role_name: 'Audit & Compliance',
+          mfa_status: 'not_set_up',
+          status: 'invited',
+          last_active: null,
+          is_current_user: false,
+        });
+        items = [...items, created];
+        return route.fulfill(jsonBody(userResponse(created), 201));
+      }
+      return route.continue();
+    });
+
+    await page.goto(`${BASE_URL}/settings#users`);
+    await expect(page.locator('#users tbody tr')).toHaveCount(3, { timeout: 15_000 });
+    await expect(page.locator('#users .ph .d')).toHaveText('3 of 10 users');
+    const auditSeat = page.locator('#users .seats .seat').filter({ hasText: 'Audit & Compliance' });
+    await expect(auditSeat).toContainText('1 of 2');
+
+    await page.getByRole('button', { name: 'Invite user' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox').fill('new.user@example.com');
+    await dialog.getByRole('combobox').selectOption('audit_compliance');
+    await dialog.getByRole('button', { name: 'Send invite' }).click();
+
+    await expect.poll(() => posted.length).toBe(1);
+    await expect(page.locator('#users tbody')).not.toContainText('new.user@example.com');
+    inviteGate.release();
+    await expect(page.locator('#users tbody')).toContainText('new.user@example.com');
+    expect(posted[0]).toEqual({ email: 'new.user@example.com', role: 'audit_compliance' });
+    await expect(page.locator('.saved[role="status"]')).toContainText(
+      'Invite sent to new.user@example.com.',
+    );
+    await expect(page.locator('#users .ph .d')).toHaveText('4 of 10 users');
+    await expect(auditSeat).toContainText('2 of 2');
+  });
+
+  test('limit failures show approved feedback and leave no phantom row', async ({ page }) => {
+    await signIn(page);
+    const items = [userItem()];
+    let attempts = 0;
+    await routePath(page, '/api/backend/users', async (route) => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill(jsonBody(userList(items)));
+      }
+      attempts += 1;
+      const detail =
+        attempts === 1
+          ? 'Maximum seat limit of 10 reached. Cannot invite more users.'
+          : 'Role limit of 2 for Audit & Compliance reached.';
+      return route.fulfill(jsonBody({ detail }, 409));
+    });
+
+    await page.goto(`${BASE_URL}/settings#users`);
+    await expect(page.locator('#users tbody tr')).toHaveCount(1, { timeout: 15_000 });
+    await page.getByRole('button', { name: 'Invite user' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox').fill('seat.full@example.com');
+    await dialog.getByRole('combobox').selectOption('audit_compliance');
+    await dialog.getByRole('button', { name: 'Send invite' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('Maximum reached.');
+
+    await dialog.getByRole('textbox').fill('role.full@example.com');
+    await dialog.getByRole('button', { name: 'Send invite' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText(
+      'Audit & Compliance is full. Choose another role.',
+    );
+    expect(attempts).toBe(2);
+    await expect(page.locator('#users tbody')).not.toContainText('@example.com');
+    await expect(page.locator('#users tbody')).toContainText('alice@example.com');
+  });
+
+  test('row menu actions call the API, refresh rows and show approved toasts', async ({
+    page,
+  }) => {
+    await signIn(page);
+    const alice = userItem();
+    const bob = userItem({
+      user_id: 'u-2',
+      email: 'bob@example.com',
+      role: 'executive_leadership',
+      role_name: 'Executive Leadership',
+      is_current_user: false,
+    });
+    const carol = userItem({
+      user_id: 'u-3',
+      email: 'carol@example.com',
+      role: 'audit_compliance',
+      role_name: 'Audit & Compliance',
+      mfa_status: 'not_set_up',
+      status: 'invited',
+      last_active: null,
+      is_current_user: false,
+    });
+    let items = [alice, bob, carol];
+    const changes: Record<string, unknown>[] = [];
+    let resetCount = 0;
+    let resendCount = 0;
+    let deactivateCount = 0;
+
+    await routePath(page, '/api/backend/users', (route) =>
+      route.fulfill(jsonBody(userList(items))),
+    );
+    await routePath(page, '/api/backend/users/u-2', async (route) => {
+      const method = route.request().method();
+      if (method === 'PATCH') {
+        const body = route.request().postDataJSON() as Record<string, unknown>;
+        changes.push(body);
+        if (body.role) {
+          items = items.map((item) =>
+            item.user_id === 'u-2'
+              ? { ...item, role: String(body.role), role_name: 'Corporate Finance & Planners' }
+              : item,
+          );
+        }
+        if (body.status) {
+          items = items.map((item) =>
+            item.user_id === 'u-2' ? { ...item, status: String(body.status) } : item,
+          );
+        }
+        return route.fulfill(jsonBody(userResponse(items[1]!)));
+      }
+      deactivateCount += 1;
+      items = items.map((item) =>
+        item.user_id === 'u-2' ? { ...item, status: 'inactive' } : item,
+      );
+      return route.fulfill({ status: 204 });
+    });
+    await routePath(page, '/api/backend/users/u-2/reset-mfa', async (route) => {
+      resetCount += 1;
+      items = items.map((item) =>
+        item.user_id === 'u-2' ? { ...item, mfa_status: 'required_not_setup' } : item,
+      );
+      return route.fulfill(
+        jsonBody({
+          contract_version: 1,
+          message: 'MFA has been reset.',
+          requires_setup_at_next_signin: true,
+        }),
+      );
+    });
+    await routePath(page, '/api/backend/users/u-3/resend-invite', async (route) => {
+      resendCount += 1;
+      return route.fulfill({ status: 204 });
+    });
+
+    await page.goto(`${BASE_URL}/settings#users`);
+    await expect(page.locator('#users tbody tr')).toHaveCount(3, { timeout: 15_000 });
+    const toast = page.locator('.saved[role="status"]');
+    const bobRow = page.locator('#users tbody tr').filter({ hasText: 'bob@example.com' });
+
+    await openRowMenu(page, 'bob@example.com');
+    await page.getByRole('menuitem', { name: 'Edit user' }).click();
+    await page.getByRole('dialog').getByRole('combobox').selectOption('corporate_finance_planners');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save changes' }).click();
+    await expect(toast).toContainText('Role updated. It takes effect within 60 seconds.');
+    await expect(bobRow).toContainText('Corporate Finance & Planners');
+    expect(changes[0]).toEqual({ role: 'corporate_finance_planners' });
+
+    await openRowMenu(page, 'bob@example.com');
+    await page.getByRole('menuitem', { name: 'Reset MFA' }).click();
+    await expect(page.getByRole('dialog')).toContainText(
+      'bob will set up multi-factor sign-in again at their next sign in.',
+    );
+    await page.getByRole('dialog').getByRole('button', { name: 'Reset MFA' }).click();
+    await expect(toast).toContainText('MFA reset for bob.');
+    await expect(bobRow).toContainText('Required, not set up');
+    expect(resetCount).toBe(1);
+
+    await openRowMenu(page, 'carol@example.com');
+    await page.getByRole('menuitem', { name: 'Resend invite' }).click();
+    await expect(toast).toContainText('Invitation resent to carol@example.com.');
+    expect(resendCount).toBe(1);
+
+    await openRowMenu(page, 'bob@example.com');
+    await page.getByRole('menuitem', { name: 'Deactivate' }).click();
+    await expect(page.getByRole('dialog')).toContainText(
+      'bob will lose access within 60 seconds. Their past activity stays in the audit log.',
+    );
+    await page.getByRole('dialog').getByRole('button', { name: 'Deactivate' }).click();
+    await expect(toast).toContainText('User deactivated.');
+    await expect(bobRow).toContainText('Inactive');
+    expect(deactivateCount).toBe(1);
+
+    await openRowMenu(page, 'bob@example.com');
+    await page.getByRole('menuitem', { name: 'Reactivate' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Reactivate' }).click();
+    await expect(toast).toContainText('User reactivated.');
+    await expect(bobRow).toContainText('Active');
+    expect(changes[1]).toEqual({ status: 'active' });
+  });
+
+  test('row actions are unavailable while a request is in flight', async ({ page }) => {
+    await signIn(page);
+    const items = [
+      userItem(),
+      userItem({
+        user_id: 'u-3',
+        email: 'carol@example.com',
+        role: 'audit_compliance',
+        role_name: 'Audit & Compliance',
+        mfa_status: 'not_set_up',
+        status: 'invited',
+        last_active: null,
+        is_current_user: false,
+      }),
+    ];
+    const gate = deferred();
+    await routePath(page, '/api/backend/users', (route) =>
+      route.fulfill(jsonBody(userList(items))),
+    );
+    await routePath(page, '/api/backend/users/u-3/resend-invite', async (route) => {
+      await gate.promise;
+      return route.fulfill({ status: 204 });
+    });
+
+    await page.goto(`${BASE_URL}/settings#users`);
+    await expect(page.locator('#users tbody tr')).toHaveCount(2, { timeout: 15_000 });
+    await openRowMenu(page, 'carol@example.com');
+    await page.getByRole('menuitem', { name: 'Resend invite' }).click();
+    const menuItems = page.getByRole('menuitem');
+    expect(await menuItems.count()).toBeGreaterThan(0);
+    for (const item of await menuItems.all()) {
+      await expect(item).toBeDisabled();
+    }
+    await expect(page.getByRole('button', { name: 'Invite user' })).toBeDisabled();
+    gate.release();
+    await expect(page.locator('.saved[role="status"]')).toContainText(
+      'Invitation resent to carol@example.com.',
+    );
+  });
+});
