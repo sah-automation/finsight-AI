@@ -46,11 +46,16 @@ class PostgresNotificationPreferences(NotificationPreferencesPort, BaseRepositor
         return list(getattr(self._config.notifications, 'event_types', []))
 
     def _row_to_preference(self, row: Any) -> NotificationPreference:
-        """Convert a database row to a NotificationPreference."""
+        """Convert a database row to a NotificationPreference.
+
+        ``asyncpg`` rows returned through SQLAlchemy are positional tuples, not
+        mappings, so column access is by index matching the function's RETURN
+        column order: event_type, email_enabled, push_enabled, updated_at.
+        """
         return NotificationPreference(
-            event_type=row['event_type'],
-            email_enabled=row['email_enabled'],
-            push_enabled=row['push_enabled'],
+            event_type=row[0],
+            email_enabled=row[1],
+            push_enabled=row[2],
         )
 
     async def _set_tenant(self, tenant: str) -> None:
