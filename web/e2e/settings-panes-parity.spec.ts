@@ -243,8 +243,8 @@ function routePath(
   page: Page,
   pathname: string,
   handler: (route: import('@playwright/test').Route) => Promise<void>,
-) {
-  page.route(
+): ReturnType<Page['route']> {
+  return page.route(
     (arg) => {
       const url = String(arg);
       return url.includes(pathname) && !url.includes(`${pathname}/`);
@@ -260,8 +260,8 @@ function jsonBody(body: unknown, status = 200) {
 /** Registers a JSON route matched by URL substring. In Playwright 1.65 the
    route matcher argument stringifies to the request URL, so `String(arg)` is
    the reliable way to read it (route.request() is not exposed here). */
-function routeByPath(page: Page, path: string, body: unknown) {
-  page.route(
+function routeByPath(page: Page, path: string, body: unknown): ReturnType<Page['route']> {
+  return page.route(
     (arg) => {
       try { return String(arg).includes(path); } catch { return false; }
     },
@@ -363,18 +363,18 @@ async function stubPane(page: Page, id: string): Promise<void> {
       void route.continue();
     });
   } else if (id === 'cost') {
-    routeByPath(page, '/api/backend/cost/summary', { contract_version: 1, month: '2026-11', total_usd: '38.42', budget_usd: '50.00', budget_used_pct: 77, currency: 'USD' });
-    routeByPath(page, '/api/backend/cost/budget', { contract_version: 1, month: '2026-11', monthly_budget_usd: '50.00', current_spend_usd: '38.42', remaining_usd: '11.58', percent_used: 77, is_over_budget: false, reconcile_tolerance_percent: 10 });
-    routeByPath(page, '/api/backend/cost/by-service', { contract_version: 1, month: '2026-11', total_usd: '38.42', items: [
+    void routeByPath(page, '/api/backend/cost/summary', { contract_version: 1, month: '2026-11', total_usd: '38.42', budget_usd: '50.00', budget_used_pct: 77, currency: 'USD' });
+    void routeByPath(page, '/api/backend/cost/budget', { contract_version: 1, month: '2026-11', monthly_budget_usd: '50.00', current_spend_usd: '38.42', remaining_usd: '11.58', percent_used: 77, is_over_budget: false, reconcile_tolerance_percent: 10 });
+    void routeByPath(page, '/api/backend/cost/by-service', { contract_version: 1, month: '2026-11', total_usd: '38.42', items: [
       { service: 'Model inference', usage: '12,840 calls', cost_usd: '22.10', share_pct: 57.6 },
       { service: 'Document reading', usage: '96 docs', cost_usd: '9.60', share_pct: 25.0 },
       { service: 'Hosting', usage: '730 hours', cost_usd: '6.72', share_pct: 17.5 },
     ] });
-    routeByPath(page, '/api/backend/cost/by-model', { contract_version: 1, month: '2026-11', total_usd: '38.42', items: [
+    void routeByPath(page, '/api/backend/cost/by-model', { contract_version: 1, month: '2026-11', total_usd: '38.42', items: [
       { model: 'gpt-4o', used_for: 'Reasoning, chart generation', calls: '8,420', tokens_in: 12400000, tokens_out: 3100000, cost_usd: '15.80' },
       { model: 'claude-3-5-sonnet', used_for: 'Document extraction', calls: '3,100', tokens_in: 6200000, tokens_out: 1500000, cost_usd: '6.30' },
     ] });
-    routeByPath(page, '/api/backend/cost/daily', { contract_version: 1, month: '2026-11', items: [
+    void routeByPath(page, '/api/backend/cost/daily', { contract_version: 1, month: '2026-11', items: [
       { date: '2026-11-01', cost_usd: '1.42' }, { date: '2026-11-02', cost_usd: '2.10' },
       { date: '2026-11-03', cost_usd: '1.85' }, { date: '2026-11-04', cost_usd: '2.30' }, { date: '2026-11-05', cost_usd: '1.95' },
     ] });
@@ -505,8 +505,6 @@ function auditPage(items: ReturnType<typeof auditRow>[], nextCursor: string | nu
 
 test.describe('Settings audit log API integration', () => {
   test('filters, display fields and cursor pages all come from the API', async ({ page }) => {
-    await signIn(page);
-
     const requests: URLSearchParams[] = [];
     await routePath(page, '/api/backend/audit-logs/actions', (route) =>
       route.fulfill(
@@ -570,6 +568,7 @@ test.describe('Settings audit log API integration', () => {
       );
     });
 
+    await signIn(page);
     await page.goto(`${BASE_URL}/settings#audit`);
     await expect(page.locator('#audit.pane.on')).toBeVisible();
     const rows = page.locator('#audit .tw tbody tr');
@@ -691,7 +690,6 @@ async function openRowMenu(page: Page, email: string): Promise<void> {
 
 test.describe('Settings users API integration', () => {
   test('invites through the API and renders the row only after the response', async ({ page }) => {
-    await signIn(page);
     let items = [
       userItem(),
       userItem({
@@ -737,6 +735,7 @@ test.describe('Settings users API integration', () => {
       return route.continue();
     });
 
+    await signIn(page);
     await page.goto(`${BASE_URL}/settings#users`);
     await expect(page.locator('#users tbody tr')).toHaveCount(3, { timeout: 15_000 });
     await expect(page.locator('#users .ph .d')).toHaveText('3 of 10 users');
@@ -754,7 +753,7 @@ test.describe('Settings users API integration', () => {
     inviteGate.release();
     await expect(page.locator('#users tbody')).toContainText('new.user@example.com');
     expect(posted[0]).toEqual({ email: 'new.user@example.com', role: 'audit_compliance' });
-    await expect(page.locator('.saved[role="status"]')).toContainText(
+    await expect(page.locator('#users .saved.on[role="status"]')).toContainText(
       'Invite sent to new.user@example.com.',
     );
     await expect(page.locator('#users .ph .d')).toHaveText('4 of 10 users');
@@ -762,7 +761,6 @@ test.describe('Settings users API integration', () => {
   });
 
   test('limit failures show approved feedback and leave no phantom row', async ({ page }) => {
-    await signIn(page);
     const items = [userItem()];
     let attempts = 0;
     await routePath(page, '/api/backend/users', async (route) => {
@@ -777,6 +775,7 @@ test.describe('Settings users API integration', () => {
       return route.fulfill(jsonBody({ detail }, 409));
     });
 
+    await signIn(page);
     await page.goto(`${BASE_URL}/settings#users`);
     await expect(page.locator('#users tbody tr')).toHaveCount(1, { timeout: 15_000 });
     await page.getByRole('button', { name: 'Invite user' }).click();
@@ -792,14 +791,13 @@ test.describe('Settings users API integration', () => {
       'Audit & Compliance is full. Choose another role.',
     );
     expect(attempts).toBe(2);
-    await expect(page.locator('#users tbody')).not.toContainText('@example.com');
+    await expect(page.locator('#users tbody tr')).toHaveCount(1);
     await expect(page.locator('#users tbody')).toContainText('alice@example.com');
   });
 
   test('row menu actions call the API, refresh rows and show approved toasts', async ({
     page,
   }) => {
-    await signIn(page);
     const alice = userItem();
     const bob = userItem({
       user_id: 'u-2',
@@ -870,9 +868,10 @@ test.describe('Settings users API integration', () => {
       return route.fulfill({ status: 204 });
     });
 
+    await signIn(page);
     await page.goto(`${BASE_URL}/settings#users`);
     await expect(page.locator('#users tbody tr')).toHaveCount(3, { timeout: 15_000 });
-    const toast = page.locator('.saved[role="status"]');
+    const toast = page.locator('#users .saved.on[role="status"]');
     const bobRow = page.locator('#users tbody tr').filter({ hasText: 'bob@example.com' });
 
     await openRowMenu(page, 'bob@example.com');
@@ -917,7 +916,6 @@ test.describe('Settings users API integration', () => {
   });
 
   test('row actions are unavailable while a request is in flight', async ({ page }) => {
-    await signIn(page);
     const items = [
       userItem(),
       userItem({
@@ -940,6 +938,7 @@ test.describe('Settings users API integration', () => {
       return route.fulfill({ status: 204 });
     });
 
+    await signIn(page);
     await page.goto(`${BASE_URL}/settings#users`);
     await expect(page.locator('#users tbody tr')).toHaveCount(2, { timeout: 15_000 });
     await openRowMenu(page, 'carol@example.com');
@@ -951,7 +950,7 @@ test.describe('Settings users API integration', () => {
     }
     await expect(page.getByRole('button', { name: 'Invite user' })).toBeDisabled();
     gate.release();
-    await expect(page.locator('.saved[role="status"]')).toContainText(
+    await expect(page.locator('#users .saved.on[role="status"]')).toContainText(
       'Invitation resent to carol@example.com.',
     );
   });

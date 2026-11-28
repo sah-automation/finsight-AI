@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
+import type { components } from '@/generated/api';
 import type { CurrentUser } from '@/lib/auth/current-user';
-import { API_BASE_PATH } from '@/lib/api/client';
-import { messages } from '@/lib/messages';
+import { api } from '@/lib/api/client';
+import { messages, roleDisplayName } from '@/lib/messages';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -15,22 +16,16 @@ export interface PaneUsersProps {
   permissions: readonly string[];
 }
 
-interface UserRow {
-  user_id: string;
-  email: string;
-  role: string;
-  role_name: string;
-  mfa_status: string;
-  status: string;
-  last_active?: string | null;
-  is_current_user: boolean;
-}
+type UserRow = components['schemas']['UserListItem'];
+type UserList = components['schemas']['UserListResponse'];
+type UpdateBody = components['schemas']['UpdateUserRequest'];
 
-interface SeededUsers {
-  users: UserRow[];
-  seat_limit: number;
-  role_limits: Record<string, number>;
-}
+type DialogState =
+  | { kind: 'invite' }
+  | { kind: 'edit'; row: UserRow }
+  | { kind: 'reset-mfa'; row: UserRow }
+  | { kind: 'deactivate'; row: UserRow }
+  | { kind: 'reactivate'; row: UserRow };
 
 const ROLE_ORDER = [
   'executive_leadership',
@@ -39,97 +34,263 @@ const ROLE_ORDER = [
   'system_admin',
 ];
 
-const ROLE_DISPLAY: Record<string, string> = {
-  system_admin: 'System Admin',
-  executive_leadership: 'Executive Leadership',
-  corporate_finance_planners: 'Corporate Finance & Planners',
-  audit_compliance: 'Audit & Compliance',
-};
+function shortName(email: string): string {
+  return email.split('@')[0] ?? email;
+}
 
-export function PaneUsers({
-  user,
-  permissions,
-}: PaneUsersProps) {
+function lastActive(value: string | null | undefined): string {
+  if (!value) return messages.settings.users.neverActive;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return messages.settings.users.neverActive;
+  return new Intl.DateTimeFormat(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(parsed);
+}
+
+function mfaLabel(status: string): string {
+  if (status === 'enabled') return messages.settings.users.mfaEnabled;
+  if (status === 'required_not_setup') {
+    return messages.settings.users.mfaRequiredNotSetUp;
+  }
+  return messages.settings.users.mfaNotSetUp;
+}
+
+function statusLabel(status: string): string {
+  const value = status.toLowerCase();
+  if (value === 'active') return messages.settings.users.statusActive;
+  if (value === 'invited') return messages.settings.users.statusInvited;
+  if (value === 'inactive') return messages.settings.users.statusInactive;
+  return status;
+}
+
+function errorDetail(error: unknown): string {
+  if (typeof error !== 'object' || error === null || !('detail' in error)) return '';
+  const detail = (error as { detail?: unknown }).detail;
+  return typeof detail === 'string' ? detail : '';
+}
+
+export function PaneUsers({ user, permissions }: PaneUsersProps) {
   void user;
   void permissions;
   const [users, setUsers] = useState<UserRow[]>([]);
   const [seatLimit, setSeatLimit] = useState<number | null>(null);
   const [roleLimits, setRoleLimits] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState('');
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<DialogState | null>(null);
+  const [dialogEmail, setDialogEmail] = useState('');
+  const [dialogRole, setDialogRole] = useState('');
+  const [dialogError, setDialogError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const currentUserId = users.find((u) => u.is_current_user)?.user_id ?? '';
-
   const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response = await fetch(`${API_BASE_PATH}/users`, {
-        method: 'GET',
-        credentials: 'same-origin',
-        headers: { Accept: 'application/json' },
-      });
-      if (!response.ok) throw new Error('failed');
-      const body = (await response.json()) as {
-        contract_version: number;
-        items: UserRow[];
-        seat_limit: number;
-        seat_usage: number;
-        role_limits: Record<string, number>;
-      };
-      setUsers(body.items);
-      setSeatLimit(body.seat_limit);
-      setRoleLimits(body.role_limits);
-    } catch {
-      const seeded = devMockUsers() as SeededUsers | null;
+    const result = await api.GET('/users');
+    let list: UserList | null = result.data ?? null;
+    if (!list) {
+      const seeded = devMockUsers();
       if (seeded) {
-        setUsers(seeded.users);
-        setSeatLimit(seeded.seat_limit);
-        setRoleLimits(seeded.role_limits);
+        list = {
+          contract_version: 1,
+          items: seeded.users,
+          role_limits: seeded.role_limits,
+          seat_limit: seeded.seat_limit,
+          seat_usage: seeded.users.length,
+        };
       }
-    } finally {
-      setLoading(false);
+    }
+    if (list) {
+      setUsers(list.items);
+      setSeatLimit(list.seat_limit);
+      setRoleLimits(list.role_limits);
+      setActionError(null);
+    } else {
+      setUsers([]);
+      setActionError(messages.results.temporarilyUnavailable);
     }
   }, []);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load();
+    void load().finally(() => setLoading(false));
   }, [load]);
 
-  const roleCount = (role: string) => users.filter((u) => u.role === role).length;
-
-  const handleInvite = async () => {
-    if (!inviteEmail || !inviteRole) return;
+  const runAction = useCallback(async (action: () => Promise<void>) => {
     setSaving(true);
+    setToast(null);
+    setActionError(null);
     try {
-      // PATCH /users/{user_id} not yet implemented; optimistic add
-      setUsers((prev) => [
-        ...prev,
-        {
-          user_id: `inv-${Date.now()}`,
-          email: inviteEmail,
-          role: inviteRole,
-          role_name: ROLE_DISPLAY[inviteRole] ?? inviteRole,
-          mfa_status: 'not_set_up',
-          status: 'Invited',
-          last_active: 'Never',
-          is_current_user: false,
-        },
-      ]);
-      setToast(messages.settings.users.inviteSent(inviteEmail));
-      setInviteOpen(false);
-      setInviteEmail('');
-      setInviteRole('');
+      await action();
     } catch {
-      // Invite is optimistic; no server call yet, so nothing to roll back.
+      setActionError(messages.results.temporarilyUnavailable);
     } finally {
       setSaving(false);
+      setMenuFor(null);
     }
-  };
+  }, []);
+
+  const closeDialog = useCallback(() => {
+    setDialog(null);
+    setDialogError(null);
+    setDialogEmail('');
+    setDialogRole('');
+  }, []);
+
+  const openInvite = useCallback(() => {
+    setDialogEmail('');
+    setDialogRole('');
+    setDialogError(null);
+    setDialog({ kind: 'invite' });
+    setMenuFor(null);
+  }, []);
+
+  const openRowAction = useCallback((kind: DialogState['kind'], row: UserRow) => {
+    setDialogEmail(row.email);
+    setDialogRole(row.role);
+    setDialogError(null);
+    setDialog({ kind, row });
+    setMenuFor(null);
+  }, []);
+
+  const submitInvite = useCallback(() => {
+    const email = dialogEmail.trim();
+    const role = dialogRole;
+    if (!email || !role) return;
+    void runAction(async () => {
+      const result = await api.POST('/users', { body: { email, role } });
+      if (result.response.ok && result.data) {
+        await load();
+        setToast(messages.settings.users.inviteSent(email));
+        closeDialog();
+        return;
+      }
+      const detail = errorDetail(result.error);
+      if (detail.startsWith('Maximum seat limit')) {
+        setDialogError(messages.settings.users.maxReached);
+      } else if (detail.startsWith('Role limit')) {
+        setDialogError(
+          messages.settings.users.roleFull(roleDisplayName(null, role)),
+        );
+      } else {
+        setDialogError(messages.results.temporarilyUnavailable);
+      }
+    });
+  }, [closeDialog, dialogEmail, dialogRole, load, runAction]);
+
+  const submitEdit = useCallback(
+    (row: UserRow) => {
+      const email = dialogEmail.trim();
+      const role = dialogRole;
+      const emailChanged = email !== row.email;
+      const roleChanged = role !== row.role;
+      if (!emailChanged && !roleChanged) {
+        setToast(messages.settings.users.noChanges);
+        closeDialog();
+        return;
+      }
+      const body: UpdateBody = {};
+      if (emailChanged) body.email = email;
+      if (roleChanged) body.role = role;
+      void runAction(async () => {
+        const result = await api.PATCH('/users/{user_id}', {
+          params: { path: { user_id: row.user_id } },
+          body,
+        });
+        if (result.response.ok && result.data) {
+          await load();
+          setToast(
+            roleChanged
+              ? messages.settings.users.roleChangeTakesEffect
+              : messages.settings.users.emailUpdatedUsers,
+          );
+          closeDialog();
+          return;
+        }
+        setDialogError(messages.results.temporarilyUnavailable);
+      });
+    },
+    [closeDialog, dialogEmail, dialogRole, load, runAction],
+  );
+
+  const submitResetMfa = useCallback(
+    (row: UserRow) => {
+      void runAction(async () => {
+        const result = await api.POST('/users/{user_id}/reset-mfa', {
+          params: { path: { user_id: row.user_id } },
+        });
+        if (result.response.ok) {
+          await load();
+          setToast(messages.settings.users.mfaReset(shortName(row.email)));
+          closeDialog();
+          return;
+        }
+        setDialogError(messages.results.temporarilyUnavailable);
+      });
+    },
+    [closeDialog, load, runAction],
+  );
+
+  const resendInvite = useCallback(
+    (row: UserRow) => {
+      void runAction(async () => {
+        const result = await api.POST('/users/{user_id}/resend-invite', {
+          params: { path: { user_id: row.user_id } },
+        });
+        if (result.response.ok) {
+          await load();
+          setToast(messages.settings.users.inviteResent(row.email));
+          return;
+        }
+        setActionError(messages.results.temporarilyUnavailable);
+      });
+    },
+    [load, runAction],
+  );
+
+  const deactivate = useCallback(
+    (row: UserRow) => {
+      void runAction(async () => {
+        const result = await api.DELETE('/users/{user_id}', {
+          params: { path: { user_id: row.user_id } },
+        });
+        if (result.response.ok) {
+          await load();
+          setToast(messages.settings.users.userDeactivated);
+          closeDialog();
+          return;
+        }
+        setDialogError(messages.results.temporarilyUnavailable);
+      });
+    },
+    [closeDialog, load, runAction],
+  );
+
+  const reactivate = useCallback(
+    (row: UserRow) => {
+      void runAction(async () => {
+        const result = await api.PATCH('/users/{user_id}', {
+          params: { path: { user_id: row.user_id } },
+          body: { status: 'active' },
+        });
+        if (result.response.ok && result.data) {
+          await load();
+          setToast(messages.settings.users.userReactivated);
+          closeDialog();
+          return;
+        }
+        setDialogError(messages.results.temporarilyUnavailable);
+      });
+    },
+    [closeDialog, load, runAction],
+  );
+
+  const currentUserId = users.find((u) => u.is_current_user)?.user_id ?? '';
+  const seatFull = seatLimit !== null && users.length >= seatLimit;
+  const roleCount = (role: string) => users.filter((u) => u.role === role).length;
 
   if (loading) {
     return (
@@ -148,39 +309,29 @@ export function PaneUsers({
           <p className="d">
             {users.length}
             {seatLimit !== null ? ` of ${seatLimit} users` : ' users'}
-            {seatLimit !== null && users.length >= seatLimit && (
-              <span className="hidden">{messages.settings.users.maxReached}</span>
-            )}
+            {seatFull && <span>{messages.settings.users.maxReached}</span>}
           </p>
         </div>
-        <Button
-          variant="primary"
-          onClick={() => setInviteOpen(true)}
-          disabled={seatLimit !== null && users.length >= seatLimit}
-        >
+        <Button variant="primary" onClick={openInvite} disabled={seatFull || saving}>
           {messages.settings.users.invite}
         </Button>
       </div>
 
       <div className="seats">
-        {ROLE_ORDER.map((role) => {
-          const count = roleCount(role);
-          const limit = roleLimits[role] ?? 0;
-          return (
-            <div key={role} className="seat">
-              {ROLE_DISPLAY[role]}
-              <b className="num">{count} of {limit}</b>
-            </div>
-          );
-        })}
+        {ROLE_ORDER.map((role) => (
+          <div key={role} className="seat">
+            {roleDisplayName(null, role)}
+            <b className="num">
+              {roleCount(role)} of {roleLimits[role] ?? 0}
+            </b>
+          </div>
+        ))}
       </div>
 
       <div className="card" style={{ padding: 'var(--s4)' }}>
         <div className="pol">
           <div>
-            <b>
-              {messages.settings.users.mfaRequire}
-            </b>
+            <b>{messages.settings.users.mfaRequire}</b>
             <p className="d">{messages.settings.users.mfaDescription}</p>
           </div>
           <button
@@ -192,6 +343,12 @@ export function PaneUsers({
         </div>
       </div>
 
+      {actionError && !dialog && (
+        <div role="alert" className="text-sm text-negative">
+          {actionError}
+        </div>
+      )}
+
       <div className="tw">
         <table>
           <thead>
@@ -201,79 +358,254 @@ export function PaneUsers({
               <th scope="col">{messages.settings.users.tableMfa}</th>
               <th scope="col">{messages.settings.users.tableStatus}</th>
               <th scope="col">{messages.settings.users.tableLastActive}</th>
-              <th scope="col"><span className="sr-only">Actions</span></th>
+              <th scope="col">
+                <span className="sr-only">{messages.settings.users.actions}</span>
+              </th>
             </tr>
           </thead>
           <tbody>
-            {users.map((u) => {
-              const isSelf = u.user_id === currentUserId;
-              const mfaBadge =
-                u.mfa_status === 'enabled'
-                  ? messages.settings.users.mfaEnabled
-                  : u.mfa_status === 'required_not_setup'
-                    ? messages.settings.users.mfaRequiredNotSetUp
-                    : messages.settings.users.mfaNotSetUp;
-              const statusBadge =
-                u.status === 'Active'
-                  ? 'Active'
-                  : u.status === 'Invited'
-                    ? 'Invited'
-                    : u.status;
-              return (
-                <tr key={u.user_id}>
-                  <td className="u">
-                    <b>
-                      {u.email.split('@')[0]}
-                      {isSelf && ' '}
-                      {isSelf && (
-                        <span className="badge ok">You</span>
-                      )}
-                    </b>
-                    <span>{u.email}</span>
-                  </td>
-                  <td>{ROLE_DISPLAY[u.role] ?? u.role}</td>
-                  <td>{mfaBadge}</td>
-                  <td>
-                    <span className={`badge ${statusBadge === 'Active' ? 'ok' : 'info'}`}>
-                      {statusBadge}
-                    </span>
-                  </td>
-                  <td>{u.last_active ?? 'Never'}</td>
-                  <td>
-                    <button
-                      className="ib"
-                      aria-haspopup="menu"
-                      aria-label="Actions"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                      }}
-                    >
-                      <svg className="i" width="16" height="16">
-                        <circle cx="5" cy="12" r="1" />
-                        <circle cx="12" cy="12" r="1" />
-                        <circle cx="19" cy="12" r="1" />
-                      </svg>
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
+            {users.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="text-muted text-center">
+                  {actionError ?? messages.results.temporarilyUnavailable}
+                </td>
+              </tr>
+            ) : (
+              users.map((row) => {
+                const isSelf = row.user_id === currentUserId;
+                const status = statusLabel(row.status);
+                return (
+                  <tr key={row.user_id}>
+                    <td className="u">
+                      <b>
+                        {shortName(row.email)}
+                        {isSelf && ' '}
+                        {isSelf && (
+                          <span className="badge ok">{messages.settings.users.you}</span>
+                        )}
+                      </b>
+                      <span>{row.email}</span>
+                    </td>
+                    <td>{roleDisplayName(row.role_name, row.role)}</td>
+                    <td>{mfaLabel(row.mfa_status)}</td>
+                    <td>
+                      <span
+                        className={`badge ${
+                          row.status.toLowerCase() === 'active' ? 'ok' : 'info'
+                        }`}
+                      >
+                        {status}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap">{lastActive(row.last_active)}</td>
+                    <td>
+                      <div className="relative">
+                        <button
+                          className="ib"
+                          aria-haspopup="menu"
+                          aria-expanded={menuFor === row.user_id}
+                          aria-label={messages.settings.users.actions}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setMenuFor((current) =>
+                              current === row.user_id ? null : row.user_id,
+                            );
+                          }}
+                        >
+                          <svg className="i" width="16" height="16">
+                            <circle cx="5" cy="12" r="1" />
+                            <circle cx="12" cy="12" r="1" />
+                            <circle cx="19" cy="12" r="1" />
+                          </svg>
+                        </button>
+                        {menuFor === row.user_id && (
+                          <div
+                            role="menu"
+                            className="absolute right-0 top-8 z-40 w-48 rounded-md border border-border-subtle bg-surface p-1 text-sm shadow-pop"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={saving}
+                              className="block w-full rounded px-3 py-2 text-left hover:bg-subtle disabled:opacity-50"
+                              onClick={() => openRowAction('edit', row)}
+                            >
+                              {messages.settings.users.editUser}
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={saving}
+                              className="block w-full rounded px-3 py-2 text-left hover:bg-subtle disabled:opacity-50"
+                              onClick={() => openRowAction('reset-mfa', row)}
+                            >
+                              {messages.settings.users.resetMfa}
+                            </button>
+                            {row.status.toLowerCase() === 'invited' && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={saving}
+                                className="block w-full rounded px-3 py-2 text-left hover:bg-subtle disabled:opacity-50"
+                                onClick={() => resendInvite(row)}
+                              >
+                                {messages.settings.users.resendInvite}
+                              </button>
+                            )}
+                            {!isSelf && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={saving}
+                                className="block w-full rounded px-3 py-2 text-left hover:bg-subtle disabled:opacity-50"
+                                onClick={() =>
+                                  openRowAction(
+                                    row.status.toLowerCase() === 'inactive'
+                                      ? 'reactivate'
+                                      : 'deactivate',
+                                    row,
+                                  )
+                                }
+                              >
+                                {row.status.toLowerCase() === 'inactive'
+                                  ? messages.settings.users.reactivate
+                                  : messages.settings.users.deactivate}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
           </tbody>
         </table>
       </div>
 
       <p className="hint">{messages.settings.users.roleChanges}</p>
 
-      {inviteOpen && (
-        <DialogInvite
-          email={inviteEmail}
-          role={inviteRole}
-          onEmailChange={setInviteEmail}
-          onRoleChange={setInviteRole}
-          onClose={() => setInviteOpen(false)}
-          onInvite={handleInvite}
-          saving={saving}
-        />
+      {dialog && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="fixed inset-0 bg-inverse/35" onClick={closeDialog} />
+          <div className="relative bg-surface border border-border-subtle rounded-lg p-6 w-full max-w-md shadow-pop">
+            <h2 className="text-lg font-semibold">
+              {dialog.kind === 'invite'
+                ? messages.settings.users.confirmInviteTitle
+                : dialog.kind === 'edit'
+                  ? messages.settings.users.confirmEditTitle
+                  : dialog.kind === 'reset-mfa'
+                    ? messages.settings.users.resetMfaTitle
+                    : dialog.kind === 'deactivate'
+                      ? messages.settings.users.deactivateTitle
+                      : messages.settings.users.reactivateTitle}
+            </h2>
+
+            {(dialog.kind === 'invite' || dialog.kind === 'edit') && (
+              <div className="mt-4 space-y-4">
+                <div className="field">
+                  <label>
+                    {dialog.kind === 'invite'
+                      ? messages.settings.users.inviteEmailLabel
+                      : messages.settings.users.editEmailLabel}
+                  </label>
+                  <Input
+                    type="email"
+                    value={dialogEmail}
+                    onChange={(event) => setDialogEmail(event.target.value)}
+                    placeholder={messages.settings.users.emailPlaceholder}
+                    disabled={saving}
+                  />
+                </div>
+                <div className="field">
+                  <label>
+                    {dialog.kind === 'invite'
+                      ? messages.settings.users.inviteRoleLabel
+                      : messages.settings.users.editRoleLabel}
+                  </label>
+                  <Select
+                    value={dialogRole}
+                    onValueChange={setDialogRole}
+                    disabled={saving || (dialog.kind === 'edit' && dialog.row.user_id === currentUserId)}
+                  >
+                    {ROLE_ORDER.map((role) => (
+                      <option key={role} value={role}>
+                        {roleDisplayName(null, role)}
+                      </option>
+                    ))}
+                  </Select>
+                  {dialog.kind === 'edit' && dialog.row.user_id === currentUserId && (
+                    <span className="hint">{messages.settings.users.cannotChangeOwnRole}</span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {dialog.kind === 'reset-mfa' && (
+              <p className="mt-4">
+                {messages.settings.users.resetMfaBody.replace(
+                  '{name}',
+                  shortName(dialog.row.email),
+                )}
+              </p>
+            )}
+            {dialog.kind === 'deactivate' && (
+              <p className="mt-4">
+                {messages.settings.users.deactivateBody.replace(
+                  '{name}',
+                  shortName(dialog.row.email),
+                )}
+              </p>
+            )}
+            {dialog.kind === 'reactivate' && (
+              <p className="mt-4">
+                {messages.settings.users.reactivateBody.replace(
+                  '{name}',
+                  shortName(dialog.row.email),
+                )}
+              </p>
+            )}
+
+            {dialogError && (
+              <p role="alert" className="mt-4 text-sm text-negative">
+                {dialogError}
+              </p>
+            )}
+
+            <div className="actions mt-6">
+              <Button variant="secondary" onClick={closeDialog} disabled={saving}>
+                {messages.settings.profile.cancel}
+              </Button>
+              <Button
+                variant={dialog.kind === 'deactivate' ? 'destructive' : 'primary'}
+                disabled={saving}
+                onClick={() => {
+                  if (dialog.kind === 'invite') submitInvite();
+                  else if (dialog.kind === 'edit') submitEdit(dialog.row);
+                  else if (dialog.kind === 'reset-mfa') submitResetMfa(dialog.row);
+                  else if (dialog.kind === 'deactivate') deactivate(dialog.row);
+                  else reactivate(dialog.row);
+                }}
+              >
+                {dialog.kind === 'invite'
+                  ? messages.settings.users.confirmInviteOk
+                  : dialog.kind === 'edit'
+                    ? messages.settings.users.confirmEditOk
+                    : dialog.kind === 'reset-mfa'
+                      ? messages.settings.users.resetMfaOk
+                      : dialog.kind === 'deactivate'
+                        ? messages.settings.users.deactivateOk
+                        : messages.settings.users.reactivateOk}
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
 
       {toast && (
@@ -285,67 +617,5 @@ export function PaneUsers({
         </div>
       )}
     </>
-  );
-}
-
-function DialogInvite({
-  email,
-  role,
-  onEmailChange,
-  onRoleChange,
-  onClose,
-  onInvite,
-  saving,
-}: {
-  email: string;
-  role: string;
-  onEmailChange: (v: string) => void;
-  onRoleChange: (v: string) => void;
-  onClose: () => void;
-  onInvite: () => void;
-  saving: boolean;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center" role="dialog" aria-modal="true">
-      <div className="fixed inset-0 bg-inverse/35" onClick={onClose} />
-      <div className="relative bg-surface border border-border-subtle rounded-lg p-6 w-full max-w-md shadow-pop">
-        <h2 className="text-lg font-semibold">{messages.settings.users.confirmInviteTitle}</h2>
-        <div className="mt-4 space-y-4">
-          <div className="field">
-            <label>{messages.settings.users.inviteEmailLabel}</label>
-            <Input
-              value={email}
-              onChange={(e) => onEmailChange(e.target.value)}
-              placeholder="name@company.com"
-            />
-          </div>
-          <div className="field">
-            <label>{messages.settings.users.inviteRoleLabel}</label>
-            <Select
-              value={role}
-              onValueChange={(v: string) => onRoleChange(v)}
-            >
-              {ROLE_ORDER.map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_DISPLAY[r] ?? r}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </div>
-        <div className="actions mt-6">
-          <Button variant="secondary" onClick={onClose}>
-            {messages.settings.profile.cancel}
-          </Button>
-          <Button
-            variant="primary"
-            onClick={onInvite}
-            disabled={saving || !email || !role}
-          >
-            {messages.settings.users.inviteAction}
-          </Button>
-        </div>
-      </div>
-    </div>
   );
 }

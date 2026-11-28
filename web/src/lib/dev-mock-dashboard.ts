@@ -25,16 +25,7 @@ interface NotificationPref {
   push_enabled: boolean;
 }
 
-interface UserRow {
-  user_id: string;
-  email: string;
-  role: string;
-  role_name: string;
-  mfa_status: string;
-  status: string;
-  last_active?: string | null;
-  is_current_user: boolean;
-}
+type UserRow = components['schemas']['UserListItem'];
 
 interface SeededUsers {
   users: UserRow[];
@@ -140,7 +131,7 @@ const SEEDED_USERS: UserRow[] = [
     role: 'system_admin',
     role_name: 'System Admin',
     mfa_status: 'enabled',
-    status: 'Active',
+    status: 'active',
     last_active: '2026-11-25T09:00:00Z',
     is_current_user: true,
   },
@@ -150,7 +141,7 @@ const SEEDED_USERS: UserRow[] = [
     role: 'executive_leadership',
     role_name: 'Executive Leadership',
     mfa_status: 'enabled',
-    status: 'Active',
+    status: 'active',
     last_active: '2026-11-24T17:30:00Z',
     is_current_user: false,
   },
@@ -160,7 +151,7 @@ const SEEDED_USERS: UserRow[] = [
     role: 'corporate_finance_planners',
     role_name: 'Corporate Finance & Planners',
     mfa_status: 'required_not_setup',
-    status: 'Active',
+    status: 'active',
     last_active: '2026-11-23T14:15:00Z',
     is_current_user: false,
   },
@@ -170,7 +161,7 @@ const SEEDED_USERS: UserRow[] = [
     role: 'audit_compliance',
     role_name: 'Audit & Compliance',
     mfa_status: 'not_set_up',
-    status: 'Invited',
+    status: 'invited',
     last_active: null,
     is_current_user: false,
   },
