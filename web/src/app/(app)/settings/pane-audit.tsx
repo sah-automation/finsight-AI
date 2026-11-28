@@ -70,7 +70,21 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
   );
 
   return (
-    <div className="space-y-6">
+    <>
+      <div className="ph">
+        <div>
+          <h2>{messages.settings.audit.title}</h2>
+          <p className="d">{messages.settings.audit.description}</p>
+        </div>
+        <span className="lock">
+          <svg className="i" width="16" height="16" viewBox="0 0 24 24">
+            <rect x="5" y="11" width="14" height="10" rx="2" />
+            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+          </svg>
+          {messages.settings.audit.readOnly}
+        </span>
+      </div>
+
       <div className="fl">
         <label className="sr-only" htmlFor="audit-search">
           {messages.settings.audit.search}
@@ -139,7 +153,7 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
         </table>
       </div>
 
-      <div className="actions justify-center">
+      <div className="actions" style={{ justifyContent: 'center' }}>
         <Button
           variant="secondary"
           onClick={() => setShown((s) => s + 8)}
@@ -148,6 +162,6 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
           {messages.settings.audit.showMore}
         </Button>
       </div>
-    </div>
+    </>
   );
 }

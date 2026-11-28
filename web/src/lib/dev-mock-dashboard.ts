@@ -35,6 +35,12 @@ interface UserRow {
   is_current_user: boolean;
 }
 
+interface SeededUsers {
+  users: UserRow[];
+  seat_limit: number;
+  role_limits: Record<string, number>;
+}
+
 interface AuditEntry {
   actor: string;
   action: string;
@@ -282,11 +288,20 @@ export function devMockNotifications(): NotificationPref[] | null {
 }
 
 /** Seeded users in development, `null` everywhere else. */
-export function devMockUsers(): UserRow[] | null {
+export function devMockUsers(): SeededUsers | null {
   if (typeof process === 'undefined' || process.env.NODE_ENV !== 'development') {
     return null;
   }
-  return SEEDED_USERS;
+  return {
+    users: SEEDED_USERS,
+    seat_limit: 10,
+    role_limits: {
+      executive_leadership: 3,
+      corporate_finance_planners: 4,
+      audit_compliance: 2,
+      system_admin: 1,
+    },
+  };
 }
 
 /** Seeded audit entries in development, `null` everywhere else. */

@@ -84,6 +84,25 @@ export function SettingsScreen({
     setActive(id);
   }, [permittedIds]);
 
+  const renderPane = useCallback(
+    (id: PaneId) => {
+      if (id === 'profile') {
+        return <PaneProfile user={user} permissions={permissions} />;
+      }
+      if (id === 'notifications') {
+        return <PaneNotifications permissions={permissions} />;
+      }
+      if (id === 'users') {
+        return <PaneUsers user={user} permissions={permissions} />;
+      }
+      if (id === 'audit') {
+        return <PaneAudit permissions={permissions as readonly string[]} />;
+      }
+      return <PaneCost permissions={permissions as readonly string[]} />;
+    },
+    [user, permissions],
+  );
+
   return (
     // Prototype settings.html: section.main > header.bar > div.body >
     // div.wrap > (nav.sub + panes). The bar is full width; the body carries
@@ -123,42 +142,31 @@ export function SettingsScreen({
             {sections.map((section) => {
               const id = section.id as PaneId;
               const isActive = active === id;
+              // Profile and Notifications keep the `.settings-card` wrapper
+              // (prototype wraps them in `.card`). Users, Audit log and Cost
+              // view render their own `.ph` header row directly inside `.pane`
+              // to match prototype/settings.html exactly — no wrapper, no
+              // duplicate header.
+              const cardWrapped = id === 'profile' || id === 'notifications';
               return (
                 <section
                   key={id}
                   id={id}
                   className={`pane ${isActive ? 'on' : ''}`}
                 >
-                  <div className="settings-card">
-                    {/* Every pane except Notifications uses the plain header
-                        div below. Notifications draws its own `.nh` header
-                        because the prototype puts the Saved indicator on the
-                        header row (prototype/settings.html #notifications).
-                        The global .ph class belongs to panel headers and must
-                        not style the card (it adds padding, a rule and a 16px
-                        h2). */}
-                    {id !== 'notifications' && (
-                      <div>
-                        <h2>{PANE_TITLES[id]}</h2>
-                        <p className="d">{PANE_DESCRIPTIONS[id]}</p>
-                      </div>
-                    )}
-                    {id === 'profile' && (
-                      <PaneProfile user={user} permissions={permissions} />
-                    )}
-                    {id === 'notifications' && (
-                      <PaneNotifications permissions={permissions} />
-                    )}
-                    {id === 'users' && (
-                      <PaneUsers user={user} permissions={permissions} />
-                    )}
-                    {id === 'audit' && (
-                      <PaneAudit permissions={permissions as readonly string[]} />
-                    )}
-                    {id === 'cost' && (
-                      <PaneCost permissions={permissions as readonly string[]} />
-                    )}
-                  </div>
+                  {cardWrapped ? (
+                    <div className="settings-card">
+                      {id !== 'notifications' && (
+                        <div>
+                          <h2>{PANE_TITLES[id]}</h2>
+                          <p className="d">{PANE_DESCRIPTIONS[id]}</p>
+                        </div>
+                      )}
+                      {renderPane(id)}
+                    </div>
+                  ) : (
+                    <>{renderPane(id)}</>
+                  )}
                 </section>
               );
             })}

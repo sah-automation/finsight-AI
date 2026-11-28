@@ -44,6 +44,23 @@ export class MockCurrentUserClient implements CurrentUserClient {
         bank_statement: ['read', 'upload'],
       },
     }],
+    // System Admin: `config/permissions.yaml` role_actions for system_admin.
+    // Seeded so the three capability-gated Settings panes (Users, Audit log,
+    // Cost view) are reachable locally — the two identities above are both
+    // Corporate Finance & Planners and therefore only ever see Profile and
+    // Notifications, exactly as the prototype hides them.
+    ['sysadmin@testcompany.com', {
+      company_id: 'aacd404c-30bf-49ec-8675-985b1c308a2e',
+      company_name: 'Test Company',
+      company_display_name: 'Test Company',
+      role: 'system_admin',
+      role_id: 'system_admin',
+      name: 'Priya Nair',
+      email: 'sysadmin@testcompany.com',
+      photo: null,
+      permissions: ['manage_users', 'manage_settings', 'view_audit_log', 'view_cost'],
+      category_permissions: {},
+    }],
     ['restricted@testcompany.com', {
       company_id: 'aacd404c-30bf-49ec-8675-985b1c308a2e',
       company_name: 'Test Company',

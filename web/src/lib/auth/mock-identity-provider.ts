@@ -20,6 +20,15 @@ export class MockIdentityProvider implements IdentityProvider {
       password: 'password123',  // pragma: allowlist secret
       permissions: ['finance_manager'],
     });
+    // The only local identity holding `manage_users`, `view_audit_log` and
+    // `view_cost`, so the Users, Audit log and Cost view panes can be opened
+    // and reviewed at localhost. Prototype role visibility (shell.js `can`)
+    // hides those three panes from Corporate Finance & Planners, which is what
+    // the two seeded identities above are.
+    this.users.set('sysadmin@testcompany.com', {
+      password: 'YourPassword123!',  // pragma: allowlist secret
+      permissions: ['system_admin'],
+    });
     // No capabilities at all: signs in, then lands on a forbidden URL so the
     // access-denied screen can be seen (and snapshotted) locally.
     this.users.set('restricted@testcompany.com', {

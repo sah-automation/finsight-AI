@@ -1,0 +1,452 @@
+/**
+ * Settings pane parity — Users / Audit log / Cost view panes in
+ * `web/src/app/(app)/settings` vs `prototype/settings.html`.
+ *
+ * The prototype is the binding visual source (phase2_spec §5, UI_STANDARDS §8):
+ * each pane is a `.pane.on` whose direct children are `.ph` (header row), then
+ * `.seats` / `.card` / `.fcard` / `.tw` / `.fl` / `.actions` / `<p class="hint">`
+ * in prototype order, with no `.settings-card` wrapper and no duplicate header.
+ *
+ * This spec is the feedback loop for those three panes. It loads the prototype
+ * HTML and the running app at the same viewport, reads the computed styles and
+ * boxes of the same elements from both, and diffs them — so it goes red when a
+ * pane's header, seat grid, tables, hints or structure drift from the prototype
+ * at any width.
+ *
+ * Prototype role is forced to `admin` (shell.js defaults to `'fin'`, which
+ * hides the Users, Audit log and Cost view panes).
+ *
+ * Runs against the dev server on port 3000 (reuse the locally running server
+ * via SNAPSHOT_PORT=3000).
+ */
+
+import path from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+
+const PROTO_DIR = path.join(__dirname, '..', '..', 'prototype');
+// Must be `localhost`, not `127.0.0.1`: only `localhost` hydrates.
+const BASE_URL = `http://localhost:${process.env.SNAPSHOT_PORT ?? 3000}`;
+
+const PANES: { id: string; hash: string }[] = [
+  { id: 'users', hash: '#users' },
+  { id: 'audit', hash: '#audit' },
+  { id: 'cost', hash: '#cost' },
+];
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface Table {
+  cols: number;
+  headers: string[];
+}
+
+/** The measurements both documents must agree on, per pane. */
+interface Snapshot {
+  pane: { box: Box | null; visibleChildren: number };
+  ph: {
+    pad: string;
+    borderBottom: string;
+    justify: string;
+    h2: string;
+    // description normalised to drop the live user count (data) and the
+    // trailing "Maximum reached." so only the static word order is compared.
+    d: string;
+  };
+  seats: {
+    cols: string;
+    gap: string;
+    count: number;
+    labels: string[];
+  };
+  mfaCard: { pad: string };
+  budgetCard: { label: string; value: string };
+  fcard: { present: boolean; pad: string; caption: string };
+  h3s: string[];
+  tables: Table[];
+  hint: { text: string; display: string };
+  lock: { present: boolean; text: string; size: string; color: string };
+  fl: { inputCount: number };
+  actions: { button: boolean; justify: string };
+}
+
+/**
+ * Self-contained: runs inside both documents. `paneId` selects which settings
+ * pane to measure. All helpers are defined inline so `page.evaluate` can
+ * serialize the function.
+ */
+function collect(paneId: string): Snapshot {
+  const q = (selector: string): Element | null => document.querySelector(selector);
+  const all = (selector: string): Element[] => Array.from(document.querySelectorAll(selector));
+  const within = (root: Element | null, selector: string): Element[] =>
+    root ? Array.from(root.querySelectorAll(selector)) : [];
+  const box = (el: Element | null): Box | null => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+  };
+  const cs = (el: Element | null): CSSStyleDeclaration | null =>
+    el ? getComputedStyle(el) : null;
+  const pad = (el: Element | null): string => {
+    const s = cs(el);
+    return s ? `${s.paddingTop} ${s.paddingRight} ${s.paddingBottom} ${s.paddingLeft}` : 'missing';
+  };
+
+  const pane = q(`#${paneId}.pane`);
+  const children = pane
+    ? Array.from(pane.children).filter(
+        (child) => getComputedStyle(child).display !== 'none',
+      ).length
+    : 0;
+
+  const ph = q(`#${paneId} .ph`);
+  const phStyle = cs(ph);
+  const h2 = q(`#${paneId} .ph h2`);
+  const d = q(`#${paneId} .ph .d`);
+  const h2Style = cs(h2);
+
+  const seats = q(`#${paneId} .seats`);
+  const seatsStyle = cs(seats);
+  const seatEls = all(`#${paneId} .seats .seat`);
+
+  const mfaCard = q(`#${paneId} .pol`)?.closest('.card');
+  const budgetCard = q(`#${paneId} .card`);
+  const budgetLabel = budgetCard?.querySelector('b');
+  const budgetValue = budgetCard?.querySelector('.num');
+
+  const fcard = q(`#${paneId} .fcard`);
+  const fcardCaption = fcard?.querySelector('figcaption, p');
+
+  const h3s = within(q(`#${paneId}`), 'h3').map((h) => h.textContent?.trim() ?? '');
+
+  const tables = within(q(`#${paneId}`), '.tw table').map((t) => {
+    const headers = within(t, 'thead th');
+    return { cols: headers.length, headers: headers.map((th) => th.textContent?.trim() ?? '') };
+  });
+
+  const hint = q(`#${paneId} p.hint`);
+  const hintStyle = cs(hint);
+  const hintRaw = hint?.textContent?.trim() ?? '';
+  // Normalise the live gap/percent figures (data) out of the reconcile hint
+  // so only the static copy is compared.
+  const hintNorm = hintRaw
+    .replace(/\d+(?:\.\d+)?% gap, /, '')
+    .replace(/\d+(?:\.\d+)?/g, 'N');
+
+  const lock = q(`#${paneId} .lock`);
+  const lockStyle = cs(lock);
+
+  const fl = q(`#${paneId} .fl`);
+  const flInputs = fl ? within(fl, 'input, select') : [];
+  const actions = q(`#${paneId} .actions`);
+  const actionsStyle = cs(actions);
+  const actionsButton = actions?.querySelector('button');
+
+  const dRaw = d?.textContent?.trim() ?? '';
+  // Normalise the live user count out of the description so only the static
+  // word order is compared (prototype: "7 of 10 users", app: "4 of 10 users").
+  const dNorm = dRaw.replace(/^\d+/, 'N').replace(/\s*Maximum reached\.\s*$/, '').trim();
+
+  return {
+    pane: { box: box(pane), visibleChildren: children },
+    ph: {
+      pad: pad(ph),
+      borderBottom: phStyle
+        ? `${phStyle.borderBottomWidth} ${phStyle.borderBottomStyle} ${phStyle.borderBottomColor}`
+        : 'missing',
+      justify: phStyle?.justifyContent ?? 'missing',
+      h2: h2Style ? `${h2Style.fontSize} ${h2Style.lineHeight}` : 'missing',
+      d: dNorm,
+    },
+    seats: {
+      cols: seatsStyle?.gridTemplateColumns ?? 'missing',
+      gap: seatsStyle ? `${seatsStyle.rowGap} ${seatsStyle.columnGap}` : 'missing',
+      count: seatEls.length,
+      labels: seatEls.map((s) => {
+        // Seat tile: role-name text node(s) followed by a <b class="num">.
+        // Collect only the role name (static), not the live count (data).
+        return [...s.childNodes]
+          .filter((n) => n.nodeType === Node.TEXT_NODE)
+          .map((n) => n.textContent ?? '')
+          .join('')
+          .trim();
+      }),
+    },
+    mfaCard: { pad: pad(mfaCard ?? null) },
+    budgetCard: {
+      label: budgetLabel?.textContent?.trim() ?? 'missing',
+      // Normalise monetary amounts out so only the static "USD N of N" form is compared.
+      value: budgetValue
+        ? budgetValue.textContent?.trim().replace(/\d+(?:\.\d+)?/g, 'N') ?? 'missing'
+        : 'missing',
+    },
+    fcard: {
+      present: !!fcard,
+      pad: pad(fcard),
+      caption: fcardCaption?.textContent?.trim() ?? 'missing',
+    },
+    h3s,
+    tables,
+    hint: {
+      text: hintNorm,
+      display: hintStyle?.display ?? 'missing',
+    },
+    lock: {
+      present: !!lock,
+      text: lock?.textContent?.trim() ?? 'missing',
+      size: lockStyle?.fontSize ?? 'missing',
+      color: lockStyle?.color ?? 'missing',
+    },
+    fl: { inputCount: flInputs.length },
+    actions: {
+      button: !!actionsButton,
+      justify: actionsStyle?.justifyContent ?? 'missing',
+    },
+  };
+}
+
+/** Reads the prototype's own pane at the current viewport, role forced to admin. */
+async function readPrototype(page: Page, id: string, hash: string): Promise<Snapshot> {
+  await page.addInitScript(() => {
+    try {
+      sessionStorage.setItem('fs_role', 'admin');
+    } catch {
+      /* file:// may block storage */
+    }
+  });
+  await page.goto(`file://${path.join(PROTO_DIR, 'settings.html')}${hash}`);
+  await expect(page.locator(`#${id}.pane`)).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(200);
+  return page.evaluate(collect, id);
+}
+
+async function signIn(page: Page): Promise<void> {
+  await page.goto(`${BASE_URL}/sign-in`);
+  await page.getByLabel('Work email').fill('sysadmin@testcompany.com');
+  await page.getByLabel('Password', { exact: true }).fill('YourPassword123!');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL((url) => !url.pathname.startsWith('/sign-in'));
+}
+
+function jsonBody(body: unknown, status = 200) {
+  return { status, contentType: 'application/json', body: JSON.stringify(body) };
+}
+
+/** Registers a JSON route matched by URL substring. In Playwright 1.65 the
+   route matcher argument stringifies to the request URL, so `String(arg)` is
+   the reliable way to read it (route.request() is not exposed here). */
+function routeByPath(page: Page, path: string, body: unknown) {
+  page.route(
+    (arg) => {
+      try { return String(arg).includes(path); } catch { return false; }
+    },
+    async (route) => {
+      await route.fulfill(jsonBody(body));
+    },
+  );
+}
+
+/** Stubs the cost/users/audit HTTP boundary so the pane renders seeded data. */
+async function stubPane(page: Page, id: string): Promise<void> {
+  if (id === 'users') {
+    await page.route('**/api/backend/users', (route) => {
+      if (route.request().method() === 'GET') {
+        void route.fulfill(
+          jsonBody({
+            contract_version: 1,
+            items: [
+              {
+                user_id: 'u-1', email: 'alice@example.com', role: 'system_admin',
+                role_name: 'System Admin', mfa_status: 'enabled', status: 'Active',
+                last_active: '2026-11-25T09:00:00Z', is_current_user: true,
+              },
+              {
+                user_id: 'u-2', email: 'bob@example.com', role: 'executive_leadership',
+                role_name: 'Executive Leadership', mfa_status: 'enabled', status: 'Active',
+                last_active: '2026-11-24T09:00:00Z', is_current_user: false,
+              },
+              {
+                user_id: 'u-3', email: 'carol@example.com', role: 'corporate_finance_planners',
+                role_name: 'Corporate Finance & Planners', mfa_status: 'required_not_setup',
+                status: 'Active', last_active: '2026-11-23T09:00:00Z', is_current_user: false,
+              },
+              {
+                user_id: 'u-4', email: 'dan@example.com', role: 'audit_compliance',
+                role_name: 'Audit & Compliance', mfa_status: 'not_set_up', status: 'Invited',
+                last_active: null, is_current_user: false,
+              },
+            ],
+            seat_limit: 10,
+            seat_usage: 4,
+            role_limits: {
+              executive_leadership: 3,
+              corporate_finance_planners: 4,
+              audit_compliance: 2,
+              system_admin: 1,
+            },
+          }),
+        );
+        return;
+      }
+      void route.continue();
+    });
+  } else if (id === 'audit') {
+    await page.route('**/api/backend/audit-logs', (route) => {
+      if (route.request().method() === 'GET') {
+        void route.fulfill(
+          jsonBody({
+            contract_version: 1,
+            items: [
+              {
+                actor: 'Ravi Menon', action: 'document_uploaded',
+                resource: 'Q3 Management Report', detail: 'Uploaded version 2 (48 pages)',
+                timestamp: '2026-10-12T09:00:00Z',
+              },
+              {
+                actor: 'Asha Kapoor', action: 'document_uploaded',
+                resource: 'Q3 Cost Breakdown', detail: 'Uploaded version 1 (21 pages)',
+                timestamp: '2026-10-10T09:00:00Z',
+              },
+              {
+                actor: 'Meera Shah', action: 'user_invited',
+                resource: 'meera.shah@testcompany.com', detail: 'Invited as Audit & Compliance',
+                timestamp: '2026-10-08T09:00:00Z',
+              },
+              {
+                actor: 'System', action: 'dashboard_stale',
+                resource: 'Revenue KPI',
+                detail: 'Figure may change after document update',
+                timestamp: '2026-11-25T08:00:00Z',
+              },
+            ],
+            next_cursor: null,
+          }),
+        );
+        return;
+      }
+      void route.continue();
+    });
+  } else if (id === 'cost') {
+    routeByPath(page, '/api/backend/cost/summary', { contract_version: 1, month: '2026-11', total_usd: '38.42', budget_usd: '50.00', budget_used_pct: 77, currency: 'USD' });
+    routeByPath(page, '/api/backend/cost/budget', { contract_version: 1, month: '2026-11', monthly_budget_usd: '50.00', current_spend_usd: '38.42', remaining_usd: '11.58', percent_used: 77, is_over_budget: false, reconcile_tolerance_percent: 10 });
+    routeByPath(page, '/api/backend/cost/by-service', { contract_version: 1, month: '2026-11', total_usd: '38.42', items: [
+      { service: 'Model inference', usage: '12,840 calls', cost_usd: '22.10', share_pct: 57.6 },
+      { service: 'Document reading', usage: '96 docs', cost_usd: '9.60', share_pct: 25.0 },
+      { service: 'Hosting', usage: '730 hours', cost_usd: '6.72', share_pct: 17.5 },
+    ] });
+    routeByPath(page, '/api/backend/cost/by-model', { contract_version: 1, month: '2026-11', total_usd: '38.42', items: [
+      { model: 'gpt-4o', used_for: 'Reasoning, chart generation', calls: '8,420', tokens_in: 12400000, tokens_out: 3100000, cost_usd: '15.80' },
+      { model: 'claude-3-5-sonnet', used_for: 'Document extraction', calls: '3,100', tokens_in: 6200000, tokens_out: 1500000, cost_usd: '6.30' },
+    ] });
+    routeByPath(page, '/api/backend/cost/daily', { contract_version: 1, month: '2026-11', items: [
+      { date: '2026-11-01', cost_usd: '1.42' }, { date: '2026-11-02', cost_usd: '2.10' },
+      { date: '2026-11-03', cost_usd: '1.85' }, { date: '2026-11-04', cost_usd: '2.30' }, { date: '2026-11-05', cost_usd: '1.95' },
+    ] });
+  }
+}
+
+/** Waits until the pane has hydrated from its endpoint. */
+async function waitPaneReady(page: Page, id: string): Promise<void> {
+  await expect(page.locator(`#${id}.pane.on`), `the ${id} pane is active`).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(200);
+}
+
+/** Reads the app's own pane at the current viewport. */
+async function readApp(page: Page, id: string, hash: string): Promise<Snapshot> {
+  await stubPane(page, id);
+  await page.goto(`${BASE_URL}/settings${hash}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  await expect(page.locator(`#${id}.pane.on`)).toBeVisible();
+  await waitPaneReady(page, id);
+  return page.evaluate(collect, id);
+}
+
+/** Diffs two snapshots and returns one line per mismatch. */
+function diff(proto: Snapshot, app: Snapshot): string[] {
+  const mismatches: string[] = [];
+  const walk = (prefix: string, p: unknown, a: unknown): void => {
+    if (p === null || a === null || typeof p !== 'object' || typeof a !== 'object') {
+      if (JSON.stringify(p) !== JSON.stringify(a)) {
+        mismatches.push(`${prefix}: prototype=${JSON.stringify(p)} app=${JSON.stringify(a)}`);
+      }
+      return;
+    }
+    if (Array.isArray(p) || Array.isArray(a)) {
+      if (JSON.stringify(p) !== JSON.stringify(a)) {
+        mismatches.push(`${prefix}: prototype=${JSON.stringify(p)} app=${JSON.stringify(a)}`);
+      }
+      return;
+    }
+    for (const key of Object.keys(p as Record<string, unknown>)) {
+      walk(
+        `${prefix}.${key}`,
+        (p as Record<string, unknown>)[key],
+        (a as Record<string, unknown>)[key],
+      );
+    }
+  };
+  walk('snapshot', proto, app);
+  return mismatches;
+}
+
+test.describe('Settings pane parity with prototype/settings.html', () => {
+  for (const { id, hash } of PANES) {
+    test(`${id} pane structure, styles and copy match the prototype`, async ({
+      page,
+    }) => {
+      await signIn(page);
+      const proto = await readPrototype(page, id, hash);
+      const app = await readApp(page, id, hash);
+
+      expect(app.pane.box, 'the app paints the pane').not.toBeNull();
+      expect(app.pane.visibleChildren, 'the pane holds the prototype children').toBe(
+        proto.pane.visibleChildren,
+      );
+
+      const mismatches = diff(proto, app).filter(
+        // Intentional divergences from the binding prototype:
+        // - pane.box.x / pane.box.y differ because the app renders inside the
+        //   shared Shell (mobile pt-12 + fixed MobileHeader) while the
+        //   prototype is a standalone page.
+        // - ph.borderBottom is a 0-width border: browsers report "none" vs
+        //   "solid" with no visible difference.
+        // - seats.* for the Cost pane are excluded: the prototype's renderCost
+        //   writes its tiles into the shadowed `<symbol id="ck">` (duplicate-id
+        //   bug), so the visible prototype seats grid is empty while the app
+        //   renders the four #407 tiles. Tile parity is intentionally skipped.
+        (m) =>
+          !m.startsWith('snapshot.pane.box.') &&
+          !m.startsWith('snapshot.ph.borderBottom') &&
+          !(id === 'cost' && m.startsWith('snapshot.seats.')),
+      );
+      expect(mismatches, mismatches.join('\n')).toEqual([]);
+    });
+
+    test(`${id} pane behaves like the prototype`, async ({ page }) => {
+      await signIn(page);
+      await stubPane(page, id);
+      await page.goto(`${BASE_URL}/settings${hash}`);
+      await waitPaneReady(page, id);
+
+      // The `.ph` header row shows the pane title and description.
+      await expect(page.locator(`#${id} .ph h2`)).toBeVisible();
+      await expect(page.locator(`#${id} .ph .d`)).toBeVisible();
+
+      // Users seat tiles show `count of limit` (prototype role grid).
+      if (id === 'users') {
+        const seats = page.locator('#users .seats .seat');
+        await expect(seats).toHaveCount(4);
+        for (const seat of await seats.all()) {
+          const num = await seat.locator('b.num').textContent();
+          expect(num).toMatch(/^\d+ of \d+$/);
+        }
+      }
+    });
+  }
+});

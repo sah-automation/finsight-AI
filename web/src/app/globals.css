@@ -624,6 +624,16 @@
   color: var(--text-primary);
 }
 
+/* Seat grid (users role tiles / cost summary tiles) — prototype .seats */
+.seats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--s2);
+}
+@media (max-width: 900px) {
+  .seats { grid-template-columns: 1fr 1fr; }
+}
+
 /* User table cell */
 .u b {
   font-weight: 500;
@@ -661,6 +671,31 @@
 }
 .saved.on {
   opacity: 1;
+}
+
+/* Fixed toast (cost/users invite feedback) — prototype .toast */
+.toast {
+  position: fixed;
+  bottom: var(--s5);
+  right: var(--s5);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  padding: 10px var(--s4);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  display: none;
+  gap: var(--s2);
+  align-items: center;
+  z-index: 30;
+  max-width: calc(100% - 32px);
+  font-size: 13px;
+}
+.toast.on {
+  display: flex;
+}
+.toast svg {
+  color: var(--positive);
 }
 
 /* Lock line */
@@ -1693,15 +1728,27 @@ svg.i {
 .notice .btn {
   margin-left: auto;
 }
+/* Settings pane header row — matches prototype .ph: padding-left/right
+   var(--s4) only on phones (@media max-width:900px in prototype/styles.css),
+   none on desktop; no border; h2 18/26; space-between. Only the Users,
+   Audit log and Cost view panes use this class; panels do not. */
 .ph {
-  padding: var(--s4) var(--s5);
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 0;
   display: flex;
-  gap: var(--s3);
+  justify-content: space-between;
   align-items: flex-start;
+  gap: var(--s4);
+  flex-wrap: wrap;
+}
+@media (max-width: 900px) {
+  .ph { padding: 0 var(--s4); }
 }
 .ph h2 {
-  font: 600 16px/24px var(--font);
+  font: 600 18px/26px var(--font);
+}
+.ph .d {
+  color: var(--text-secondary);
+  margin-top: 2px;
 }
 .m {
   display: flex;

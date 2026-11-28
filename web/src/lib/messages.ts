@@ -404,7 +404,10 @@ export const messages = {
       costsAreEstimates: 'Costs are estimates from usage records.',
       byService: 'By service',
       modelCalls: 'Model calls',
-      reconcile: 'Last compared with the real bills: {gap}% gap, within the 10% limit.',
+      reconcile: (gap?: number | string) =>
+        gap == null
+          ? 'Last compared with the real bills: within the 10% limit.'
+          : `Last compared with the real bills: ${gap}% gap, within the 10% limit.`,
       tableService: 'Service',
       tableUsage: 'Usage',
       tableCost: 'Cost (USD)',

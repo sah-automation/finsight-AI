@@ -24,6 +24,9 @@ until its row is updated here.
 | Documents (library) | `documents/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-25 | Google Chrome 158.0.8127.37 (macOS) |
 | Ask screen | `ask/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-25 | Google Chrome 158.0.8127.36 (macOS) |
 | Settings (Profile pane) | `settings/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-26 | Google Chrome 158.0.8127.36 (macOS) |
+| Settings (Users pane) | `settings-users/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-28 | Google Chrome 158.0.8127.36 (macOS) |
+| Settings (Audit log pane) | `settings-audit/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-28 | Google Chrome 158.0.8127.36 (macOS) |
+| Settings (Cost view pane) | `settings-cost/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-28 | Google Chrome 158.0.8127.36 (macOS) |
 | Dashboard | `dashboard/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-26 | Google Chrome 158.0.8127.36 (macOS) |
 | Charts | `charts/` | 390, 768, 1280 | Sonu Gupta (sah-automation) | 2026-11-27 | Google Chrome 158.0.8127.36 (macOS) |
 
@@ -40,9 +43,13 @@ Notes on these captures:
   the prototype's own rows) because no backend runs during the capture; a live
   API always wins over the seed. It shows the Library view at 8 documents with
   the Recycle bin switch reading (2).
-- `settings` renders the Profile pane by default (dev-seeded data for the other
-  panes is available via hash routing `/settings#notifications`, etc. but not
-  captured here); a live API always wins over the seed.
+- `settings` renders the Profile pane by default (`settings/`); the Users, Audit
+  log and Cost view panes are captured in their own folders
+  (`settings-users/`, `settings-audit/`, `settings-cost/`) by signing in as
+  `sysadmin@testcompany.com` (the only dev identity with `manage_users`,
+  `view_audit_log` and `view_cost`) and routing via hash
+  (`/settings#users`, `/settings#audit`, `/settings#cost`). A live API always
+  wins over the dev seed.
 - `dashboard` renders the default 6-KPI layout, 2 trend cards and a variance card
   from dev-mock seed data (`web/src/lib/dev-mock-dashboard.ts`); the fingerprint
   poll pauses when the tab is hidden but runs during capture.

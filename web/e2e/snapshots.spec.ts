@@ -136,6 +136,45 @@ test('settings screen — profile pane', async ({ page }) => {
   await capture(page, 'settings');
 });
 
+test('settings screen — users pane', async ({ page }) => {
+  await signIn(page, 'sysadmin@testcompany.com', 'YourPassword123!');
+  await page.goto('/settings#users');
+
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Settings' }),
+  ).toBeVisible();
+  await expect(page.locator('#users .seats .seat')).toHaveCount(4);
+
+  await settle(page);
+  await capture(page, 'settings-users');
+});
+
+test('settings screen — audit log pane', async ({ page }) => {
+  await signIn(page, 'sysadmin@testcompany.com', 'YourPassword123!');
+  await page.goto('/settings#audit');
+
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Settings' }),
+  ).toBeVisible();
+  await expect(page.getByText('Read only. Entries can’t be edited or deleted.')).toBeVisible();
+
+  await settle(page);
+  await capture(page, 'settings-audit');
+});
+
+test('settings screen — cost view pane', async ({ page }) => {
+  await signIn(page, 'sysadmin@testcompany.com', 'YourPassword123!');
+  await page.goto('/settings#cost');
+
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Settings' }),
+  ).toBeVisible();
+  await expect(page.getByText('Monthly budget')).toBeVisible();
+
+  await settle(page);
+  await capture(page, 'settings-cost');
+});
+
 test('dashboard screen', async ({ page }) => {
   await signIn(page, 'admin@testcompany.com', 'YourPassword123!');
   await page.goto('/dashboard');

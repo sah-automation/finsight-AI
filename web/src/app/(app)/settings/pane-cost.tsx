@@ -133,7 +133,7 @@ export function PaneCost({ permissions }: PaneCostProps) {
   }
 
   return (
-    <div className="space-y-6">
+    <>
       <div className="ph">
         <div>
           <h2>{messages.settings.cost.title}</h2>
@@ -160,11 +160,19 @@ export function PaneCost({ permissions }: PaneCostProps) {
         {[
           {
             label: 'Total spend',
-            value: summary ? `$${summary.total_usd}` : '$0.00',
+            value: summary ? `$${Number(summary.total_usd).toFixed(2)}` : '$0.00',
           },
           {
-            label: 'Documents processed',
-            value: '96',
+            label: 'Budget',
+            value: budgetUsd !== null ? `$${budgetUsd.toFixed(2)}` : '—',
+          },
+          {
+            label: 'Budget used',
+            value: `${pct}%`,
+          },
+          {
+            label: 'Currency',
+            value: summary ? summary.currency : 'USD',
           },
         ].map((t) => (
           <div key={t.label} className="seat">
@@ -174,7 +182,7 @@ export function PaneCost({ permissions }: PaneCostProps) {
         ))}
       </div>
 
-      <div className="card">
+      <div className="card" style={{ padding: 'var(--s4)' }}>
         <div className="flex justify-between gap-3 flex-wrap">
           <b>
             {messages.settings.cost.monthlyBudget}
@@ -182,13 +190,19 @@ export function PaneCost({ permissions }: PaneCostProps) {
           <span className="num">
             {budgetUsd !== null
               ? messages.settings.cost.usedOfBudget(
-                  `$${total.toFixed(2)}`,
-                  `$${budgetUsd.toFixed(2)}`,
+                  `USD ${total.toFixed(2)}`,
+                  `${budgetUsd.toFixed(2)}`,
                 )
-              : `$${total.toFixed(2)} (no budget set)`}
+              : `USD ${total.toFixed(2)} (no budget set)`}
           </span>
         </div>
-        <div className="h-2 rounded-sm overflow-hidden" style={{ background: 'var(--bg-subtle)' }}>
+        <div
+          className="h-2 overflow-hidden"
+          style={{
+            background: 'var(--bg-subtle)',
+            borderRadius: 4,
+          }}
+        >
           <i
             className="h-full"
             style={{
@@ -293,9 +307,9 @@ export function PaneCost({ permissions }: PaneCostProps) {
       </div>
 
       <p className="hint" id="crc">
-        {messages.settings.cost.reconcile}
+        {messages.settings.cost.reconcile()}
       </p>
-    </div>
+    </>
   );
 }
 

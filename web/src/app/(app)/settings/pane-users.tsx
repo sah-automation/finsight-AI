@@ -26,11 +26,17 @@ interface UserRow {
   is_current_user: boolean;
 }
 
+interface SeededUsers {
+  users: UserRow[];
+  seat_limit: number;
+  role_limits: Record<string, number>;
+}
+
 const ROLE_ORDER = [
-  'system_admin',
   'executive_leadership',
   'corporate_finance_planners',
   'audit_compliance',
+  'system_admin',
 ];
 
 const ROLE_DISPLAY: Record<string, string> = {
@@ -48,6 +54,7 @@ export function PaneUsers({
   void permissions;
   const [users, setUsers] = useState<UserRow[]>([]);
   const [seatLimit, setSeatLimit] = useState<number | null>(null);
+  const [roleLimits, setRoleLimits] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
@@ -75,9 +82,14 @@ export function PaneUsers({
       };
       setUsers(body.items);
       setSeatLimit(body.seat_limit);
+      setRoleLimits(body.role_limits);
     } catch {
-      const seeded = devMockUsers();
-      if (seeded) setUsers(seeded);
+      const seeded = devMockUsers() as SeededUsers | null;
+      if (seeded) {
+        setUsers(seeded.users);
+        setSeatLimit(seeded.seat_limit);
+        setRoleLimits(seeded.role_limits);
+      }
     } finally {
       setLoading(false);
     }
@@ -89,8 +101,6 @@ export function PaneUsers({
   }, [load]);
 
   const roleCount = (role: string) => users.filter((u) => u.role === role).length;
-
-  const seatLimitText = seatLimit !== null ? `of ${seatLimit}` : '';
 
   const handleInvite = async () => {
     if (!inviteEmail || !inviteRole) return;
@@ -131,12 +141,16 @@ export function PaneUsers({
   }
 
   return (
-    <div className="space-y-6">
+    <>
       <div className="ph">
         <div>
           <h2>{messages.settings.users.title}</h2>
           <p className="d">
-            {users.length} users{seatLimitText}
+            {users.length}
+            {seatLimit !== null ? ` of ${seatLimit} users` : ' users'}
+            {seatLimit !== null && users.length >= seatLimit && (
+              <span className="hidden">{messages.settings.users.maxReached}</span>
+            )}
           </p>
         </div>
         <Button
@@ -151,16 +165,17 @@ export function PaneUsers({
       <div className="seats">
         {ROLE_ORDER.map((role) => {
           const count = roleCount(role);
+          const limit = roleLimits[role] ?? 0;
           return (
             <div key={role} className="seat">
               {ROLE_DISPLAY[role]}
-              <b className="num">{count}</b>
+              <b className="num">{count} of {limit}</b>
             </div>
           );
         })}
       </div>
 
-      <div className="card">
+      <div className="card" style={{ padding: 'var(--s4)' }}>
         <div className="pol">
           <div>
             <b>
@@ -269,7 +284,7 @@ export function PaneUsers({
           {toast}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
