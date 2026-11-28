@@ -130,13 +130,19 @@ export function SettingsScreen({
                   className={`pane ${isActive ? 'on' : ''}`}
                 >
                   <div className="settings-card">
-                    {/* Prototype card child 1: a plain header div. The global
-                        .ph class belongs to panel headers and must not style
-                        the card (it adds padding, a rule and a 16px h2). */}
-                    <div>
-                      <h2>{PANE_TITLES[id]}</h2>
-                      <p className="d">{PANE_DESCRIPTIONS[id]}</p>
-                    </div>
+                    {/* Every pane except Notifications uses the plain header
+                        div below. Notifications draws its own `.nh` header
+                        because the prototype puts the Saved indicator on the
+                        header row (prototype/settings.html #notifications).
+                        The global .ph class belongs to panel headers and must
+                        not style the card (it adds padding, a rule and a 16px
+                        h2). */}
+                    {id !== 'notifications' && (
+                      <div>
+                        <h2>{PANE_TITLES[id]}</h2>
+                        <p className="d">{PANE_DESCRIPTIONS[id]}</p>
+                      </div>
+                    )}
                     {id === 'profile' && (
                       <PaneProfile user={user} permissions={permissions} />
                     )}
