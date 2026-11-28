@@ -103,6 +103,11 @@ class CognitoIdentityDirectory(IdentityDirectory):
         if new_email.lower() == current.email.lower():
             raise ValidationError(EMAIL_ERROR)
         code = _new_code()
+        challenge = EmailChangeChallenge(code=code, expires_in_seconds=self._code_ttl_seconds)
+        # Deliver first: a failed send must not leave an undelivered challenge pending.
+        await self._code_sender.send(
+            email=new_email, code=challenge.code, expires_in_seconds=challenge.expires_in_seconds
+        )
         expires_at = self._now() + self._code_ttl_seconds
         self._update_attributes(
             identity_id,
@@ -111,10 +116,6 @@ class CognitoIdentityDirectory(IdentityDirectory):
                 _DIGEST_ATTRIBUTE: _code_digest(code),
                 _EXPIRES_ATTRIBUTE: str(expires_at),
             },
-        )
-        challenge = EmailChangeChallenge(code=code, expires_in_seconds=self._code_ttl_seconds)
-        await self._code_sender.send(
-            email=new_email, code=challenge.code, expires_in_seconds=challenge.expires_in_seconds
         )
         return challenge
 

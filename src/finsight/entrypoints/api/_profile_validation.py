@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 
-from finsight.core.errors import CognitoError, ValidationError
+from finsight.core.errors import CognitoError, EmailDeliveryError, ValidationError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -34,7 +34,7 @@ def _profile_errors() -> Iterator[None]:
         yield
     except ValidationError as exc:
         raise HTTPException(status_code=400, detail=exc.message or NAME_ERROR) from exc
-    except CognitoError as exc:
+    except (CognitoError, EmailDeliveryError) as exc:
         raise HTTPException(status_code=502, detail=SERVICE_ERROR) from exc
 
 

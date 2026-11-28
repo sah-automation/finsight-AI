@@ -197,6 +197,10 @@ class TestUserRepositoryContract:
         assert found.id == USER
         assert await repository.get_user_by_identity_id(OTHER_COMPANY, 'sub-1') is None
 
+        second = await repository.link_identity(COMPANY, USER, 'sub-2')
+        assert second is not None
+        assert second.identity_id == 'sub-1'
+
     async def test_profile_fields_persist(self, repository: UserRepository) -> None:
         await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
 

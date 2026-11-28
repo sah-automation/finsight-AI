@@ -80,9 +80,10 @@ async def _profile_fields(
         if photo is None:
             user = await _user_for(container, company_id, identity_id, email)
             photo = await _photo_url(container, company_id, user)
-    except Exception:
-        # Optional enrichment must never turn a successful sign-in into an error.
-        _LOGGER.warning('Current-user profile enrichment failed.', exc_info=True)
+    except Exception as exc:  # noqa: BLE001
+        # Optional enrichment must never turn a successful sign-in into an error,
+        # and provider errors can contain personal data, so only the type is logged.
+        _LOGGER.warning('Current-user profile enrichment failed (%s).', type(exc).__name__)
     return name, email, photo
 
 

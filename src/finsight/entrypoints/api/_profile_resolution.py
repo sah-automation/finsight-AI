@@ -54,8 +54,10 @@ async def _photo_url(ports: _ProfilePorts, company_id: CompanyId, key: str) -> s
         presigned = await _await(
             ports.object_storage.generate_presigned_download_url(company_id, key)
         )
-    except Exception:
-        _LOGGER.warning('Unable to render the profile photo URL.', exc_info=True)
+    except Exception as exc:  # noqa: BLE001
+        # Storage errors may contain object keys or signed URLs, so only the
+        # exception type is logged.
+        _LOGGER.warning('Unable to render the profile photo URL (%s).', type(exc).__name__)
         return None
     return getattr(presigned, 'url', None) or (str(presigned) or None)
 

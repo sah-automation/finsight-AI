@@ -241,7 +241,6 @@ def test_current_user_badge_uses_identity_id_when_linked(
     bob = next(item for item in response.json()['items'] if item['email'] == 'bob@example.com')
     assert alice['is_current_user'] is True
     assert bob['is_current_user'] is False
-    assert bob['is_current_user'] is False
     reset_config()
 
 

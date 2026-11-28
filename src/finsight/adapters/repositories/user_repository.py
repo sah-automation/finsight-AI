@@ -60,6 +60,14 @@ WHERE company_id = :company_id AND id = :id
 {_RETURNING}
 """
 
+_LINK_IDENTITY = f"""
+UPDATE {_TABLE}
+SET identity_id = :value,
+    updated_at = now()
+WHERE company_id = :company_id AND id = :id AND identity_id IS NULL
+{_RETURNING}
+"""
+
 
 _ROW_KEYS = (
     'id',
@@ -483,7 +491,22 @@ class UserRepository(UserRepositoryPort, BaseRepository):
         user_id: UserId,
         identity_id: str,
     ) -> User | None:
-        return await self._set_profile_field(company_id, user_id, 'identity_id', identity_id)
+        """Backfill an unlinked row; never reassign an existing identity."""
+        if self._session is None:
+            store = self._memory.get(str(company_id), {})
+            existing = store.get(str(user_id))
+            if existing is None:
+                return None
+            if existing.identity_id:
+                return existing
+            return _update_profile_memory(store, user_id, 'identity_id', identity_id)
+        await self._set_rls_context(company_id)
+        result = await self._execute(
+            _LINK_IDENTITY,
+            {'company_id': str(company_id), 'id': str(user_id), 'value': identity_id},
+        )
+        linked = _row_to_user(await self._fetchone(result))
+        return linked if linked is not None else await self.get_user(company_id, user_id)
 
     async def update_name(
         self,

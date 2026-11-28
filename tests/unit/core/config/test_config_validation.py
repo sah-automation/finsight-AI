@@ -47,6 +47,7 @@ class TestProductionRules:
     def test_production_allows_high_trace_rate(self) -> None:
         data = _base_config()
         data['app']['environment'] = Environment.PRODUCTION
+        data['switches']['identity_directory'] = 'cognito'
         data['observability']['trace_sample_rate'] = 1.0
         cfg = _make(data)
         assert cfg.app.environment == Environment.PRODUCTION
@@ -56,6 +57,19 @@ class TestProductionRules:
         data['app']['environment'] = Environment.PRODUCTION
         data['switches']['reranker_enabled'] = False
         with pytest.raises(ValidationError):
+            _make(data)
+
+    def test_production_development_identity_directory_rejected(self) -> None:
+        data = _base_config()
+        data['app']['environment'] = Environment.PRODUCTION
+        data['switches']['identity_directory'] = 'development'
+        with pytest.raises(ValidationError, match='identity_directory must be cognito'):
+            _make(data)
+
+    def test_missing_identity_directory_switch_rejected(self) -> None:
+        data = _base_config()
+        data['switches'].pop('identity_directory')
+        with pytest.raises(ValidationError, match='missing required switch'):
             _make(data)
 
 

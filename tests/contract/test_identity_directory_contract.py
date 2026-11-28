@@ -84,6 +84,11 @@ class _RecordingCodeSender:
         self.sent.append((email, code, expires_in_seconds))
 
 
+class _FailingCodeSender:
+    async def send(self, *, email: str, code: str, expires_in_seconds: int) -> None:
+        raise RuntimeError('delivery unavailable')
+
+
 @dataclass
 class _Harness:
     directory: IdentityDirectory
@@ -199,3 +204,16 @@ class TestIdentityDirectoryContract:
         unchanged = await harness.directory.get_attributes(COMPANY, IDENTITY)
         assert unchanged.email == ALICE
         assert unchanged.pending_email == NEW_EMAIL
+
+    @pytest.mark.parametrize(
+        'factory', [_make_development, _make_cognito], ids=['development', 'cognito']
+    )
+    async def test_failed_delivery_leaves_no_pending(self, factory: Any) -> None:
+        directory = factory(_FailingCodeSender(), _Clock())
+
+        with pytest.raises(RuntimeError, match='delivery unavailable'):
+            await directory.request_email_change(COMPANY, IDENTITY, NEW_EMAIL)
+
+        unchanged = await directory.get_attributes(COMPANY, IDENTITY)
+        assert unchanged.email == ALICE
+        assert unchanged.pending_email is None

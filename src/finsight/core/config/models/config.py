@@ -111,6 +111,7 @@ class Config(StrictBaseModel):
                     'detailed_tracing_enabled',
                     'usage_metering_enabled',
                     'llm_content_capture_enabled',
+                    'identity_directory',
                 )
             ):
                 raise ValueError('missing required switch')
@@ -132,6 +133,8 @@ class Config(StrictBaseModel):
                 and switches.reranker_enabled is False
             ):
                 raise ValueError('reranker_enabled must be true in production')
+            if switches is not None and getattr(switches, 'identity_directory', None) != 'cognito':
+                raise ValueError('identity_directory must be cognito in production')
         return self
 
     @model_validator(mode='after')

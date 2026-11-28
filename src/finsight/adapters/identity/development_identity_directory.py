@@ -98,12 +98,12 @@ class DevelopmentIdentityDirectory(IdentityDirectory):
         if new_email.lower() == current.email.lower():
             raise ValidationError(EMAIL_ERROR)
         code = _new_code()
-        expires_at = self._now() + self._code_ttl_seconds
-        self._pending[identity_id] = (code, new_email, _code_digest(code), expires_at)
         challenge = EmailChangeChallenge(code=code, expires_in_seconds=self._code_ttl_seconds)
         await self._code_sender.send(
             email=new_email, code=challenge.code, expires_in_seconds=challenge.expires_in_seconds
         )
+        expires_at = self._now() + self._code_ttl_seconds
+        self._pending[identity_id] = (code, new_email, _code_digest(code), expires_at)
         return challenge
 
     async def verify_email_change(
