@@ -32,22 +32,24 @@ class _StubSesClient:
 
     def __init__(self) -> None:
         self.messages: list[tuple[str, str, int]] = []
+        self.invitations: list[str] = []
 
     def send_email(self, **kwargs: Any) -> None:
+        recipient = kwargs['Destination']['ToAddresses'][0]
         body = kwargs['Message']['Body']['Text']['Data']
         code = re.search(r'\b(\d{6})\b', body)
         ttl = re.search(r'\b(\d+) seconds\b', body)
-        assert code is not None
-        assert ttl is not None
-        self.messages.append(
-            (kwargs['Destination']['ToAddresses'][0], code.group(1), int(ttl.group(1)))
-        )
+        if code is not None and ttl is not None:
+            self.messages.append((recipient, code.group(1), int(ttl.group(1))))
+        else:
+            self.invitations.append(recipient)
 
 
 @dataclass
 class _Harness:
     sender: VerificationCodeSender
     messages: list[tuple[str, str, int]] = field(default_factory=list)
+    invitations: list[str] = field(default_factory=list)
 
 
 def _make_ses() -> _Harness:
@@ -55,12 +57,13 @@ def _make_ses() -> _Harness:
     return _Harness(
         sender=SesVerificationCodeSender(client=client, source_email='noreply@example.com'),
         messages=client.messages,
+        invitations=client.invitations,
     )
 
 
 def _make_development() -> _Harness:
     sender = DevelopmentVerificationCodeSender()
-    return _Harness(sender=sender, messages=sender.sent)
+    return _Harness(sender=sender, messages=sender.sent, invitations=sender.invitations)
 
 
 @pytest.fixture(params=[_make_ses, _make_development], ids=['ses', 'development'])
@@ -75,3 +78,8 @@ class TestVerificationCodeSenderContract:
         await harness.sender.send(email=EMAIL, code=CODE, expires_in_seconds=TTL)
 
         assert harness.messages == [(EMAIL, CODE, TTL)]
+
+    async def test_send_invitation_delivers_a_fresh_message(self, harness: _Harness) -> None:
+        await harness.sender.send_invitation(email='invitee@example.com')
+
+        assert harness.invitations == ['invitee@example.com']

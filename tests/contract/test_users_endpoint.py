@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from starlette.testclient import TestClient
 
 from finsight.core.config import reset_config
+from finsight.core.errors import EmailDeliveryError
 from finsight.core.types import Role
 from finsight.domain.entities.user import MfaStatus, User, UserStatus
 from finsight.entrypoints.api import user_helpers, users
@@ -149,10 +150,29 @@ class _FakeUserRepository:
         return sum(1 for u in self._users.values() if str(u.company_id) == company_key)
 
 
-def _client(monkeypatch: pytest.MonkeyPatch, repository: _FakeUserRepository) -> TestClient:
+class _FakeEmailSender:
+    """Records invitations handed to the email delivery port."""
+
+    def __init__(self, *, fail: bool = False) -> None:
+        self.invitations: list[str] = []
+        self._fail = fail
+
+    async def send_invitation(self, *, email: str) -> None:
+        if self._fail:
+            raise EmailDeliveryError('provider detail that must not leak')
+        self.invitations.append(email)
+
+
+def _client(
+    monkeypatch: pytest.MonkeyPatch,
+    repository: _FakeUserRepository,
+    sender: _FakeEmailSender | None = None,
+) -> TestClient:
     monkeypatch.setenv('ENVIRONMENT', 'test')
     reset_config()
-    container = SimpleNamespace(user_repository=repository)
+    container = SimpleNamespace(
+        user_repository=repository, verification_code_sender=sender or _FakeEmailSender()
+    )
     monkeypatch.setattr(user_helpers, 'get_container', lambda: container)
     app = FastAPI()
     app.include_router(users.router)
@@ -560,7 +580,7 @@ def test_reset_mfa_nonexistent_returns_404(monkeypatch: pytest.MonkeyPatch) -> N
     reset_config()
 
 
-def test_resend_invite_returns_204_for_invited_user(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resend_invite_delivers_a_fresh_invitation(monkeypatch: pytest.MonkeyPatch) -> None:
     user = _make_user(
         'user-1',
         email='invited@example.com',
@@ -568,35 +588,75 @@ def test_resend_invite_returns_204_for_invited_user(monkeypatch: pytest.MonkeyPa
         status=UserStatus.INVITED,
     )
     repo = _FakeUserRepository([user])
-    client = _client(monkeypatch, repo)
+    sender = _FakeEmailSender()
+    client = _client(monkeypatch, repo, sender)
 
     response = client.post('/users/user-1/resend-invite', headers=HEADERS_ADMIN)
 
     assert response.status_code == 204
+    assert sender.invitations == ['invited@example.com']
     reset_config()
 
 
-def test_resend_invite_returns_409_for_active_user(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resend_invite_is_company_scoped(monkeypatch: pytest.MonkeyPatch) -> None:
+    other = _make_user(
+        OTHER_USER,
+        company_id=OTHER_COMPANY,
+        email='other@example.com',
+        status=UserStatus.INVITED,
+    )
+    repo = _FakeUserRepository([other])
+    sender = _FakeEmailSender()
+    client = _client(monkeypatch, repo, sender)
+
+    denied = client.post(f'/users/{OTHER_USER}/resend-invite', headers=HEADERS_ADMIN)
+    assert denied.status_code == 404
+    assert sender.invitations == []
+
+    allowed = client.post(f'/users/{OTHER_USER}/resend-invite', headers=HEADERS_OTHER_ADMIN)
+    assert allowed.status_code == 204
+    assert sender.invitations == ['other@example.com']
+    reset_config()
+
+
+def test_resend_invite_returns_409_for_active_user_without_delivery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     user = _make_user(
         'user-1', email='active@example.com', role='executive_leadership', status=UserStatus.ACTIVE
     )
-    repo = _FakeUserRepository([user])
-    client = _client(monkeypatch, repo)
+    sender = _FakeEmailSender()
+    client = _client(monkeypatch, _FakeUserRepository([user]), sender)
 
     response = client.post('/users/user-1/resend-invite', headers=HEADERS_ADMIN)
 
     assert response.status_code == 409
-    body = response.json()
-    assert 'invited status' in body['detail']
+    assert 'invited status' in response.json()['detail']
+    assert sender.invitations == []
     reset_config()
 
 
-def test_resend_invite_nonexistent_returns_404(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = _client(monkeypatch, _FakeUserRepository())
+def test_resend_invite_nonexistent_returns_404_without_delivery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sender = _FakeEmailSender()
+    client = _client(monkeypatch, _FakeUserRepository(), sender)
 
     response = client.post('/users/nonexistent/resend-invite', headers=HEADERS_ADMIN)
 
     assert response.status_code == 404
+    assert sender.invitations == []
+    reset_config()
+
+
+def test_resend_invite_delivery_failure_is_not_leaked(monkeypatch: pytest.MonkeyPatch) -> None:
+    user = _make_user('user-1', email='invited@example.com', status=UserStatus.INVITED)
+    client = _client(monkeypatch, _FakeUserRepository([user]), _FakeEmailSender(fail=True))
+
+    response = client.post('/users/user-1/resend-invite', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 502
+    assert 'provider detail' not in response.text
     reset_config()
 
 
