@@ -225,12 +225,32 @@ async function readPrototype(page: Page, id: string, hash: string): Promise<Snap
   return page.evaluate(collect, id);
 }
 
-async function signIn(page: Page): Promise<void> {
+async function signIn(
+  page: Page,
+  email = 'sysadmin@testcompany.com',
+  password = 'YourPassword123!', // pragma: allowlist secret
+): Promise<void> {
+  await page.context().clearCookies();
   await page.goto(`${BASE_URL}/sign-in`);
-  await page.getByLabel('Work email').fill('sysadmin@testcompany.com');
-  await page.getByLabel('Password', { exact: true }).fill('YourPassword123!');
+  await page.getByLabel('Work email').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL((url) => !url.pathname.startsWith('/sign-in'));
+}
+
+/** Registers a JSON route matched on the exact backend path, ignoring the query. */
+function routePath(
+  page: Page,
+  pathname: string,
+  handler: (route: import('@playwright/test').Route) => Promise<void>,
+) {
+  page.route(
+    (arg) => {
+      const url = String(arg);
+      return url.includes(pathname) && !url.includes(`${pathname}/`);
+    },
+    handler,
+  );
 }
 
 function jsonBody(body: unknown, status = 200) {
@@ -449,4 +469,152 @@ test.describe('Settings pane parity with prototype/settings.html', () => {
       }
     });
   }
+});
+
+/** An API row: the browser must read the display fields, not legacy aliases. */
+function auditRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: `entry-${Math.random().toString(36).slice(2)}`,
+    actor_id: null,
+    action: 'document.uploaded',
+    resource_type: 'document',
+    resource_id: 'doc-1',
+    detail: { version: 2 },
+    actor_display_name: 'Priya Nair',
+    resource_display_text: 'Q3 Management Report',
+    detail_display_text: 'Uploaded version 2 (48 pages)',
+    created_at: '2026-10-12T09:00:00Z',
+    ...overrides,
+  };
+}
+
+function auditPage(items: ReturnType<typeof auditRow>[], nextCursor: string | null = null) {
+  return { contract_version: 1, items, next_cursor: nextCursor };
+}
+
+test.describe('Settings audit log API integration', () => {
+  test('filters, display fields and cursor pages all come from the API', async ({ page }) => {
+    await signIn(page);
+
+    const requests: URLSearchParams[] = [];
+    await routePath(page, '/api/backend/audit-logs/actions', (route) =>
+      route.fulfill(
+        jsonBody({
+          contract_version: 1,
+          // Includes a value absent from the first page: options are company-wide.
+          actions: ['document.uploaded', 'user.invited', 'user.role_changed'],
+        }),
+      ),
+    );
+    await routePath(page, '/api/backend/audit-logs', (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      requests.push(params);
+      if (params.get('query') === 'no match') {
+        return route.fulfill(jsonBody(auditPage([], null)));
+      }
+      if (params.get('cursor') === 'cursor-1') {
+        return route.fulfill(
+          jsonBody(
+            auditPage(
+              [
+                auditRow({
+                  id: 'third',
+                  action: 'user.invited',
+                  actor_display_name: 'Asha Kapoor',
+                  resource_display_text: 'meera.shah@testcompany.com',
+                  detail_display_text: 'Invited as Audit & Compliance',
+                  created_at: '2026-10-10T09:00:00Z',
+                }),
+                auditRow({
+                  id: 'fourth',
+                  action: 'user.role_changed',
+                  actor_display_name: 'Ravi Menon',
+                  resource_display_text: 'meera.shah@testcompany.com',
+                  detail_display_text: 'Executive Leadership to Audit & Compliance',
+                  created_at: '2026-10-08T09:00:00Z',
+                }),
+              ],
+              null,
+            ),
+          ),
+        );
+      }
+      return route.fulfill(
+        jsonBody(
+          auditPage(
+            [
+              auditRow({ id: 'first' }),
+              auditRow({
+                id: 'second',
+                action: 'document.uploaded',
+                actor_display_name: 'Meera Shah',
+                resource_display_text: 'Q3 Cost Breakdown',
+                detail_display_text: 'Uploaded version 1 (21 pages)',
+                created_at: '2026-10-11T09:00:00Z',
+              }),
+            ],
+            'cursor-1',
+          ),
+        ),
+      );
+    });
+
+    await page.goto(`${BASE_URL}/settings#audit`);
+    await expect(page.locator('#audit.pane.on')).toBeVisible();
+    const rows = page.locator('#audit .tw tbody tr');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText('Priya Nair');
+    await expect(rows.first()).toContainText('Q3 Management Report');
+    await expect(rows.first()).toContainText('Uploaded version 2 (48 pages)');
+    await expect(rows.first()).toContainText('Oct 12, 2026');
+
+    const actionOptions = page.locator('#audit-action option');
+    await expect(actionOptions).toContainText(['document.uploaded', 'user.invited']);
+    await expect(page.getByText('Read only. Entries can’t be edited or deleted.')).toBeVisible();
+
+    await page.getByPlaceholder('Search actor, resource or detail').fill('Q3');
+    await page.locator('#audit-action').selectOption('document.uploaded');
+    await expect
+      .poll(() => requests.some((r) => r.get('query') === 'Q3' && r.get('action') === 'document.uploaded'))
+      .toBe(true);
+    expect(
+      requests.some(
+        (r) =>
+          r.get('query') === 'Q3' &&
+          r.get('action') === 'document.uploaded' &&
+          r.get('limit') === '8' &&
+          r.get('cursor') === null,
+      ),
+      'a changed filter resets pagination',
+    ).toBe(true);
+
+    await page.getByRole('button', { name: 'Show more' }).click();
+    await expect(rows).toHaveCount(4);
+    expect(
+      requests.some(
+        (r) =>
+          r.get('cursor') === 'cursor-1' &&
+          r.get('query') === 'Q3' &&
+          r.get('action') === 'document.uploaded',
+      ),
+      'Show more sends the next cursor with the active filters',
+    ).toBe(true);
+
+    await page.getByPlaceholder('Search actor, resource or detail').fill('no match');
+    await expect(page.locator('#audit .tw tbody tr')).toContainText('No entries match.');
+  });
+
+  test('pane presence follows capabilities, not a role name in the component', async ({ page }) => {
+    await signIn(page, 'auditor@testcompany.com', 'YourPassword123!'); // pragma: allowlist secret
+    await page.goto(`${BASE_URL}/settings#audit`);
+    await expect(page.locator('#audit.pane')).toHaveCount(1);
+    await expect(page.locator('#users')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Users', exact: true })).toHaveCount(0);
+
+    await signIn(page, 'manager@testcompany.com', 'YourPassword123!'); // pragma: allowlist secret
+    await page.goto(`${BASE_URL}/settings#users`);
+    await expect(page.locator('#users.pane')).toHaveCount(1);
+    await expect(page.locator('#audit')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Audit log', exact: true })).toHaveCount(0);
+  });
 });

@@ -74,6 +74,32 @@ export class MockCurrentUserClient implements CurrentUserClient {
       permissions: [],
       category_permissions: {},
     }],
+    ['auditor@testcompany.com', {
+      company_id: 'aacd404c-30bf-49ec-8675-985b1c308a2e',
+      company_name: 'Test Company',
+      company_display_name: 'Test Company',
+      role: 'audit_compliance',
+      role_id: 'audit_compliance',
+      role_name: 'Audit & Compliance',
+      name: 'Meera Shah',
+      email: 'auditor@testcompany.com',
+      photo: null,
+      permissions: ['view_audit_log'],
+      category_permissions: {},
+    }],
+    ['manager@testcompany.com', {
+      company_id: 'aacd404c-30bf-49ec-8675-985b1c308a2e',
+      company_name: 'Test Company',
+      company_display_name: 'Test Company',
+      role: 'system_admin',
+      role_id: 'system_admin',
+      role_name: 'System Admin',
+      name: 'Priya Nair',
+      email: 'manager@testcompany.com',
+      photo: null,
+      permissions: ['manage_users', 'manage_settings'],
+      category_permissions: {},
+    }],
   ]);
 
   addUser(email: string, user: CurrentUser): void {

@@ -35,6 +35,16 @@ export class MockIdentityProvider implements IdentityProvider {
       password: 'password123',  // pragma: allowlist secret
       permissions: [],
     });
+    // Capability-split identities used by the Settings e2e guard: each holds
+    // exactly one of the two administrative Settings capabilities.
+    this.users.set('auditor@testcompany.com', {
+      password: 'YourPassword123!',  // pragma: allowlist secret
+      permissions: ['audit_compliance'],
+    });
+    this.users.set('manager@testcompany.com', {
+      password: 'YourPassword123!',  // pragma: allowlist secret
+      permissions: ['system_admin'],
+    });
   }
 
   addUser(email: string, password: string, permissions: string[] = []): void {
