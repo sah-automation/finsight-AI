@@ -85,73 +85,79 @@ export function SettingsScreen({
   }, [permittedIds]);
 
   return (
-    <div className="space-y-6 px-4 pb-6 sm:px-6 shell:px-8 shell:py-8">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight text-primary">
-            {messages.navigation.settings}
-          </h1>
-        </div>
+    // Prototype settings.html: section.main > header.bar > div.body >
+    // div.wrap > (nav.sub + panes). The bar is full width; the body carries
+    // the page padding; the wrap fixes the 840px centred column.
+    <div className="main">
+      <header className="bar">
+        <h1 className="text-xl font-semibold tracking-tight text-primary">
+          {messages.navigation.settings}
+        </h1>
       </header>
 
-      {/* Mobile sticky tab bar (900px and down) */}
-      <nav className="sub" aria-label="Settings sections">
-        {sections.map((section) => {
-          const id = section.id as PaneId;
-          const isActive = active === id;
-          return (
-            <a
-              key={id}
-              href={`#${id}`}
-              aria-current={isActive ? 'page' : undefined}
-              onClick={(e) => {
-                e.preventDefault();
-                navigateTo(id);
-              }}
-              className={isActive ? 'sub-a-active' : ''}
-            >
-              {PANE_TITLES[id]}
-            </a>
-          );
-        })}
-      </nav>
+      <div className="body">
+        <div className="wrap">
+          {/* Mobile sticky tab bar (900px and down) */}
+          <nav className="sub" aria-label="Settings sections">
+            {sections.map((section) => {
+              const id = section.id as PaneId;
+              const isActive = active === id;
+              return (
+                <a
+                  key={id}
+                  href={`#${id}`}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateTo(id);
+                  }}
+                  className={isActive ? 'sub-a-active' : ''}
+                >
+                  {PANE_TITLES[id]}
+                </a>
+              );
+            })}
+          </nav>
 
-      <div>
-        {sections.map((section) => {
-          const id = section.id as PaneId;
-          const isActive = active === id;
-          return (
-            <section
-              key={id}
-              id={id}
-              className={`pane ${isActive ? 'on' : ''}`}
-            >
-              <div className="settings-card">
-                <div className="ph">
-                  <div>
-                    <h2>{PANE_TITLES[id]}</h2>
-                    <p className="d">{PANE_DESCRIPTIONS[id]}</p>
+          <div>
+            {sections.map((section) => {
+              const id = section.id as PaneId;
+              const isActive = active === id;
+              return (
+                <section
+                  key={id}
+                  id={id}
+                  className={`pane ${isActive ? 'on' : ''}`}
+                >
+                  <div className="settings-card">
+                    {/* Prototype card child 1: a plain header div. The global
+                        .ph class belongs to panel headers and must not style
+                        the card (it adds padding, a rule and a 16px h2). */}
+                    <div>
+                      <h2>{PANE_TITLES[id]}</h2>
+                      <p className="d">{PANE_DESCRIPTIONS[id]}</p>
+                    </div>
+                    {id === 'profile' && (
+                      <PaneProfile user={user} permissions={permissions} />
+                    )}
+                    {id === 'notifications' && (
+                      <PaneNotifications permissions={permissions} />
+                    )}
+                    {id === 'users' && (
+                      <PaneUsers user={user} permissions={permissions} />
+                    )}
+                    {id === 'audit' && (
+                      <PaneAudit permissions={permissions as readonly string[]} />
+                    )}
+                    {id === 'cost' && (
+                      <PaneCost permissions={permissions as readonly string[]} />
+                    )}
                   </div>
-                </div>
-                {id === 'profile' && (
-                  <PaneProfile user={user} permissions={permissions} />
-                )}
-                {id === 'notifications' && (
-                  <PaneNotifications permissions={permissions} />
-                )}
-                {id === 'users' && (
-                  <PaneUsers user={user} permissions={permissions} />
-                )}
-                {id === 'audit' && (
-                  <PaneAudit permissions={permissions as readonly string[]} />
-                )}
-                {id === 'cost' && (
-                  <PaneCost permissions={permissions as readonly string[]} />
-                )}
-              </div>
-            </section>
-          );
-        })}
+                </section>
+              );
+            })}
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -13,6 +13,7 @@ import {
   updateProfileName,
   uploadPhoto,
   verifyEmailChange,
+  ProfileApiError,
   type PhotoUpload,
   type Profile,
 } from '@/lib/profile/api';
@@ -30,7 +31,11 @@ interface StagedPhoto {
 }
 
 function failureMessage(caught: unknown): string {
-  return caught instanceof Error ? caught.message : messages.settings.profile.serviceError;
+  // ProfileApiError already carries approved copy (provider details never
+  // leak). Anything else — a transport failure above all — must never render
+  // a raw message in role="alert" (UI_STANDARDS "No raw errors, ever").
+  if (caught instanceof ProfileApiError) return caught.message;
+  return messages.settings.profile.serviceError;
 }
 
 /** Owns the Profile pane's remote state and edits; the pane only renders it. */
@@ -66,6 +71,10 @@ export function useProfileEditor(user: CurrentUser) {
         setName(body.name);
         setEmail(body.email);
         setPhotoUrl(body.photo_url ?? null);
+        // A code may be outstanding across a reload; show the code box so the
+        // user can finish the email change they started (spec: email_pending
+        // means "a code is outstanding").
+        setShowCode(!!body.email_pending);
       } catch (caught) {
         if (active) setError(failureMessage(caught));
       } finally {
@@ -170,6 +179,10 @@ export function useProfileEditor(user: CurrentUser) {
         setCode('');
         setBadCode(false);
         setToast(messages.settings.profile.weSentCode(trimmedEmail));
+        // Refresh baseline so Save is disabled again until the user changes
+        // something (the email stays pending verification until the code lands).
+        await load();
+        setEmail(trimmedEmail);
         return;
       }
       const refreshed = await load();
@@ -197,13 +210,15 @@ export function useProfileEditor(user: CurrentUser) {
       setShowCode(false);
       setCode('');
       setToast(messages.settings.profile.emailUpdated);
+      // Refresh baseline so Save is disabled again until the next change.
+      await load();
     } catch (caught) {
       setError(failureMessage(caught));
       setBadCode(true);
     } finally {
       setSaving(false);
     }
-  }, [code]);
+  }, [code, load]);
 
   const avatar = stagedPhoto ? stagedPhoto.preview : photoUrl;
   const hasPhoto = stagedPhoto !== null && (stagedPhoto?.preview ?? photoUrl) !== null;

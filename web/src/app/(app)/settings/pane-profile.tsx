@@ -7,6 +7,7 @@ import { cn } from '@/lib/cn';
 import { messages } from '@/lib/messages';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { InlineNotice } from '@/components/ui/inline-notice';
 
 import { useProfileEditor } from './use-profile-editor';
 
@@ -20,9 +21,17 @@ export function PaneProfile({ user, permissions }: PaneProfileProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editor = useProfileEditor(user);
 
+  // The prototype card holds these as direct children (card gap var(--s5)
+  // between each); a wrapper div would collapse them into one child and
+  // replace the card's 20px rhythm with its own.
   return (
-    <div className="space-y-6">
-      <div className="avrow">
+    <>
+      <div
+        className="avrow"
+        data-state={
+          editor.loading ? 'loading' : editor.error ? 'error' : 'ready'
+        }
+      >
         <span className="avbig">
           {editor.avatar ? (
             // A data URL from the picker or a short-lived object URL; next/image
@@ -33,9 +42,11 @@ export function PaneProfile({ user, permissions }: PaneProfileProps) {
             editor.initials
           )}
         </span>
-        <div className="flex gap-0.5 flex-wrap">
+        <div className="flex gap-2 flex-wrap">
           <Button
             variant="secondary"
+            // Prototype .btn.sm: 40px touch, 32px desktop, 13px text.
+            size="sm"
             onClick={() => fileInputRef.current?.click()}
             disabled={editor.loading || editor.saving}
           >
@@ -43,6 +54,7 @@ export function PaneProfile({ user, permissions }: PaneProfileProps) {
           </Button>
           <Button
             variant="secondary"
+            size="sm"
             onClick={editor.handleRemoveAvatar}
             disabled={!editor.hasPhoto || editor.saving}
           >
@@ -58,7 +70,12 @@ export function PaneProfile({ user, permissions }: PaneProfileProps) {
         </div>
       </div>
 
-      <p className={cn('hint', editor.badPhoto && 'text-negative')}>
+      <p
+        className={cn('hint', editor.badPhoto && 'text-negative')}
+        // Prototype sets this inline: the photo hint tucks under the avatar
+        // row instead of sitting a full paragraph below it.
+        style={{ marginTop: 'calc(-1 * var(--s3))' }}
+      >
         {editor.badPhoto ? messages.settings.profile.badHint : messages.settings.profile.hint}
       </p>
 
@@ -106,7 +123,7 @@ export function PaneProfile({ user, permissions }: PaneProfileProps) {
       </div>
 
       <p className="lock">
-        <svg className="i" width="16" height="16">
+        <svg className="i" width="16" height="16" viewBox="0 0 24 24">
           <rect x="5" y="11" width="14" height="10" rx="2" />
           <path d="M8 11V7a4 4 0 0 1 8 0v4" />
         </svg>
@@ -160,9 +177,9 @@ export function PaneProfile({ user, permissions }: PaneProfileProps) {
       </div>
 
       {editor.error && (
-        <div role="alert" className="err">
+        <InlineNotice tone="error" role="alert">
           {editor.error}
-        </div>
+        </InlineNotice>
       )}
       {editor.toast && (
         <div role="status" aria-live="polite" className="saved on">
@@ -172,6 +189,6 @@ export function PaneProfile({ user, permissions }: PaneProfileProps) {
           {editor.toast}
         </div>
       )}
-    </div>
+    </>
   );
 }

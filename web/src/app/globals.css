@@ -65,6 +65,7 @@
   --text-kpi--line-height: 36px;
   --text-kpi-phone: 26px;
   --text-kpi-phone--line-height: 30px;
+  --tracking-tight: -0.01em;
 }
 
 :root {
@@ -189,7 +190,18 @@
   background: var(--bg-surface);
 }
 .bar h1 {
-  font: 600 18px/26px var(--font);
+  font-weight: 600;
+}
+
+/* Settings page column: prototype .body > .wrap (840px centred). */
+.body {
+  flex: 1;
+  overflow: auto;
+  padding: var(--s6);
+}
+.wrap {
+  max-width: 840px;
+  margin: 0 auto;
 }
 .scope {
   font-size: 12px;
@@ -1862,5 +1874,32 @@ svg.i {
   }
   .pbi i {
     animation: none !important;
+  }
+}
+
+/* Settings responsive overrides — prototype parity. Placed last so they win
+   the cascade over the base .sub/.body/.two/.bar rules defined earlier. */
+@media (max-width: 900px) {
+  .bar {
+    padding: var(--s3) var(--s4);
+  }
+  /* Prototype .sub is a sticky tab strip pulled up into the bar area
+     (negative margin), matching the prototype exactly. */
+  .sub {
+    position: sticky;
+    top: 0;
+    display: flex;
+    margin: calc(-1 * var(--s4)) calc(-1 * var(--s4)) var(--s4);
+  }
+  .sub a {
+    white-space: nowrap;
+  }
+  .body {
+    padding: var(--s4);
+  }
+}
+@media (max-width: 640px) {
+  .two {
+    grid-template-columns: 1fr;
   }
 }

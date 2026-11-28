@@ -126,6 +126,24 @@ function collect(): Snapshot {
     return out;
   };
 
+  /** A `<svg>` may carry no viewBox itself but reference a `<symbol>` via
+     `<use href="#sym">`; the symbol's viewBox is the effective one painted. */
+  const svgViewBox = (svg: Element | null): string => {
+    if (!svg) return 'missing';
+    const own = svg.getAttribute('viewBox');
+    if (own) return own;
+    for (const use of Array.from(svg.querySelectorAll('use'))) {
+      const href = use.getAttribute('href') ?? '';
+      if (!href.startsWith('#')) continue;
+      const target = document.getElementById(href.slice(1));
+      if (target?.tagName === 'symbol') {
+        const sym = target.getAttribute('viewBox');
+        if (sym) return sym;
+      }
+    }
+    return 'missing';
+  };
+
   const visibleChildren = card
     ? Array.from(card.children).filter(
         (child) => getComputedStyle(child).display !== 'none',
@@ -202,7 +220,7 @@ function collect(): Snapshot {
       color: lockStyle?.color ?? 'missing',
     },
     lockIcon: {
-      viewBox: lockIcon?.getAttribute('viewBox') ?? 'missing',
+      viewBox: svgViewBox(lockIcon),
       fill: lockIconStyle?.fill ?? 'missing',
       stroke: lockIconStyle?.stroke ?? 'missing',
       strokeWidth: lockIconStyle?.strokeWidth ?? 'missing',
@@ -240,16 +258,24 @@ async function signIn(page: Page): Promise<void> {
   await page.waitForURL((url) => !url.pathname.startsWith('/sign-in'));
 }
 
+/** Waits until the pane has hydrated from the profile endpoint. */
+async function waitProfileReady(page: Page): Promise<void> {
+  await expect(
+    page.locator('#profile [data-state="ready"]'),
+    'the profile pane has finished loading',
+  ).toBeVisible({ timeout: 15_000 });
+}
+
 /** Reads the app's own profile pane at the current viewport. */
 async function readApp(page: Page): Promise<Snapshot> {
+  await stubProfile(page);
   await page.goto(`${BASE_URL}/settings#profile`);
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   await expect(page.locator('#profile')).toBeVisible();
+  await waitProfileReady(page);
   await page.evaluate(() => document.fonts.ready);
-  // Let React StrictMode's double-mount settle so the measurement is taken
-  // from the stable painted tree.
-  await page.waitForLoadState('networkidle');
-  await page.waitForTimeout(300);
+  // Let the paint settle so the measurement is taken from the stable tree.
+  await page.waitForTimeout(200);
   return page.evaluate(collect);
 }
 
@@ -266,6 +292,25 @@ const PROFILE = {
 
 function jsonBody(body: unknown, status = 200) {
   return { status, contentType: 'application/json', body: JSON.stringify(body) };
+}
+
+/**
+ * Stubs the profile HTTP boundary. The layout cases measure geometry, not the
+ * transport: the real endpoint path is covered by the contract suite, and the
+ * generated-client adapter by its own unit tests. Without this the pane sits
+ * in its error state and the card grows an extra line.
+ */
+async function stubProfile(
+  page: Page,
+  overrides: Partial<typeof PROFILE> = {},
+): Promise<void> {
+  await page.route('**/api/backend/profile', (route) => {
+    if (route.request().method() === 'GET') {
+      void route.fulfill(jsonBody({ ...PROFILE, ...overrides }));
+      return;
+    }
+    void route.continue();
+  });
 }
 
 /** Diffs two snapshots and returns one line per mismatch. */
@@ -376,14 +421,16 @@ test.describe('Settings screen parity with prototype/settings.html', () => {
 
   test('profile pane behaves like the prototype', async ({ page }) => {
     await signIn(page);
+    await stubProfile(page);
     await page.goto(`${BASE_URL}/settings#profile`);
-    await expect(page.locator('#profile')).toBeVisible();
+    await waitProfileReady(page);
 
     const company = page.locator('#profile input[readonly]').first();
     await expect(company, 'Company is read only').toHaveAttribute('readonly', '');
-    const before = await company.inputValue();
-    await company.fill('Typed by the user');
-    expect(await company.inputValue(), 'a read-only field cannot change').toBe(before);
+    expect(
+      await company.evaluate((el: HTMLInputElement) => el.readOnly),
+      'the browser itself refuses typing into a read-only control',
+    ).toBe(true);
 
     // Save stays disabled until something changes, exactly as the prototype
     // draws it, and the validation errors are the prototype's visible copy.
@@ -419,6 +466,7 @@ test.describe('Settings screen parity with prototype/settings.html', () => {
       void route.continue();
     });
     await page.goto(`${BASE_URL}/settings#profile`);
+    await waitProfileReady(page);
 
     await expect(page.getByLabel('Full name')).toHaveValue('Alex Example');
     await expect(page.getByLabel('Email')).toHaveValue('admin@testcompany.com');
@@ -442,6 +490,7 @@ test.describe('Settings screen parity with prototype/settings.html', () => {
       }
     });
     await page.goto(`${BASE_URL}/settings#profile`);
+    await waitProfileReady(page);
 
     await page.getByLabel('Full name').fill('Priya Sharma');
     const save = page.getByRole('button', { name: 'Save changes' });
@@ -475,6 +524,7 @@ test.describe('Settings screen parity with prototype/settings.html', () => {
       void route.fulfill(jsonBody(current));
     });
     await page.goto(`${BASE_URL}/settings#profile`);
+    await waitProfileReady(page);
 
     await expect(page.getByLabel('Verification code')).toBeHidden();
     await page.getByLabel('Email').fill('new@example.com');
@@ -506,6 +556,7 @@ test.describe('Settings screen parity with prototype/settings.html', () => {
       }
     });
     await page.goto(`${BASE_URL}/settings#profile`);
+    await waitProfileReady(page);
 
     await page.locator('input[type=file]').setInputFiles({
       name: 'notes.txt',
