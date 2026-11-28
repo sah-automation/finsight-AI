@@ -205,6 +205,7 @@ def test_list_users_returns_empty_when_no_users(monkeypatch: pytest.MonkeyPatch)
     assert response.status_code == 200
     body = response.json()
     assert body['contract_version'] == 1
+    assert body['role_change_propagation_seconds'] == 60
     assert body['items'] == []
     assert body['seat_limit'] == 10
     assert body['seat_usage'] == 0

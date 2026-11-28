@@ -823,7 +823,7 @@ test.describe('Settings users API integration', () => {
     let deactivateCount = 0;
 
     await routePath(page, '/api/backend/users', (route) =>
-      route.fulfill(jsonBody(userList(items))),
+      route.fulfill(jsonBody(userList(items, { role_change_propagation_seconds: 45 }))),
     );
     await routePath(page, '/api/backend/users/u-2', async (route) => {
       const method = route.request().method();
@@ -871,6 +871,9 @@ test.describe('Settings users API integration', () => {
     await signIn(page);
     await page.goto(`${BASE_URL}/settings#users`);
     await expect(page.locator('#users tbody tr')).toHaveCount(3, { timeout: 15_000 });
+    await expect(
+      page.locator('#users p.hint').filter({ hasText: 'Role changes take effect' }),
+    ).toHaveText('Role changes take effect within 45 seconds.');
     const toast = page.locator('#users .saved.on[role="status"]');
     const bobRow = page.locator('#users tbody tr').filter({ hasText: 'bob@example.com' });
 
@@ -878,7 +881,7 @@ test.describe('Settings users API integration', () => {
     await page.getByRole('menuitem', { name: 'Edit user' }).click();
     await page.getByRole('dialog').getByRole('combobox').selectOption('corporate_finance_planners');
     await page.getByRole('dialog').getByRole('button', { name: 'Save changes' }).click();
-    await expect(toast).toContainText('Role updated. It takes effect within 60 seconds.');
+    await expect(toast).toContainText('Role updated. It takes effect within 45 seconds.');
     await expect(bobRow).toContainText('Corporate Finance & Planners');
     expect(changes[0]).toEqual({ role: 'corporate_finance_planners' });
 
@@ -900,7 +903,7 @@ test.describe('Settings users API integration', () => {
     await openRowMenu(page, 'bob@example.com');
     await page.getByRole('menuitem', { name: 'Deactivate' }).click();
     await expect(page.getByRole('dialog')).toContainText(
-      'bob will lose access within 60 seconds. Their past activity stays in the audit log.',
+      'bob will lose access within 45 seconds. Their past activity stays in the audit log.',
     );
     await page.getByRole('dialog').getByRole('button', { name: 'Deactivate' }).click();
     await expect(toast).toContainText('User deactivated.');
