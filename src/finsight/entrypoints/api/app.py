@@ -32,6 +32,7 @@ from finsight.entrypoints.api import (
     upload,
     users,
 )
+from finsight.entrypoints.api.auth_middleware import AuthMiddleware
 from finsight.entrypoints.api.correlation_middleware import CorrelationMiddleware
 from finsight.entrypoints.api.cost import _install_cost_openapi_schema
 from finsight.entrypoints.api.readiness import build_readiness_report
@@ -93,6 +94,7 @@ def _install_app_wiring(app: FastAPI, container: Any) -> None:
         tracing=getattr(container, 'tracing', None),
         container=container,
     )
+    app.add_middleware(AuthMiddleware)
     _install_root_health(app)
     _install_ready_endpoint(app)
 

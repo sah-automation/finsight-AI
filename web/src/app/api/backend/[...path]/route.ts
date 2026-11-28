@@ -27,9 +27,22 @@ async function handle(request: Request, context: RouteContext): Promise<Response
   }
 
   let accessToken: string;
+  let extraHeaders: Headers | undefined;
   try {
     const record = await getSessionService().resolve(sessionId);
     accessToken = record.accessToken;
+    // Forward the caller's identity to the backend so authenticated endpoints
+    // can resolve company_id / user_id / role without validating the token.
+    extraHeaders = new Headers();
+    if (record.companyId) {
+      extraHeaders.set('x-company-id', record.companyId);
+    }
+    if (record.userId) {
+      extraHeaders.set('x-user-id', record.userId);
+    }
+    if (record.role) {
+      extraHeaders.set('x-role', record.role);
+    }
   } catch (error) {
     if (error instanceof SessionExpiredError) {
       await clearSessionCookie(config);
@@ -46,6 +59,7 @@ async function handle(request: Request, context: RouteContext): Promise<Response
     backendApiUrl: config.backendApiUrl,
     timeoutMs: config.backendRequestTimeoutMs,
     accessToken,
+    extraHeaders,
   });
 }
 

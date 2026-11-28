@@ -37,6 +37,7 @@ SWITCH_TO_TEST_FILE = {
     'observability_backend': 'test_observability_backend_switch.py',
     'llm_transport': 'test_llm_transport_switch.py',
     'identity_directory': 'test_identity_directory_switch.py',
+    'token_verification': 'test_token_verification_switch.py',
 }
 
 

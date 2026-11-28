@@ -26,6 +26,7 @@ dependencies = [
     "pdf2image>=1.17.0,<2",
     "Pillow>=13.0.0,<14",
     "boto3>=1.35.0,<2",
+    "python-jose[cryptography]>=3.3.0,<5",
     "aiobotocore>=2.18.0,<4",
     "redis>=5.1.0,<9",
     "python-json-logger>=3.0.0,<5",

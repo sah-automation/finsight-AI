@@ -17,6 +17,7 @@ switches:
   # network instead of vendoring litellm into the API package.
   llm_transport: "remote_gateway"
   identity_directory: "cognito"
+  token_verification: "cognito_jwt"
 
 models:
   region: "${AWS_REGION}"

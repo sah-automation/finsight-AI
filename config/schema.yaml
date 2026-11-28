@@ -27,6 +27,8 @@ switches:
   llm_transport: "in_process"
   # Identity directory: development fake or Cognito admin API — issue #409.
   identity_directory: "development"
+  # Token verification: none (dev/test) or cognito_jwt (production/staging).
+  token_verification: "none"
 
 
 # ============================================================

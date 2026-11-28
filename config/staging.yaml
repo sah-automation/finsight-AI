@@ -13,6 +13,7 @@ switches:
   usage_metering_enabled: true
   llm_content_capture_enabled: false
   identity_directory: "cognito"
+  token_verification: "cognito_jwt"
 
 models:
   region: "us-east-1"
