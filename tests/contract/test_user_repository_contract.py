@@ -87,12 +87,46 @@ class TestUserRepositoryContract:
             is None
         )
 
-    async def test_delete_returns_false_for_missing(self, repository: UserRepository) -> None:
+    async def test_delete_deactivates_without_destroying_the_row(
+        self, repository: UserRepository
+    ) -> None:
         await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
 
         assert await repository.delete_user(COMPANY, USER) is True
+        deactivated = await repository.get_user(COMPANY, USER)
+        assert deactivated is not None
+        assert deactivated.status == UserStatus.INACTIVE
+        assert deactivated.email == 'alice@example.com'
         assert await repository.delete_user(COMPANY, USER) is False
-        assert await repository.get_user(COMPANY, USER) is None
+
+    async def test_delete_returns_false_for_missing(self, repository: UserRepository) -> None:
+        assert await repository.delete_user(COMPANY, USER) is False
+
+    async def test_reactivate_restores_status_and_preserves_fields(
+        self, repository: UserRepository
+    ) -> None:
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.delete_user(COMPANY, USER)
+
+        reactivated = await repository.update_user(COMPANY, USER, status=UserStatus.ACTIVE)
+        assert reactivated is not None
+        assert reactivated.status == UserStatus.ACTIVE
+        assert reactivated.email == 'alice@example.com'
+        assert reactivated.role == Role('system_admin')
+        found = await repository.get_user(COMPANY, USER)
+        assert found is not None
+        assert found.status == UserStatus.ACTIVE
+
+    async def test_deactivate_and_reactivate_are_company_scoped(
+        self, repository: UserRepository
+    ) -> None:
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+
+        assert await repository.delete_user(OTHER_COMPANY, USER) is False
+        assert await repository.update_user(OTHER_COMPANY, USER, status=UserStatus.ACTIVE) is None
+        untouched = await repository.get_user(COMPANY, USER)
+        assert untouched is not None
+        assert untouched.status == UserStatus.INVITED
 
     async def test_create_is_idempotent(self, repository: UserRepository) -> None:
         await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
