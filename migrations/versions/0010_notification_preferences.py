@@ -9,19 +9,23 @@ table holding per-event email/push toggles. Reads return all configured event ty
 with defaults for missing rows. Updates are partial - only the provided fields
 are changed. The caller supplies the config-driven event types so unknown types
 are rejected at the API layer.
+
+Notes:
+- ``user_id`` is TEXT (not UUID) because the authenticated principal's user id is
+  an email / identity identifier, not a UUID.
+- The update function's RETURN TABLE uses ``out_event_type`` (not ``event_type``)
+  because ``RETURNS TABLE (event_type TEXT, ...)`` implicitly declares a PL/pgSQL
+  variable named ``event_type`` that conflicts with unqualified column references
+  in the INSERT / ON CONFLICT clauses.
 """
 
 from __future__ import annotations
 
 import copy
-import json
 import logging
 from typing import TYPE_CHECKING
 
 from alembic import op
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
 
 _LOGGER = logging.getLogger('alembic.versions.0010_notification_preferences')
 
@@ -33,10 +37,8 @@ except Exception as exc:  # import failure must not break the migration
     load_config = None  # type: ignore[assignment]
     _LOGGER.warning('Config loader unavailable (%s); baking schema defaults', exc)
 
-revision: str = '0010_notification_preferences'
-down_revision: str | None = '0009_dashboard_layouts'
-branch_labels: str | Sequence[str] | None = None
-depends_on: str | Sequence[str] | None = None
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 # Documented defaults from config/schema.yaml (notifications.event_types),
 # used only when the full profile cannot be resolved.
@@ -70,33 +72,22 @@ def _default_event_types() -> list[str]:
     return copy.deepcopy(_DEFAULT_EVENT_TYPES)
 
 
-def _json_literal(value: object) -> str:
-    """Embed a JSON value safely in a SQL single-quoted literal."""
-    return json.dumps(value).replace("'", "''")
+revision: str = '0010_notification_preferences'
+down_revision: str | None = '0009_dashboard_layouts'
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    """Create the notification_preferences table, its isolation policy and read/update functions."""
-    default_event_types = _default_event_types()
+    """Create the notification_preferences table, its isolation policy and read/update primitives."""
     default_email = _DEFAULT_EMAIL_ENABLED
     default_push = _DEFAULT_PUSH_ENABLED
-
-    # Build the default preferences JSON array
-    default_prefs = [
-        {
-            'event_type': event_type,
-            'email_enabled': default_email,
-            'push_enabled': default_push,
-        }
-        for event_type in default_event_types
-    ]
-    default_literal = _json_literal(default_prefs)
 
     op.execute(
         """
         CREATE TABLE IF NOT EXISTS notification_preferences (
             company_id       UUID        NOT NULL,
-            user_id          UUID        NOT NULL,
+            user_id          TEXT        NOT NULL,
             event_type       TEXT        NOT NULL,
             email_enabled    BOOLEAN     NOT NULL DEFAULT true,
             push_enabled     BOOLEAN     NOT NULL DEFAULT false,
@@ -121,11 +112,13 @@ def upgrade() -> None:
     )
 
     # Return all configured event types with current settings (or defaults if missing).
+    # Defaults are hardcoded literals (not a JSON value with colons) to avoid
+    # SQLAlchemy interpreting ':true'/'false' as bind parameters.
     op.execute(
         f"""
         CREATE OR REPLACE FUNCTION notification_preferences_get(
             p_company_id UUID,
-            p_user_id UUID,
+            p_user_id TEXT,
             p_event_types JSONB
         ) RETURNS TABLE (
             event_type TEXT,
@@ -140,7 +133,6 @@ def upgrade() -> None:
             v_email BOOLEAN;
             v_push BOOLEAN;
             v_updated TIMESTAMPTZ;
-            v_default JSONB := '{default_literal}'::jsonb;
             v_idx INTEGER;
         BEGIN
             -- Loop through all configured event types
@@ -156,9 +148,9 @@ def upgrade() -> None:
                   AND np.event_type = v_event_type;
 
                 IF NOT FOUND THEN
-                    -- Use defaults from config
-                    v_email := (v_default -> v_idx) ->> 'email_enabled';
-                    v_push := (v_default -> v_idx) ->> 'push_enabled';
+                    -- Use config defaults
+                    v_email := {'true' if default_email else 'false'};
+                    v_push := {'true' if default_push else 'false'};
                     v_updated := NULL;
                 END IF;
 
@@ -174,12 +166,12 @@ def upgrade() -> None:
         """
         CREATE OR REPLACE FUNCTION notification_preference_update(
             p_company_id UUID,
-            p_user_id UUID,
+            p_user_id TEXT,
             p_event_type TEXT,
             p_email_enabled BOOLEAN DEFAULT NULL,
             p_push_enabled BOOLEAN DEFAULT NULL
         ) RETURNS TABLE (
-            event_type TEXT,
+            out_event_type TEXT,
             email_enabled BOOLEAN,
             push_enabled BOOLEAN,
             updated_at TIMESTAMPTZ
@@ -223,13 +215,13 @@ def upgrade() -> None:
 
             -- Return the updated row
             SELECT np.event_type, np.email_enabled, np.push_enabled, np.updated_at
-            INTO v_event_type, v_email, v_push, v_updated
+            INTO out_event_type, v_email, v_push, v_updated
             FROM notification_preferences AS np
             WHERE np.company_id = p_company_id
               AND np.user_id = p_user_id
               AND np.event_type = p_event_type;
 
-            RETURN QUERY SELECT v_event_type, v_email, v_push, v_updated;
+            RETURN QUERY SELECT out_event_type, v_email, v_push, v_updated;
         END
         $function$
         """
@@ -239,9 +231,9 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Drop the notification_preferences primitives, policy and table."""
     op.execute(
-        'DROP FUNCTION IF EXISTS notification_preference_update(uuid, uuid, text, boolean, boolean)'
+        'DROP FUNCTION IF EXISTS notification_preference_update(uuid, text, text, boolean, boolean)'
     )
-    op.execute('DROP FUNCTION IF EXISTS notification_preferences_get(uuid, uuid, jsonb)')
+    op.execute('DROP FUNCTION IF EXISTS notification_preferences_get(uuid, text, jsonb)')
     op.execute(
         'DROP POLICY IF EXISTS notification_preferences_company_isolation ON notification_preferences'
     )
