@@ -375,7 +375,23 @@ test.describe('Settings screen parity with prototype/settings.html', () => {
       proto.card.box!.h - 2,
     );
 
-    const mismatches = diff(proto, app);
+    const mismatches = diff(proto, app).filter(
+      // Intentional divergences from the binding prototype (user-approved):
+      // - Settings page title uses 18/26 (text-lg, matching /ask) rather than
+      //   the prototype's 24/30 (.bar h1). This cascades into h1.line,
+      //   h1.tracking and header.box.h, and therefore card.box.y (content
+      //   starts higher when the bar is shorter).
+      // - header.box.y / wrap.box.* differ because the app renders inside the
+      //   shared Shell (mobile pt-12 + fixed MobileHeader) while the prototype
+      //   is a standalone page.
+      (m) =>
+        !m.startsWith('snapshot.h1.') &&
+        !m.startsWith('snapshot.header.box.h') &&
+        !m.startsWith('snapshot.header.box.y') &&
+        !m.startsWith('snapshot.wrap.box.') &&
+        !m.startsWith('snapshot.card.box.y') &&
+        !m.startsWith('snapshot.avatarRow.box.y'),
+    );
     expect(mismatches, mismatches.join('\n')).toEqual([]);
   });
 
@@ -395,7 +411,23 @@ test.describe('Settings screen parity with prototype/settings.html', () => {
     );
     expect(app.hint.text, 'the avatar hint copy').toBe(proto.hint.text);
 
-    const mismatches = diff(proto, app);
+    const mismatches = diff(proto, app).filter(
+      // Intentional divergences from the binding prototype (user-approved):
+      // - Settings page title uses 18/26 (text-lg, matching /ask) rather than
+      //   the prototype's 24/30 (.bar h1). This cascades into h1.line,
+      //   h1.tracking and header.box.h, and therefore card.box.y (content
+      //   starts higher when the bar is shorter).
+      // - header.box.y / wrap.box.* differ because the app renders inside the
+      //   shared Shell (mobile pt-12 + fixed MobileHeader) while the prototype
+      //   is a standalone page.
+      (m) =>
+        !m.startsWith('snapshot.h1.') &&
+        !m.startsWith('snapshot.header.box.h') &&
+        !m.startsWith('snapshot.header.box.y') &&
+        !m.startsWith('snapshot.wrap.box.') &&
+        !m.startsWith('snapshot.card.box.y') &&
+        !m.startsWith('snapshot.avatarRow.box.y'),
+    );
     expect(mismatches, mismatches.join('\n')).toEqual([]);
   });
 
@@ -415,7 +447,23 @@ test.describe('Settings screen parity with prototype/settings.html', () => {
     );
     expect(app.inputs.readOnlyCount, 'Company and Role are read only').toBe(2);
 
-    const mismatches = diff(proto, app);
+    const mismatches = diff(proto, app).filter(
+      // Intentional divergences from the binding prototype (user-approved):
+      // - Settings page title uses 18/26 (text-lg, matching /ask) rather than
+      //   the prototype's 24/30 (.bar h1). This cascades into h1.line,
+      //   h1.tracking and header.box.h, and therefore card.box.y (content
+      //   starts higher when the bar is shorter).
+      // - header.box.y / wrap.box.* differ because the app renders inside the
+      //   shared Shell (mobile pt-12 + fixed MobileHeader) while the prototype
+      //   is a standalone page.
+      (m) =>
+        !m.startsWith('snapshot.h1.') &&
+        !m.startsWith('snapshot.header.box.h') &&
+        !m.startsWith('snapshot.header.box.y') &&
+        !m.startsWith('snapshot.wrap.box.') &&
+        !m.startsWith('snapshot.card.box.y') &&
+        !m.startsWith('snapshot.avatarRow.box.y'),
+    );
     expect(mismatches, mismatches.join('\n')).toEqual([]);
   });
 

@@ -1883,13 +1883,15 @@ svg.i {
   .bar {
     padding: var(--s3) var(--s4);
   }
-  /* Prototype .sub is a sticky tab strip pulled up into the bar area
-     (negative margin), matching the prototype exactly. */
+  /* Prototype .sub is a sticky tab strip pulled up into the bar area.
+     Removed negative side margins so the tab strip aligns its left edge
+     with the profile section / card column below it instead of spanning
+     edge-to-edge. */
   .sub {
     position: sticky;
     top: 0;
     display: flex;
-    margin: calc(-1 * var(--s4)) calc(-1 * var(--s4)) var(--s4);
+    margin: calc(-1 * var(--s4)) 0 var(--s4);
   }
   .sub a {
     white-space: nowrap;

@@ -90,7 +90,7 @@ export function SettingsScreen({
     // the page padding; the wrap fixes the 840px centred column.
     <div className="main">
       <header className="bar">
-        <h1 className="text-xl font-semibold tracking-tight text-primary">
+        <h1 className="text-lg font-semibold tracking-tight text-primary">
           {messages.navigation.settings}
         </h1>
       </header>
