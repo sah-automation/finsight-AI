@@ -3,6 +3,7 @@ import { useRef } from 'react';
 import type { CurrentUser } from '@/lib/auth/current-user';
 import { cn } from '@/lib/cn';
 import { messages, roleDisplayName } from '@/lib/messages';
+import { profileInitials } from '@/lib/profile/initials';
 
 import { ChevronIcon, CloseIcon } from './icons';
 
@@ -14,9 +15,7 @@ export interface UserMenuProps {
 export function UserMenu({ user, collapsed = false }: UserMenuProps) {
   const role = roleDisplayName(user.role_name ?? null, user.role_id);
   const userName = user.name ?? user.company_name;
-  const avatarInitials = user.name
-    ? user.name.split(' ').map((part) => part[0]).join('').toUpperCase()
-    : user.company_name.slice(0, 1).toUpperCase();
+  const avatarInitials = profileInitials(user.name, user.company_name);
 
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const summaryRef = useRef<HTMLElement>(null);

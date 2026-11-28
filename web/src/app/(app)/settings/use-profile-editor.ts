@@ -129,6 +129,7 @@ export function useProfileEditor(user: CurrentUser) {
     if (stagedPhoto === null) {
       await removePhoto();
       setPhotoUrl(null);
+      setStagedPhoto(undefined);
       return;
     }
     const request = {
@@ -140,12 +141,15 @@ export function useProfileEditor(user: CurrentUser) {
     await confirmPhotoUpload({ ...request, key: target.key });
     const refreshed = await load();
     setPhotoUrl(refreshed.photo_url ?? null);
+    setStagedPhoto(undefined);
   }, [load, stagedPhoto]);
 
   const handleSave = useCallback(async () => {
     const trimmedName = name.trim();
     const trimmedEmail = email.trim();
-    const invalidName = !trimmedName || trimmedName.length > MAX_NAME_LENGTH;
+    const nameChanged = trimmedName !== baseline.name;
+    // A user with no name on record may still change their email.
+    const invalidName = nameChanged && (!trimmedName || trimmedName.length > MAX_NAME_LENGTH);
     const invalidEmail = !EMAIL_RE.test(trimmedEmail);
     setBadName(invalidName);
     setBadEmail(invalidEmail);
@@ -155,7 +159,7 @@ export function useProfileEditor(user: CurrentUser) {
     setError(null);
     setToast(null);
     try {
-      if (trimmedName !== baseline.name) {
+      if (nameChanged) {
         const updated = await updateProfileName(trimmedName);
         setName(updated.name);
       }
