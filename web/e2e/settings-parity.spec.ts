@@ -406,6 +406,9 @@ test.describe('Settings screen parity with prototype/settings.html', () => {
     }
   });
 
+  // These browser cases stub only the HTTP boundary. The real backend path is
+  // exercised against the composed ASGI app in tests/contract/test_profile_endpoint.py,
+  // and the generated-client adapter is covered in src/lib/profile/api.test.ts.
   test('profile fields come from the self-scoped API', async ({ page }) => {
     await signIn(page);
     await page.route('**/api/backend/profile', (route) => {
