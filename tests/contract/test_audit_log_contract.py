@@ -58,6 +58,26 @@ class TestAuditLogContract:
 
         assert len(repository._events) == 2
 
+    async def test_append_persists_display_fields_with_the_event(
+        self, repository: PostgresAuditLog
+    ) -> None:
+        result = await repository.append(
+            COMPANY,
+            action='user.role_changed',
+            actor_id='actor-1',
+            resource_type='user',
+            resource_id='user-2',
+            actor_display_name='Priya Nair',
+            resource_display_text='Meera Shah',
+            detail_display_text='Executive Leadership to Corporate Finance & Planners',
+        )
+
+        assert result['actor_display_name'] == 'Priya Nair'
+        assert result['resource_display_text'] == 'Meera Shah'
+        assert result['detail_display_text'] == (
+            'Executive Leadership to Corporate Finance & Planners'
+        )
+
 
 # Keep adapter names visible for the contract matrix coverage gate.
 _AuditLogAdapter = AuditLogAdapter

@@ -21,6 +21,7 @@ from finsight.entrypoints.api.app import create_app
 pytestmark = pytest.mark.contract
 
 COMPANY = '7e1a0000-0000-4000-8000-000000000001'
+OTHER_COMPANY = '7e1a0000-0000-4000-8000-000000000002'
 ACTOR_1 = str(uuid4())
 ACTOR_2 = str(uuid4())
 
@@ -28,6 +29,7 @@ HEADERS_AUDIT_COMPLIANCE = {'x-company-id': COMPANY, 'x-role': 'audit_compliance
 HEADERS_SYSTEM_ADMIN = {'x-company-id': COMPANY, 'x-role': 'system_admin'}
 HEADERS_EXECUTIVE = {'x-company-id': COMPANY, 'x-role': 'executive_leadership'}
 HEADERS_FINANCE = {'x-company-id': COMPANY, 'x-role': 'corporate_finance_planners'}
+HEADERS_OTHER_AUDIT = {'x-company-id': OTHER_COMPANY, 'x-role': 'audit_compliance'}
 
 
 def _decode_cursor(cursor: str) -> tuple[str, str]:
@@ -63,6 +65,7 @@ class _AuditLogRepository:
         resource_id: str | None = None,
         from_ts: Any | None = None,
         to_ts: Any | None = None,
+        query: str | None = None,
         limit: int = 50,
         cursor: str | None = None,
     ) -> Any:
@@ -74,6 +77,7 @@ class _AuditLogRepository:
             'resource_id': resource_id,
             'from_ts': from_ts,
             'to_ts': to_ts,
+            'query': query,
             'limit': limit,
             'cursor': cursor,
         }
@@ -97,6 +101,21 @@ class _AuditLogRepository:
             filtered = [e for e in filtered if e.get('created_at').isoformat() >= from_ts]
         if to_ts:
             filtered = [e for e in filtered if e.get('created_at').isoformat() <= to_ts]
+        if query:
+            needle = query.casefold()
+            filtered = [
+                e
+                for e in filtered
+                if needle
+                in ' '.join(
+                    str(e.get(field) or '')
+                    for field in (
+                        'actor_display_name',
+                        'resource_display_text',
+                        'detail_display_text',
+                    )
+                ).casefold()
+            ]
 
         # Sort by created_at DESC, id DESC
         filtered.sort(
@@ -134,6 +153,16 @@ class _AuditLogRepository:
 
         return SimpleNamespace(items=items, next_cursor=next_cursor)
 
+    async def list_actions(self, company_id: Any) -> list[str]:
+        """List distinct actions available to one company."""
+        return sorted(
+            {
+                str(e.get('action'))
+                for e in self.entries
+                if str(e.get('company_id')) == str(company_id)
+            }
+        )
+
 
 def _make_entry(
     *,
@@ -145,6 +174,9 @@ def _make_entry(
     resource_id: str | None = None,
     detail: dict | None = None,
     created_at: datetime | None = None,
+    actor_display_name: str | None = None,
+    resource_display_text: str | None = None,
+    detail_display_text: str | None = None,
 ) -> dict[str, Any]:
     return {
         'id': entry_id or str(uuid4()),
@@ -155,6 +187,9 @@ def _make_entry(
         'resource_id': resource_id,
         'detail': detail or {},
         'created_at': created_at or datetime.now(UTC),
+        'actor_display_name': actor_display_name,
+        'resource_display_text': resource_display_text,
+        'detail_display_text': detail_display_text,
     }
 
 
@@ -348,6 +383,102 @@ def test_date_range_filter(api: Any) -> None:
     assert repo.filters['to_ts'] == '2025-06-04T23:59:59Z'
 
 
+def test_combined_filters_query_and_limit_are_sent_to_the_repository(api: Any) -> None:
+    client, _, repo = api
+
+    response = client.get(
+        '/audit-logs',
+        params={
+            'action': ['document.uploaded', 'document.deleted'],
+            'actor_id': ACTOR_1,
+            'resource_type': 'document',
+            'resource_id': 'doc-1',
+            'from_date': '2025-06-01',
+            'to_date': '2025-06-30',
+            'query': 'Q3 Report',
+            'limit': 25,
+        },
+        headers=HEADERS_AUDIT_COMPLIANCE,
+    )
+
+    assert response.status_code == 200
+    assert repo.filters == {
+        'action': ['document.uploaded', 'document.deleted'],
+        'actor_id': ACTOR_1,
+        'resource_type': 'document',
+        'resource_id': 'doc-1',
+        'from_ts': '2025-06-01T00:00:00Z',
+        'to_ts': '2025-06-30T23:59:59Z',
+        'query': 'Q3 Report',
+        'limit': 25,
+        'cursor': None,
+    }
+
+
+def test_list_audit_logs_returns_display_fields_with_non_leaking_fallback(api: Any) -> None:
+    client, _, repo = api
+    repo.entries[:] = [
+        _make_entry(
+            entry_id='11111111-1111-1111-1111-111111111111',
+            action='document.uploaded',
+            created_at=datetime(2025, 6, 2, tzinfo=UTC),
+            actor_display_name='Priya Nair',
+            resource_display_text='Q3 Report',
+            detail_display_text='Uploaded version 2 (48 pages)',
+        ),
+        _make_entry(
+            entry_id='22222222-2222-2222-2222-222222222222',
+            action='layout.updated',
+            actor_id=ACTOR_2,
+            created_at=datetime(2025, 6, 1, tzinfo=UTC),
+        ),
+    ]
+
+    response = client.get('/audit-logs', headers=HEADERS_AUDIT_COMPLIANCE)
+
+    assert response.status_code == 200
+    items = {item['action']: item for item in response.json()['items']}
+    assert items['document.uploaded']['actor_display_name'] == 'Priya Nair'
+    assert items['document.uploaded']['resource_display_text'] == 'Q3 Report'
+    assert items['document.uploaded']['detail_display_text'] == ('Uploaded version 2 (48 pages)')
+    assert items['layout.updated']['actor_display_name'] == f'User {ACTOR_2}'
+    assert items['layout.updated']['resource_display_text'] == 'document'
+    assert items['layout.updated']['detail_display_text'] == 'No detail recorded.'
+
+
+def test_action_values_endpoint_is_company_scoped_and_sorted(api: Any) -> None:
+    client, _, repo = api
+    repo.entries.append(_make_entry(company_id=OTHER_COMPANY, action='secret.action'))
+
+    response = client.get('/audit-logs/actions', headers=HEADERS_AUDIT_COMPLIANCE)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        'contract_version': 1,
+        'actions': [
+            'document.deleted',
+            'document.uploaded',
+            'layout.updated',
+            'user.invited',
+            'user.role_changed',
+        ],
+    }
+    assert repo.calls == 0
+
+    other = client.get('/audit-logs/actions', headers=HEADERS_OTHER_AUDIT)
+    assert other.status_code == 200
+    assert other.json() == {'contract_version': 1, 'actions': ['secret.action']}
+
+
+def test_action_values_endpoint_denies_unauthorised_role(api: Any) -> None:
+    client, _, repo = api
+
+    response = client.get('/audit-logs/actions', headers=HEADERS_FINANCE)
+
+    assert response.status_code == 403
+    assert repo.calls == 0
+
+
 def test_audit_compliance_role_gets_200(api: Any) -> None:
     client, _, _ = api
 
@@ -463,8 +594,12 @@ def test_openapi_schema_publishes_audit_log_contract(monkeypatch: pytest.MonkeyP
     assert 'resource_id' in parameters
     assert 'from_date' in parameters
     assert 'to_date' in parameters
+    assert 'query' in parameters
     assert 'limit' in parameters
     assert 'cursor' in parameters
+
+    actions_operation = schema['paths']['/audit-logs/actions']['get']
+    assert actions_operation['operationId'] == 'list_audit_log_actions'
 
     response_schema = operation['responses']['200']['content']['application/json']['schema']
     assert response_schema == {'$ref': '#/components/schemas/AuditLogPageResponse'}
@@ -480,5 +615,8 @@ def test_openapi_schema_publishes_audit_log_contract(monkeypatch: pytest.MonkeyP
     assert 'resource_id' in entry_schema['properties']
     assert 'detail' in entry_schema['properties']
     assert 'created_at' in entry_schema['properties']
+    assert 'actor_display_name' in entry_schema['properties']
+    assert 'resource_display_text' in entry_schema['properties']
+    assert 'detail_display_text' in entry_schema['properties']
 
     reset_config()

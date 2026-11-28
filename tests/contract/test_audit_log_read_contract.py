@@ -34,6 +34,48 @@ def _encode_cursor(created_at: str, entry_id: UUID) -> str:
     return base64.urlsafe_b64encode(payload).rstrip(b'=').decode('ascii')
 
 
+def _apply_filters(
+    entries: list[dict[str, Any]],
+    *,
+    action: list[str] | None,
+    actor_id: UUID | None,
+    resource_type: str | None,
+    resource_id: str | None,
+    from_ts: Any | None,
+    to_ts: Any | None,
+    query: str | None,
+) -> list[dict[str, Any]]:
+    filtered = entries
+    if action:
+        filtered = [e for e in filtered if e.get('action') in action]
+    if actor_id:
+        filtered = [e for e in filtered if str(e.get('actor_id') or '') == str(actor_id)]
+    if resource_type:
+        filtered = [e for e in filtered if e.get('resource_type') == resource_type]
+    if resource_id:
+        filtered = [e for e in filtered if str(e.get('resource_id') or '') == resource_id]
+    if from_ts:
+        filtered = [e for e in filtered if e.get('created_at') >= from_ts]
+    if to_ts:
+        filtered = [e for e in filtered if e.get('created_at') <= to_ts]
+    if query:
+        needle = query.casefold()
+        filtered = [
+            e
+            for e in filtered
+            if needle
+            in ' '.join(
+                str(e.get(field) or '')
+                for field in (
+                    'actor_display_name',
+                    'resource_display_text',
+                    'detail_display_text',
+                )
+            ).casefold()
+        ]
+    return filtered
+
+
 class _InMemoryAuditLogRead(AuditLogRead):
     """In-memory fake implementation of AuditLogRead for contract tests."""
 
@@ -54,6 +96,7 @@ class _InMemoryAuditLogRead(AuditLogRead):
         resource_id: str | None = None,
         from_ts: Any | None = None,
         to_ts: Any | None = None,
+        query: str | None = None,
         limit: int = 50,
         cursor: str | None = None,
     ) -> AuditLogPage:
@@ -65,18 +108,16 @@ class _InMemoryAuditLogRead(AuditLogRead):
         entries = [e for e in self._entries if str(e.get('company_id')) == str(company_id)]
 
         # Apply filters
-        if action:
-            entries = [e for e in entries if e.get('action') in action]
-        if actor_id:
-            entries = [e for e in entries if str(e.get('actor_id') or '') == str(actor_id)]
-        if resource_type:
-            entries = [e for e in entries if e.get('resource_type') == resource_type]
-        if resource_id:
-            entries = [e for e in entries if str(e.get('resource_id') or '') == resource_id]
-        if from_ts:
-            entries = [e for e in entries if e.get('created_at') >= from_ts]
-        if to_ts:
-            entries = [e for e in entries if e.get('created_at') <= to_ts]
+        entries = _apply_filters(
+            entries,
+            action=action,
+            actor_id=actor_id,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            from_ts=from_ts,
+            to_ts=to_ts,
+            query=query,
+        )
 
         # Sort by created_at DESC, id DESC
         entries.sort(
@@ -117,6 +158,16 @@ class _InMemoryAuditLogRead(AuditLogRead):
             next_cursor=next_cursor,
         )
 
+    async def list_actions(self, company_id: UUID) -> list[str]:
+        """List distinct actions available to one company."""
+        return sorted(
+            {
+                str(e.get('action'))
+                for e in self._entries
+                if str(e.get('company_id')) == str(company_id)
+            }
+        )
+
 
 def _make_entry(
     *,
@@ -127,6 +178,9 @@ def _make_entry(
     resource_id: str | None = None,
     detail: dict | None = None,
     created_at: datetime | None = None,
+    actor_display_name: str | None = None,
+    resource_display_text: str | None = None,
+    detail_display_text: str | None = None,
 ) -> dict:
     entry_id = uuid4()
     return {
@@ -138,6 +192,9 @@ def _make_entry(
         'resource_id': resource_id,
         'detail': detail or {},
         'created_at': created_at or datetime.now(UTC),
+        'actor_display_name': actor_display_name,
+        'resource_display_text': resource_display_text,
+        'detail_display_text': detail_display_text,
     }
 
 
@@ -360,3 +417,69 @@ class TestAuditLogReadContract:
         assert page.items[0].action == 'document.uploaded'
         assert page.items[0].actor_id == ACTOR_1
         assert page.items[0].resource_type == 'document'
+
+    async def test_display_fields_are_preserved_with_non_leaking_fallbacks(
+        self, repository: _InMemoryAuditLogRead
+    ) -> None:
+        repository._add_entry(
+            _make_entry(
+                company_id=COMPANY_A,
+                actor_id=str(ACTOR_1),
+                resource_id='doc-1',
+                actor_display_name='Priya Nair',
+                resource_display_text='Q3 Report',
+                detail_display_text='Uploaded version 2',
+            )
+        )
+        repository._add_entry(
+            _make_entry(company_id=COMPANY_A, actor_id=str(ACTOR_2), action='layout.updated')
+        )
+
+        page = await repository.list_entries(COMPANY_A, limit=10)
+        by_action = {item.action: item for item in page.items}
+
+        assert by_action['document.uploaded'].actor_display_name == 'Priya Nair'
+        assert by_action['document.uploaded'].resource_display_text == 'Q3 Report'
+        assert by_action['document.uploaded'].detail_display_text == 'Uploaded version 2'
+        assert by_action['layout.updated'].actor_display_name == f'User {ACTOR_2}'
+        assert by_action['layout.updated'].resource_display_text == 'document'
+        assert by_action['layout.updated'].detail_display_text == 'No detail recorded.'
+
+    async def test_query_filter_searches_display_fields(
+        self, repository: _InMemoryAuditLogRead
+    ) -> None:
+        repository._add_entry(
+            _make_entry(
+                company_id=COMPANY_A,
+                action='document.uploaded',
+                actor_display_name='Priya Nair',
+                resource_display_text='Q3 Report',
+                detail_display_text='Uploaded version 2',
+            )
+        )
+        repository._add_entry(
+            _make_entry(
+                company_id=COMPANY_A,
+                action='user.invited',
+                actor_display_name='Asha Kapoor',
+                resource_display_text='carol@example.com',
+                detail_display_text='Invited as Audit & Compliance',
+            )
+        )
+
+        page = await repository.list_entries(COMPANY_A, query='q3 report', limit=10)
+
+        assert [item.action for item in page.items] == ['document.uploaded']
+
+    async def test_list_actions_is_distinct_and_company_scoped(
+        self, repository: _InMemoryAuditLogRead
+    ) -> None:
+        repository._add_entry(_make_entry(company_id=COMPANY_A, action='user.invited'))
+        repository._add_entry(_make_entry(company_id=COMPANY_A, action='user.invited'))
+        repository._add_entry(_make_entry(company_id=COMPANY_A, action='document.uploaded'))
+        repository._add_entry(_make_entry(company_id=COMPANY_B, action='secret.action'))
+
+        assert await repository.list_actions(COMPANY_A) == [
+            'document.uploaded',
+            'user.invited',
+        ]
