@@ -7,6 +7,10 @@ from typing import TYPE_CHECKING, Any
 
 from finsight.application.source_viewer._step_helpers import _await, _coalesce, _get_attr
 from finsight.application.source_viewer.step_result import StepResult
+from finsight.domain.value_objects.audit_log_entry import (
+    actor_display_fallback,
+    resource_display_fallback,
+)
 
 if TYPE_CHECKING:
     from finsight.application.source_viewer.source_viewer_context import SourceViewerContext
@@ -26,6 +30,12 @@ _NOT_AVAILABLE = {
     'blocked',
 }
 _ERROR = {'error', 'failure', 'failed', 'false'}
+
+_DISPLAY_DETAIL = {
+    'success': 'Source viewed.',
+    'not_available': 'Source view unavailable.',
+    'error': 'Source view failed.',
+}
 
 
 class AuditStep:
@@ -78,6 +88,7 @@ class AuditStep:
         }
         role = getattr(context.role, 'value', context.role)
         locator = _coalesce(context.locator_token, context.citation_input)
+        outcome = self._outcome(context)
 
         try:
             await _await(
@@ -89,11 +100,18 @@ class AuditStep:
                     user_id=context.user_id,
                     role=role,
                     citation_locator=locator,
-                    outcome=self._outcome(context),
+                    outcome=outcome,
                     trace_id=context.trace_id,
                     resource_type='source_view',
                     details=details,
                     metadata=dict(details),
+                    actor_display_name=actor_display_fallback(context.user_id),
+                    resource_display_text=str(
+                        context.document_title
+                        or context.document_id
+                        or resource_display_fallback('source_view')
+                    ),
+                    detail_display_text=_DISPLAY_DETAIL.get(outcome),
                 )
             )
         except Exception:

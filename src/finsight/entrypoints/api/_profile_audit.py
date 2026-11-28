@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from finsight.domain.value_objects.audit_log_entry import (
+    actor_display_fallback,
+    resource_display_fallback,
+)
+
 from ._profile_resolution import _user_id
 from ._shared import _await
 
@@ -12,6 +17,14 @@ if TYPE_CHECKING:
     from finsight.domain.entities.user import User
 
     from ._profile_ports import _ProfilePorts
+
+
+_DISPLAY_DETAIL = {
+    'user.name_changed': 'Name changed.',
+    'user.email_changed': 'Email changed.',
+    'user.photo_changed': 'Profile photo changed.',
+    'user.photo_removed': 'Profile photo removed.',
+}
 
 
 async def _audit_change(
@@ -31,6 +44,9 @@ async def _audit_change(
             resource_type='user',
             resource_id=_user_id(user),
             details={'field': field},
+            actor_display_name=user.name or actor_display_fallback(_user_id(user)),
+            resource_display_text=user.email or resource_display_fallback('user'),
+            detail_display_text=_DISPLAY_DETAIL.get(action),
         )
     )
 
