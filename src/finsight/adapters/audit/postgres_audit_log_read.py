@@ -38,6 +38,7 @@ class _ListEntriesParams:
     resource_id: str | None = None
     from_ts: Any | None = None
     to_ts: Any | None = None
+    query: str | None = None
     limit: int = DEFAULT_LIMIT
     cursor: str | None = None
 
@@ -78,6 +79,7 @@ def _build_where_clauses(  # noqa: PLR0913
     resource_id: str | None = None,
     from_ts: Any | None = None,
     to_ts: Any | None = None,
+    query: str | None = None,
     cursor: _CursorPayload | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     """Build WHERE clauses and parameters for the query."""
@@ -110,6 +112,14 @@ def _build_where_clauses(  # noqa: PLR0913
         where_clauses.append('created_at <= :to_ts')
         params['to_ts'] = to_ts
 
+    if query:
+        where_clauses.append(
+            "LOWER(CONCAT_WS(' ', detail->>'actor_display_name', "
+            "detail->>'resource_display_text', detail->>'detail_display_text')) "
+            'LIKE :query'
+        )
+        params['query'] = f'%{query.casefold()}%'
+
     if cursor:
         where_clauses.append(
             '(created_at < :cursor_created_at OR '
@@ -138,6 +148,7 @@ class PostgresAuditLogRead(BaseRepository, AuditLogRead):
         resource_id: str | None = None,
         from_ts: Any | None = None,
         to_ts: Any | None = None,
+        query: str | None = None,
         limit: int = DEFAULT_LIMIT,
         cursor: str | None = None,
     ) -> AuditLogPage:
@@ -149,6 +160,7 @@ class PostgresAuditLogRead(BaseRepository, AuditLogRead):
             resource_id=resource_id,
             from_ts=from_ts,
             to_ts=to_ts,
+            query=query,
             limit=limit,
             cursor=cursor,
         )
@@ -168,6 +180,7 @@ class PostgresAuditLogRead(BaseRepository, AuditLogRead):
             resource_id=params.resource_id,
             from_ts=params.from_ts,
             to_ts=params.to_ts,
+            query=params.query,
             cursor=cursor_payload,
         )
         query_params['limit'] = params.limit + 1  # Fetch one extra to detect next page
@@ -189,7 +202,10 @@ class PostgresAuditLogRead(BaseRepository, AuditLogRead):
         """Execute the query and convert rows to entries."""
         where_sql = ' AND '.join(where_clauses)
         sql = f"""
-            SELECT id, company_id, actor_id, action, resource_type, resource_id, detail, created_at
+            SELECT id, company_id, actor_id, action, resource_type, resource_id, detail, created_at,
+                   detail->>'actor_display_name' AS actor_display_name,
+                   detail->>'resource_display_text' AS resource_display_text,
+                   detail->>'detail_display_text' AS detail_display_text
             FROM audit_logs
             WHERE {where_sql}
             ORDER BY created_at DESC, id DESC
@@ -203,6 +219,24 @@ class PostgresAuditLogRead(BaseRepository, AuditLogRead):
             raise RuntimeError('Failed to query audit logs.') from exc
 
         return [AuditLogEntry.from_row(dict(row._mapping)) for row in rows]
+
+    @override
+    async def list_actions(self, company_id: UUID) -> list[str]:
+        """List distinct audit actions available to one company."""
+        if self._session is None:
+            raise RuntimeError('Database session is required for production use.')
+
+        try:
+            result = await self._execute(
+                'SELECT DISTINCT action FROM audit_logs WHERE company_id = :company_id '
+                'ORDER BY action',
+                {'company_id': str(company_id)},
+            )
+            rows = await self._fetchall(result)
+        except Exception as exc:
+            raise RuntimeError('Failed to list audit actions.') from exc
+
+        return [str(dict(row._mapping)['action']) for row in rows]
 
 
 __all__ = ['PostgresAuditLogRead']

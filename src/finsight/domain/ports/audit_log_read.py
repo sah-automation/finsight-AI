@@ -29,25 +29,30 @@ class AuditLogRead(ABC):
         resource_id: str | None = None,
         from_ts: Any | None = None,
         to_ts: Any | None = None,
+        query: str | None = None,
         limit: int = 50,
         cursor: str | None = None,
     ) -> AuditLogPage:
-        """List audit log entries for a company with filtering and pagination.
+        """List audit log entries for one company.
 
         Args:
             company_id: Company identifier for isolation.
-            action: Optional list of action types to filter (OR logic).
-            actor_id: Optional actor/user ID to filter by.
-            resource_type: Optional resource type to filter by.
-            resource_id: Optional resource ID to filter by.
-            from_ts: Optional start timestamp (inclusive) for date range filter.
-            to_ts: Optional end timestamp (inclusive) for date range filter.
-            limit: Maximum number of entries to return (1-100, default 50).
-            cursor: Opaque cursor for pagination.
+            action: Optional action types (OR logic).
+            actor_id: Optional actor/user ID.
+            resource_type/resource_id: Optional resource filters.
+            from_ts/to_ts: Optional inclusive date bounds.
+            query: Optional case-insensitive display-text search.
+            limit: Maximum entries (1-100, default 50).
+            cursor: Opaque pagination cursor.
 
         Returns:
-            AuditLogPage containing items and next_cursor for pagination.
+            AuditLogPage with items and next_cursor.
         """
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_actions(self, company_id: UUID) -> list[str]:
+        """List distinct audit action values available to one company."""
         raise NotImplementedError
 
 

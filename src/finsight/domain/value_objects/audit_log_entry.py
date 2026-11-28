@@ -10,6 +10,21 @@ if TYPE_CHECKING:
     from datetime import datetime
 
 
+def actor_display_fallback(actor_id: Any) -> str:
+    """Return an approved identifier-only display value for historical rows."""
+    return f'User {actor_id}' if actor_id else 'Unknown user'
+
+
+def resource_display_fallback(resource_type: Any) -> str:
+    """Return a non-leaking resource display value for historical rows."""
+    return str(resource_type) if resource_type else 'Unknown resource'
+
+
+def detail_display_fallback() -> str:
+    """Return the approved copy when no display detail was captured."""
+    return 'No detail recorded.'
+
+
 @dataclass(frozen=True, slots=True)
 class AuditLogEntry:
     """Immutable audit log entry.
@@ -55,10 +70,10 @@ class AuditLogEntry:
         actor_id = row.get('actor_id')
         actor_display_name = cls._display_value(row, 'actor_display_name')
         if actor_display_name is None:
-            actor_display_name = f'User {actor_id}' if actor_id else 'Unknown user'
+            actor_display_name = actor_display_fallback(actor_id)
         resource_display_text = cls._display_value(row, 'resource_display_text')
         if resource_display_text is None:
-            resource_display_text = str(row['resource_type']) or 'Unknown resource'
+            resource_display_text = resource_display_fallback(row.get('resource_type'))
         detail_display_text = cls._display_value(row, 'detail_display_text')
 
         return cls(
@@ -72,8 +87,13 @@ class AuditLogEntry:
             created_at=row['created_at'],
             actor_display_name=actor_display_name,
             resource_display_text=resource_display_text,
-            detail_display_text=detail_display_text or 'No detail recorded.',
+            detail_display_text=detail_display_text or detail_display_fallback(),
         )
 
 
-__all__ = ['AuditLogEntry']
+__all__ = [
+    'AuditLogEntry',
+    'actor_display_fallback',
+    'detail_display_fallback',
+    'resource_display_fallback',
+]

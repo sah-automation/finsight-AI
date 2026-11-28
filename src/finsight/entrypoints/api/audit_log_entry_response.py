@@ -18,6 +18,9 @@ class AuditLogEntryResponse(BaseModel):
     resource_type: str = Field(...)
     resource_id: str | None = Field(default=None)
     detail: dict[str, Any] = Field(...)
+    actor_display_name: str = Field(...)
+    resource_display_text: str = Field(...)
+    detail_display_text: str = Field(...)
     created_at: str = Field(..., json_schema_extra={'format': 'date-time'})
 
 

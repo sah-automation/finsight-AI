@@ -279,6 +279,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/audit-logs/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Audit Log Actions
+         * @description List distinct audit action values for the authenticated company.
+         */
+        get: operations["list_audit_log_actions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth": {
         parameters: {
             query?: never;
@@ -2046,12 +2066,31 @@ export interface components {
             event: string;
         };
         /**
+         * AuditLogActionsResponse
+         * @description Response for GET /audit-logs/actions.
+         */
+        AuditLogActionsResponse: {
+            /**
+             * Actions
+             * @description Distinct action values for the company
+             */
+            actions: string[];
+            /**
+             * Contract Version
+             * @description Contract version
+             * @default 1
+             */
+            contract_version: number;
+        };
+        /**
          * AuditLogEntryResponse
          * @description One audit log entry in the response.
          */
         AuditLogEntryResponse: {
             /** Action */
             action: string;
+            /** Actor Display Name */
+            actor_display_name: string;
             /**
              * Actor Id
              * Format: uuid
@@ -2066,11 +2105,15 @@ export interface components {
             detail: {
                 [key: string]: unknown;
             };
+            /** Detail Display Text */
+            detail_display_text: string;
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** Resource Display Text */
+            resource_display_text: string;
             /** Resource Id */
             resource_id?: string | null;
             /** Resource Type */
@@ -3656,6 +3699,7 @@ export interface operations {
                 resource_id?: string | null;
                 from_date?: string | null;
                 to_date?: string | null;
+                query?: string | null;
                 limit?: number | null;
                 cursor?: string | null;
             };
@@ -3681,6 +3725,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_audit_log_actions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditLogActionsResponse"];
                 };
             };
         };

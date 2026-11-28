@@ -21,12 +21,40 @@
         "title": "AskQuestionEvent",
         "type": "object"
       },
+      "AuditLogActionsResponse": {
+        "description": "Response for GET /audit-logs/actions.",
+        "properties": {
+          "actions": {
+            "description": "Distinct action values for the company",
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "contract_version": {
+            "default": 1,
+            "description": "Contract version",
+            "title": "Contract Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actions"
+        ],
+        "title": "AuditLogActionsResponse",
+        "type": "object"
+      },
       "AuditLogEntryResponse": {
         "additionalProperties": false,
         "description": "One audit log entry in the response.",
         "properties": {
           "action": {
             "title": "Action",
+            "type": "string"
+          },
+          "actor_display_name": {
+            "title": "Actor Display Name",
             "type": "string"
           },
           "actor_id": {
@@ -51,9 +79,17 @@
             "title": "Detail",
             "type": "object"
           },
+          "detail_display_text": {
+            "title": "Detail Display Text",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "resource_display_text": {
+            "title": "Resource Display Text",
             "type": "string"
           },
           "resource_id": {
@@ -77,6 +113,9 @@
           "action",
           "resource_type",
           "detail",
+          "actor_display_name",
+          "resource_display_text",
+          "detail_display_text",
           "created_at"
         ],
         "title": "AuditLogEntryResponse",
@@ -3259,6 +3298,22 @@
           },
           {
             "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Query"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -3315,6 +3370,28 @@
           }
         },
         "summary": "List Audit Logs",
+        "tags": [
+          "audit_log"
+        ]
+      }
+    },
+    "/audit-logs/actions": {
+      "get": {
+        "description": "List distinct audit action values for the authenticated company.",
+        "operationId": "list_audit_log_actions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogActionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Audit Log Actions",
         "tags": [
           "audit_log"
         ]

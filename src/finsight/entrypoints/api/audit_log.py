@@ -11,10 +11,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from finsight.composition.container import get_container
 from finsight.core.config import get_config, load_config
 from finsight.core.config.loader import ConfigError
+from finsight.domain.value_objects.audit_log_entry import (
+    actor_display_fallback,
+    detail_display_fallback,
+    resource_display_fallback,
+)
 
 from ._shared import _await
 from .action_permission import ActionPermission
 from .api_principal import ApiPrincipal  # noqa: TC001
+from .audit_log_actions_response import AuditLogActionsResponse
 from .audit_log_entry_response import AuditLogEntryResponse
 from .audit_log_page_response import AuditLogPageResponse
 from .audit_log_paginator import AuditLogPaginator
@@ -32,6 +38,7 @@ class _AuditLogQueryParams(BaseModel):
     resource_id: str | None = None
     from_date: str | None = None
     to_date: str | None = None
+    query: str | None = None
     limit: int | None = Field(default=None, ge=1, le=100)
     cursor: str | None = None
 
@@ -79,6 +86,12 @@ async def _convert_entries(entries: list[Any]) -> list[AuditLogEntryResponse]:
                 resource_type=entry.resource_type,
                 resource_id=entry.resource_id,
                 detail=entry.detail,
+                actor_display_name=getattr(entry, 'actor_display_name', None)
+                or actor_display_fallback(getattr(entry, 'actor_id', None)),
+                resource_display_text=getattr(entry, 'resource_display_text', None)
+                or resource_display_fallback(getattr(entry, 'resource_type', None)),
+                detail_display_text=getattr(entry, 'detail_display_text', None)
+                or detail_display_fallback(),
                 created_at=entry.created_at.isoformat()
                 if hasattr(entry.created_at, 'isoformat')
                 else str(entry.created_at),
@@ -117,6 +130,24 @@ async def list_audit_logs(
     )
 
 
+@router.get('/actions', operation_id='list_audit_log_actions')
+async def list_audit_log_actions(
+    principal: ApiPrincipal = Depends(audit_log_view_dependency),
+) -> AuditLogActionsResponse:
+    """List distinct audit action values for the authenticated company."""
+    container = get_container()
+    audit_log_repository = _get_container_repository(container, 'audit_log_read')
+
+    try:
+        actions = await _await(audit_log_repository.list_actions(UUID(principal.company_id)))
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=500, detail='Audit log data is temporarily unavailable.'
+        ) from exc
+
+    return AuditLogActionsResponse(contract_version=1, actions=list(actions))
+
+
 async def _fetch_audit_log_page(
     repo: Any, principal: ApiPrincipal, params: _AuditLogQueryParams, resolved_limit: int
 ) -> Any:
@@ -130,6 +161,7 @@ async def _fetch_audit_log_page(
         resource_id=params.resource_id,
         from_ts=from_ts,
         to_ts=to_ts,
+        query=params.query,
         limit=resolved_limit,
         cursor=params.cursor,
     )
