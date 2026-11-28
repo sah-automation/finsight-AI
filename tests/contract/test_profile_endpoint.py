@@ -282,6 +282,9 @@ def test_patch_profile_persists_name_and_audits(monkeypatch: pytest.MonkeyPatch)
     assert directory.attributes[IDENTITY].name == 'Alice Renamed'
     assert [entry['action'] for entry in audit.entries] == ['user.name_changed']
     assert audit.entries[0]['details'] == {'field': 'name'}
+    assert audit.entries[0]['actor_display_name'] == 'Alice Renamed'
+    assert audit.entries[0]['resource_display_text'] == EMAIL
+    assert audit.entries[0]['detail_display_text'] == 'Name changed.'
 
 
 def test_patch_profile_rejects_empty_name_with_approved_copy(
@@ -516,6 +519,7 @@ def test_photo_removal_clears_key_and_deletes_object(monkeypatch: pytest.MonkeyP
     assert repository.users[USER].photo_key is None
     assert storage.deleted == [key]
     assert [entry['action'] for entry in audit.entries] == ['user.photo_removed']
+    assert audit.entries[0]['detail_display_text'] == 'Profile photo removed.'
 
 
 def test_profile_has_no_route_for_another_user_id(monkeypatch: pytest.MonkeyPatch) -> None:
