@@ -44,17 +44,44 @@ async function signIn(
   await page.waitForURL((url) => !url.pathname.startsWith('/sign-in'));
 }
 
+function previousMonthValue(): string {
+  const now = new Date();
+  const previous = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  return `${previous.getUTCFullYear()}-${String(previous.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+async function openCostPane(page: Page, fixtures: CostSnapshotFixtures = {}): Promise<void> {
+  // Sysadmins land on Settings immediately after sign-in, so stub before that.
+  await stubCostSnapshot(page, fixtures);
+  await signIn(page, 'sysadmin@testcompany.com', 'YourPassword123!');
+  await page.goto('/settings#cost');
+  await expect(page.locator('#cost .seats .seat')).toHaveCount(4);
+}
+
+interface CostSnapshotFixtures {
+  summary?: Record<string, unknown>;
+  budget?: Record<string, unknown>;
+  serviceItems?: unknown[];
+  modelItems?: unknown[];
+  dailyItems?: unknown[];
+  /** Applied only to the previous-month option. */
+  historical?: Omit<CostSnapshotFixtures, 'historical'>;
+}
+
 /** Feeds the Cost pane the same API shapes the live endpoints publish. */
-async function stubCostSnapshot(page: Page): Promise<void> {
+async function stubCostSnapshot(page: Page, fixtures: CostSnapshotFixtures = {}): Promise<void> {
   const now = new Date();
   const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
   await page.route('**/api/backend/cost/**', async (route) => {
-    const pathname = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const pathname = url.pathname;
+    const requestedMonth = url.searchParams.get('month') ?? month;
+    const overrides = requestedMonth === month ? fixtures : (fixtures.historical ?? {});
     let body: unknown;
     if (pathname.endsWith('/summary')) {
       body = {
         contract_version: 1,
-        month,
+        month: requestedMonth,
         total_usd: '38.42',
         budget_usd: '50.00',
         budget_used_pct: 77,
@@ -62,13 +89,14 @@ async function stubCostSnapshot(page: Page): Promise<void> {
         questions_answered: 4,
         documents_processed: 7,
         cost_per_question_usd: '0.480',
+        ...overrides.summary,
       };
     } else if (pathname.endsWith('/by-service')) {
       body = {
         contract_version: 1,
-        month,
+        month: requestedMonth,
         total_usd: '38.42',
-        items: [
+        items: overrides.serviceItems ?? [
           { service: 'Model inference', usage: 12840, cost_usd: '22.10', share_pct: 57.6 },
           { service: 'Document reading', usage: 96, cost_usd: '9.60', share_pct: 25.0 },
           { service: 'Hosting', usage: 730, cost_usd: '6.72', share_pct: 17.5 },
@@ -77,9 +105,9 @@ async function stubCostSnapshot(page: Page): Promise<void> {
     } else if (pathname.endsWith('/by-model')) {
       body = {
         contract_version: 1,
-        month,
+        month: requestedMonth,
         total_usd: '38.42',
-        items: [
+        items: overrides.modelItems ?? [
           {
             model: 'gpt-4o',
             used_for: 'Reasoning, chart generation',
@@ -93,19 +121,19 @@ async function stubCostSnapshot(page: Page): Promise<void> {
     } else if (pathname.endsWith('/daily')) {
       body = {
         contract_version: 1,
-        month,
-        items: [
-          { date: `${month}-01`, cost_usd: '1.42' },
-          { date: `${month}-02`, cost_usd: '2.10' },
-          { date: `${month}-03`, cost_usd: '1.85' },
-          { date: `${month}-04`, cost_usd: '2.30' },
-          { date: `${month}-05`, cost_usd: '1.95' },
+        month: requestedMonth,
+        items: overrides.dailyItems ?? [
+          { date: `${requestedMonth}-01`, cost_usd: '1.42' },
+          { date: `${requestedMonth}-02`, cost_usd: '2.10' },
+          { date: `${requestedMonth}-03`, cost_usd: '1.85' },
+          { date: `${requestedMonth}-04`, cost_usd: '2.30' },
+          { date: `${requestedMonth}-05`, cost_usd: '1.95' },
         ],
       };
     } else {
       body = {
         contract_version: 1,
-        month,
+        month: requestedMonth,
         monthly_budget_usd: '50.00',
         current_spend_usd: '38.42',
         remaining_usd: '11.58',
@@ -119,6 +147,7 @@ async function stubCostSnapshot(page: Page): Promise<void> {
           tolerance_percent: 7,
           within_tolerance: true,
         },
+        ...overrides.budget,
       };
     }
     await route.fulfill({
@@ -248,10 +277,7 @@ test('settings screen — audit log pane', async ({ page }) => {
 });
 
 test('settings screen — cost view pane', async ({ page }) => {
-  // Sysadmins land on Settings immediately after sign-in, so stub before that.
-  await stubCostSnapshot(page);
-  await signIn(page, 'sysadmin@testcompany.com', 'YourPassword123!');
-  await page.goto('/settings#cost');
+  await openCostPane(page);
 
   await expect(
     page.getByRole('heading', { level: 1, name: 'Settings' }),
@@ -265,6 +291,103 @@ test('settings screen — cost view pane', async ({ page }) => {
 
   await settle(page);
   await capture(page, 'settings-cost');
+});
+
+test('cost view reports a bill gap above tolerance', async ({ page }) => {
+  await openCostPane(page, {
+    budget: {
+      reconcile_tolerance_percent: 7,
+      reconciliation: {
+        estimated_total_usd: '38.42',
+        provider_billed_usd: '40.00',
+        gap_percent: 12.4,
+        tolerance_percent: 7,
+        within_tolerance: false,
+      },
+    },
+  });
+
+  await expect(page.locator('#cost #crc')).toHaveText(
+    'Last compared with the real bills: 12.4% gap, above the 7% limit.',
+  );
+});
+
+test('cost view reports an absent provider bill without a zero gap', async ({ page }) => {
+  await openCostPane(page, {
+    budget: {
+      reconcile_tolerance_percent: 7,
+      reconciliation: {
+        estimated_total_usd: '38.42',
+        provider_billed_usd: null,
+        gap_percent: null,
+        tolerance_percent: null,
+        within_tolerance: false,
+      },
+    },
+  });
+
+  await expect(page.locator('#cost #crc')).toHaveText(
+    'No provider bill is available for this month. Estimated spend is compared with the 7% limit when a bill arrives.',
+  );
+});
+
+test('cost view hides cost per question when no questions were answered', async ({ page }) => {
+  await openCostPane(page, {
+    summary: {
+      total_usd: '0.00',
+      budget_usd: null,
+      budget_used_pct: null,
+      questions_answered: 0,
+      documents_processed: 0,
+      cost_per_question_usd: null,
+    },
+  });
+
+  const costPerQuestion = page.locator('#cost .seats .seat').nth(3);
+  await expect(costPerQuestion).toContainText('Cost per question');
+  await expect(costPerQuestion.locator('.num')).toHaveText('—');
+});
+
+test('cost view reads an empty previous month from the API', async ({ page }) => {
+  await openCostPane(page, {
+    historical: {
+      summary: {
+        total_usd: '0.00',
+        budget_usd: null,
+        budget_used_pct: null,
+        questions_answered: 0,
+        documents_processed: 0,
+        cost_per_question_usd: null,
+      },
+      budget: {
+        current_spend_usd: '0.00',
+        monthly_budget_usd: null,
+        remaining_usd: null,
+        percent_used: null,
+        reconcile_tolerance_percent: 7,
+        reconciliation: {
+          estimated_total_usd: '0.00',
+          provider_billed_usd: null,
+          gap_percent: null,
+          tolerance_percent: null,
+          within_tolerance: false,
+        },
+      },
+      serviceItems: [],
+      modelItems: [],
+      dailyItems: [],
+    },
+  });
+
+  await page.locator('#cost-month').selectOption(previousMonthValue());
+
+  await expect(page.locator('#cost .seats .seat').nth(0).locator('.num')).toHaveText('USD 0.00');
+  await expect(page.locator('#cost .seats .seat').nth(1).locator('.num')).toHaveText('0');
+  await expect(page.locator('#cost .seats .seat').nth(2).locator('.num')).toHaveText('0');
+  await expect(page.locator('#cost .seats .seat').nth(3).locator('.num')).toHaveText('—');
+  await expect(page.locator('#cost #crc')).toContainText('No provider bill is available');
+  await expect(page.locator('#cost .tw').first().locator('tbody tr')).toHaveCount(0);
+  await expect(page.locator('#cost .tw').last().locator('tbody tr')).toHaveCount(0);
 });
 
 test('dashboard screen', async ({ page }) => {
