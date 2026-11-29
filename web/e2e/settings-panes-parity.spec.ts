@@ -238,6 +238,13 @@ async function signIn(
   await page.waitForURL((url) => !url.pathname.startsWith('/sign-in'));
 }
 
+/** Hash-only navigation keeps already-running BFF requests alive. */
+async function showSettingsPane(page: Page, hash: string): Promise<void> {
+  await page.evaluate((nextHash) => {
+    window.location.hash = nextHash;
+  }, hash);
+}
+
 /** Registers a JSON route matched on the exact backend path, ignoring the query. */
 function routePath(
   page: Page,
@@ -1227,6 +1234,22 @@ async function expectCostTilesFromApi(page: Page, summary: Record<string, unknow
   );
 }
 
+/** Uses only backend list data so a previously filled role cannot break the guard. */
+function openRole(list: {
+  items: { role: string }[];
+  role_limits: Record<string, number>;
+}): string {
+  const counts = new Map<string, number>();
+  for (const item of list.items) {
+    counts.set(item.role, (counts.get(item.role) ?? 0) + 1);
+  }
+  const role = Object.entries(list.role_limits).find(
+    ([name, limit]) => (counts.get(name) ?? 0) < limit,
+  )?.[0];
+  expect(role, 'a role with a free seat must come from the backend').toBeTruthy();
+  return role!;
+}
+
 async function expectReconciliationFromApi(
   page: Page,
   budget: Record<string, unknown>,
@@ -1259,7 +1282,7 @@ test.describe('Settings live API guard', () => {
     // Cost view: every request carries a real month, and every drawn figure is
     // copied from the observed API body rather than the development seed.
     await signIn(page);
-    await page.goto(`${BASE_URL}/settings#cost`);
+    await showSettingsPane(page, '#cost');
     await expect(page.locator('#cost.pane.on')).toBeVisible();
     await expect(page.locator('#cost .seats .seat')).toHaveCount(4);
 
@@ -1302,7 +1325,7 @@ test.describe('Settings live API guard', () => {
 
     // Audit log: the live page is bounded, Show more sends the API cursor, and
     // a changed filter is sent to the backend rather than applied in-browser.
-    await page.goto(`${BASE_URL}/settings#audit`);
+    await showSettingsPane(page, '#audit');
     await expect(page.locator('#audit.pane.on')).toBeVisible();
     const rows = page.locator('#audit .tw tbody tr');
     await expect(rows).toHaveCount(8);
@@ -1368,10 +1391,11 @@ test.describe('Settings live API guard', () => {
 
     // Users: the row is rendered only after a successful create response, and
     // a row action changes the stored user rather than browser state alone.
-    await page.goto(`${BASE_URL}/settings#users`);
+    await showSettingsPane(page, '#users');
     await expect(page.locator('#users.pane.on')).toBeVisible();
     const list = (await liveJson(observed, 'GET', '/api/backend/users')) as {
-      items: { email: string }[];
+      items: { email: string; role: string }[];
+      role_limits: Record<string, number>;
     } | null;
     expect(list, 'users list must come from the backend').not.toBeNull();
     expect(list!.items.length).toBeGreaterThan(0);
@@ -1392,7 +1416,7 @@ test.describe('Settings live API guard', () => {
     await page.getByRole('button', { name: 'Invite user' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('textbox').fill(email);
-    await dialog.getByRole('combobox').selectOption('audit_compliance');
+    await dialog.getByRole('combobox').selectOption(openRole(list!));
     await dialog.getByRole('button', { name: 'Send invite' }).click();
 
     let rowRenderedAt = 0;
