@@ -1193,6 +1193,26 @@ async function liveJson(
   return selected ? await selected.body : null;
 }
 
+function sawLiveGet(
+  observed: ReturnType<typeof observeLiveBackend>,
+  pathname: string,
+  match: (url: URL) => boolean = () => true,
+): boolean {
+  return observed.responses.some((response) => {
+    const url = new URL(response.url);
+    return response.method === 'GET' && url.pathname === pathname && match(url);
+  });
+}
+
+function liveGetCount(
+  observed: ReturnType<typeof observeLiveBackend>,
+  pathname: string,
+): number {
+  return observed.responses.filter(
+    (response) => response.method === 'GET' && new URL(response.url).pathname === pathname,
+  ).length;
+}
+
 async function liveCostBodies(
   observed: ReturnType<typeof observeLiveBackend>,
   month: string,
@@ -1255,7 +1275,9 @@ async function expectReconciliationFromApi(
   budget: Record<string, unknown>,
 ): Promise<void> {
   const reconciliation = budget.reconciliation as Record<string, unknown> | null | undefined;
-  const tolerance = budget.reconcile_tolerance_percent as number | null | undefined;
+  const statusTolerance = reconciliation?.tolerance_percent as number | null | undefined;
+  const tolerance =
+    statusTolerance ?? (budget.reconcile_tolerance_percent as number | null | undefined);
   const note = page.locator('#cost #crc');
   const toleranceCopy = tolerance === null || tolerance === undefined ? '' : `${tolerance}% limit`;
 
@@ -1291,11 +1313,8 @@ test.describe('Settings live API guard', () => {
     await expect
       .poll(() =>
         COST_PATHS.every((path) =>
-          observed.responses.some(
-            (response) =>
-              response.method === 'GET' &&
-              new URL(response.url).pathname === path &&
-              /^\d{4}-\d{2}$/.test(new URL(response.url).searchParams.get('month') ?? ''),
+          sawLiveGet(observed, path, (url) =>
+            /^\d{4}-\d{2}$/.test(url.searchParams.get('month') ?? ''),
           ),
         ),
       )
@@ -1307,12 +1326,7 @@ test.describe('Settings live API guard', () => {
         await expect
           .poll(() =>
             COST_PATHS.every((path) =>
-              observed.responses.some(
-                (response) =>
-                  response.method === 'GET' &&
-                  new URL(response.url).pathname === path &&
-                  new URL(response.url).searchParams.get('month') === month,
-              ),
+              sawLiveGet(observed, path, (url) => url.searchParams.get('month') === month),
             ),
           )
           .toBe(true);
@@ -1340,23 +1354,30 @@ test.describe('Settings live API guard', () => {
 
     const firstItem = firstPage!.items[0]!;
     const firstRow = rows.first();
-    await expect(firstRow).toContainText(String(firstItem.actor_display_name));
-    await expect(firstRow).toContainText(String(firstItem.resource_display_text));
-    await expect(firstRow).toContainText(String(firstItem.detail_display_text));
-    await expect(firstRow).toContainText(String(firstItem.created_at).slice(0, 4));
+    const cells = firstRow.locator('td');
+    await expect(cells.nth(0)).toContainText(String(firstItem.actor_display_name));
+    await expect(cells.nth(2)).toContainText(String(firstItem.resource_display_text));
+    await expect(cells.nth(3)).toContainText(String(firstItem.detail_display_text));
+    const createdAt = new Date(String(firstItem.created_at));
+    expect(Number.isNaN(createdAt.getTime()), 'the API timestamp must be valid').toBe(false);
+    const timestampCell = cells.nth(4);
+    await expect(timestampCell).toContainText(String(createdAt.getUTCDate()));
+    await expect(timestampCell).toContainText(
+      new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' }).format(createdAt),
+    );
+    await expect(timestampCell).toContainText(String(createdAt.getUTCFullYear()));
 
     await page.getByRole('button', { name: 'Show more' }).click();
     await expect
       .poll(() =>
-        observed.responses.some(
-          (response) =>
-            response.method === 'GET' &&
-            new URL(response.url).pathname === '/api/backend/audit-logs' &&
-            new URL(response.url).searchParams.get('cursor') === firstPage!.next_cursor,
+        sawLiveGet(
+          observed,
+          '/api/backend/audit-logs',
+          (url) => url.searchParams.get('cursor') === firstPage!.next_cursor,
         ),
       )
       .toBe(true);
-    await expect(rows.count()).resolves.toBeGreaterThan(8);
+    await expect.poll(() => rows.count()).toBeGreaterThan(8);
 
     // Derive the filter from an observed API row instead of a seed-like
     // constant: the backend must answer for a value it actually returned.
@@ -1365,11 +1386,10 @@ test.describe('Settings live API guard', () => {
     await page.getByPlaceholder('Search actor, resource or detail').fill(filterQuery);
     await expect
       .poll(() =>
-        observed.responses.some(
-          (response) =>
-            response.method === 'GET' &&
-            new URL(response.url).pathname === '/api/backend/audit-logs' &&
-            new URL(response.url).searchParams.get('query') === filterQuery,
+        sawLiveGet(
+          observed,
+          '/api/backend/audit-logs',
+          (url) => url.searchParams.get('query') === filterQuery,
         ),
       )
       .toBe(true);
@@ -1399,59 +1419,51 @@ test.describe('Settings live API guard', () => {
     } | null;
     expect(list, 'users list must come from the backend').not.toBeNull();
     expect(list!.items.length).toBeGreaterThan(0);
-    await expect(page.locator('#users tbody')).toContainText(list!.items[0]!.email);
+    const renderedEmails = await page.locator('#users tbody tr td.u span').allTextContents();
+    expect(renderedEmails.sort(), 'the users table must render exactly the backend rows').toEqual(
+      list!.items.map((item) => item.email).sort(),
+    );
 
     const email = `live-guard-${Date.now()}@example.com`;
-    let createRespondedAt = 0;
-    const watchCreate = (response: import('@playwright/test').Response): void => {
-      if (
-        response.request().method() === 'POST' &&
-        new URL(response.url()).pathname === '/api/backend/users' &&
-        response.status() === 201
-      ) {
-        createRespondedAt = Date.now();
-      }
-    };
-    page.on('response', watchCreate);
+    const invitedRow = page.locator('#users tbody tr').filter({ hasText: email });
     await page.getByRole('button', { name: 'Invite user' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('textbox').fill(email);
     await dialog.getByRole('combobox').selectOption(availableRole(list!));
-    await dialog.getByRole('button', { name: 'Send invite' }).click();
 
-    let rowRenderedAt = 0;
-    const invitedRow = page.locator('#users tbody tr').filter({ hasText: email });
-    await expect
-      .poll(async () => {
-        const count = await invitedRow.count();
-        if (count > 0 && rowRenderedAt === 0) rowRenderedAt = Date.now();
-        return count;
-      })
-      .toBe(1);
-    expect(createRespondedAt, 'the create request must receive a 201').toBeGreaterThan(0);
-    expect(rowRenderedAt, 'the invited row must not be optimistic').toBeGreaterThanOrEqual(
-      createRespondedAt,
+    // Delay the POST without fulfilling it: the response still comes from the
+    // backend, and the row must stay absent until that response arrives.
+    const createResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/backend/users' &&
+        response.status() === 201,
     );
+    await page.route('**/api/backend/users', async (route) => {
+      if (route.request().method() === 'POST') {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      await route.continue();
+    });
+    await dialog.getByRole('button', { name: 'Send invite' }).click();
+    await expect(invitedRow, 'the invited row must not be optimistic').toHaveCount(0);
+    await createResponse;
+    await page.unroute('**/api/backend/users');
+    await expect(invitedRow).toHaveCount(1);
 
     const created = (await liveJson(observed, 'POST', '/api/backend/users')) as {
       user_id: string;
     } | null;
     expect(created?.user_id, 'the created user id must come from the backend').toBeTruthy();
 
+    const usersGetCountBeforeAction = liveGetCount(observed, '/api/backend/users');
     await invitedRow.locator('button[aria-haspopup="menu"]').click();
     await page.getByRole('menuitem', { name: 'Deactivate' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Deactivate' }).click();
     await expect(invitedRow).toContainText('Inactive');
     await expect
-      .poll(() =>
-        observed.responses.some(
-          (response) =>
-            response.method === 'GET' &&
-            new URL(response.url).pathname === '/api/backend/users' &&
-            Boolean(response.body),
-        ),
-      )
-      .toBe(true);
+      .poll(() => liveGetCount(observed, '/api/backend/users'))
+      .toBeGreaterThan(usersGetCountBeforeAction);
     const refreshed = (await liveJson(observed, 'GET', '/api/backend/users', () => true, true)) as {
       items: { user_id: string; status: string }[];
     };
@@ -1459,7 +1471,6 @@ test.describe('Settings live API guard', () => {
       refreshed.items.find((item) => item.user_id === created!.user_id)?.status,
       'the row action must change stored state',
     ).toBe('inactive');
-    page.off('response', watchCreate);
     assertLiveBackend(observed, 'Users');
 
     // Per-role absence stays with the live guard so permission drift fails in
