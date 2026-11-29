@@ -131,7 +131,7 @@ export async function proxyBackendRequest(
     target,
     init,
     fetchImpl,
-    SAFE_TO_RETRY_METHODS.has(method),
+    SAFE_TO_RETRY_METHODS.has(method) && !acceptsEventStream,
   );
   if (!upstream) {
     return errorResponse('temporarily_unavailable', 503);
