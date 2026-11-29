@@ -165,6 +165,7 @@ class TestPermissionPolicy:
             Action.CHART_EXPORT,
             Action.KPI_VIEW,
             Action.KPI_EXPORT,
+            Action.VIEW_COST,
             Action.DOCUMENT_PURGE,
         ):
             matrix_data = yaml.safe_load(PERMISSIONS_PATH.read_text())
@@ -183,7 +184,7 @@ class TestPermissionPolicy:
             assert (Action.APPROVE.value in role_actions) is expected
 
     def test_view_cost_is_granted_only_to_cost_roles(self, matrix: dict[str, Any]) -> None:
-        action = Action('view_cost')
+        action = Action.VIEW_COST
         allowed_roles = {
             role
             for role in Role

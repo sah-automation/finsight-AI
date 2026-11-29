@@ -107,6 +107,7 @@ class Action(StrEnum):
     CHART_EXPORT = 'chart_export'
     KPI_VIEW = 'kpi_view'
     KPI_EXPORT = 'kpi_export'
+    VIEW_COST = 'view_cost'
     DOCUMENT_PURGE = 'document_purge'
     ADMIN = 'admin'
 

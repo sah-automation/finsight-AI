@@ -10,6 +10,7 @@ from uuid import UUID
 from fastapi import HTTPException
 
 from finsight.composition.container import get_container
+from finsight.core.types import Action
 
 from ._shared import _await
 from .action_permission import ActionPermission
@@ -23,7 +24,7 @@ from .cost_responses import (
 
 _LOGGER = logging.getLogger(__name__)
 
-cost_view_dependency = ActionPermission('view_cost')
+cost_view_dependency = ActionPermission(Action.VIEW_COST)
 
 _MONTH_PATTERN = re.compile(r'^(\d{4})-(\d{2})$')
 _MIN_MONTH = 1
