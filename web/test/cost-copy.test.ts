@@ -38,6 +38,15 @@ describe('reconciliation copy', () => {
   it('uses only the three approved states when the API omits reconciliation', () => {
     expect(reconciliationCopy(null, 7)).toBe(messages.settings.cost.reconcileNoBill(7));
   });
+
+  it('does not invent a zero tolerance when no tolerance is known', () => {
+    const copy = reconciliationCopy(
+      status({ provider_billed_usd: null, gap_percent: null, tolerance_percent: null }),
+      undefined,
+    );
+    expect(copy).not.toContain('0% limit');
+    expect(copy).toBe(messages.settings.cost.reconcileNoBill(null));
+  });
 });
 
 describe('empty tile marker', () => {

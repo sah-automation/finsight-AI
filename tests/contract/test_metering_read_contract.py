@@ -159,6 +159,14 @@ class _MissingObjectClientError(Exception):
         self.response = {'Error': {'Code': 'NoSuchKey'}}
 
 
+class _WrongBucketClientError(Exception):
+    """Botocore-shaped misconfigured-bucket error that must fail loudly."""
+
+    def __init__(self) -> None:
+        super().__init__('An error occurred (NoSuchBucket) when calling the GetObject operation')
+        self.response = {'Error': {'Code': 'NoSuchBucket'}}
+
+
 def _bill_key(company: str = COMPANY) -> str:
     return f'{company}/billing/{YEAR:04d}-{MONTH:02d}.json'
 
@@ -493,7 +501,7 @@ class TestProviderBillReconciliationContract:
         assert reconciliation.within_tolerance is False
         assert reconciliation.tolerance_percent == 10
 
-    async def test_zero_bill_has_no_gap(self, table: _RecordingTable) -> None:
+    async def test_zero_bill_is_present_with_no_gap(self, table: _RecordingTable) -> None:
         _populate_table(table, [_make_record(service='llm', cost='90.00', trace_id='trace-1')])
         metering_read = _read_with_bills(table, _FixedBillSource({COMPANY: Decimal('0')}))
 
@@ -501,8 +509,23 @@ class TestProviderBillReconciliationContract:
         reconciliation = status.reconciliation
 
         assert reconciliation is not None
-        assert reconciliation.provider_billed_usd is None
+        assert reconciliation.provider_billed_usd == Decimal('0')
         assert reconciliation.gap_percent is None
+        assert reconciliation.within_tolerance is False
+
+    async def test_gap_is_compared_with_tolerance_before_rounding(
+        self, table: _RecordingTable
+    ) -> None:
+        # 9.10 / 90.90 * 100 = 10.011..., which displays as 10.0 but is still
+        # over a 10% tolerance. Rounding before comparison would hide that.
+        _populate_table(table, [_make_record(service='llm', cost='100.00', trace_id='trace-1')])
+        metering_read = _read_with_bills(table, _FixedBillSource({COMPANY: Decimal('90.90')}))
+
+        status = await metering_read.get_budget_status(COMPANY, YEAR, MONTH)
+        reconciliation = status.reconciliation
+
+        assert reconciliation is not None
+        assert reconciliation.gap_percent == 10.0
         assert reconciliation.within_tolerance is False
 
     async def test_provider_bills_are_company_scoped(self, table: _RecordingTable) -> None:
@@ -608,6 +631,15 @@ class TestBillingExportBillSourceContract:
         total = await source.get_billed_total_usd(COMPANY, YEAR, MONTH)
 
         assert total is None
+
+    async def test_wrong_bucket_fails_loudly(self) -> None:
+        storage = _BillingExportStorage(
+            {}, errors={(COMPANY, _bill_key(COMPANY)): _WrongBucketClientError()}
+        )
+        source = BillingExportBillSource(object_storage=storage, bucket='billing-exports')
+
+        with pytest.raises(_WrongBucketClientError):
+            await source.get_billed_total_usd(COMPANY, YEAR, MONTH)
 
     async def test_malformed_export_fails_loudly(self) -> None:
         storage = _BillingExportStorage({(COMPANY, _bill_key(COMPANY)): b'not-json'})

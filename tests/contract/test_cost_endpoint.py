@@ -25,8 +25,10 @@ from finsight.entrypoints.api.app import create_app
 pytestmark = pytest.mark.contract
 
 COMPANY = '7e1a0000-0000-4000-8000-000000000001'
+OTHER_COMPANY = '7e1a0000-0000-4000-8000-000000000002'
 
 HEADERS_EXECUTIVE = {'x-company-id': COMPANY, 'x-role': 'executive_leadership'}
+HEADERS_OTHER_EXECUTIVE = {'x-company-id': OTHER_COMPANY, 'x-role': 'executive_leadership'}
 HEADERS_SYSTEM_ADMIN = {'x-company-id': COMPANY, 'x-role': 'system_admin'}
 HEADERS_FINANCE = {'x-company-id': COMPANY, 'x-role': 'corporate_finance_planners'}
 HEADERS_AUDIT = {'x-company-id': COMPANY, 'x-role': 'audit_compliance'}
@@ -331,6 +333,22 @@ def test_get_cost_summary_returns_200_with_all_fields(api: Any) -> None:
     assert body['documents_processed'] == 0
     assert body['cost_per_question_usd'] == '25.000'
     assert repo.company_id == COMPANY
+
+
+def test_summary_scopes_data_to_the_request_company(api: Any) -> None:
+    client, _, repo = api
+
+    response = client.get(
+        '/cost/summary', params={'month': '2026-11'}, headers=HEADERS_OTHER_EXECUTIVE
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert repo.company_id == OTHER_COMPANY
+    assert body['total_usd'] in ('0', '0.00')
+    assert body['questions_answered'] == 0
+    assert body['documents_processed'] == 0
+    assert body['cost_per_question_usd'] is None
 
 
 def test_summary_omits_cost_per_question_when_no_questions_answered(api: Any) -> None:
