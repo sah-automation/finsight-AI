@@ -10,6 +10,8 @@ export interface BackendProxyOptions {
 
 const ALLOWED_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const SAFE_TO_RETRY_METHODS = new Set(['GET']);
+const MAX_READ_ATTEMPTS = 2;
 const REQUEST_HEADERS = ['accept', 'content-type', 'if-none-match', 'range'];
 const RESPONSE_HEADERS = [
   'content-type',
@@ -53,6 +55,28 @@ function requestSignal(request: Request, timeoutMs: number, streaming: boolean):
   return typeof AbortSignal.any === 'function'
     ? AbortSignal.any([request.signal, timeout])
     : timeout;
+}
+
+/**
+ * A stale pooled keep-alive connection can fail before the backend sees the
+ * request. Only replays safe reads: writes and streaming responses may have
+ * already been delivered upstream and must never be sent twice.
+ */
+async function fetchUpstream(
+  target: string,
+  init: RequestInit & { duplex?: 'half' },
+  fetchImpl: typeof fetch,
+  retryable: boolean,
+): Promise<Response | null> {
+  const attempts = retryable ? MAX_READ_ATTEMPTS : 1;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await fetchImpl(target, init);
+    } catch {
+      if (!retryable || init.signal?.aborted) break;
+    }
+  }
+  return null;
 }
 
 /**
@@ -103,10 +127,13 @@ export async function proxyBackendRequest(
   }
 
   const fetchImpl = options.fetchImpl ?? fetch;
-  let upstream: Response;
-  try {
-    upstream = await fetchImpl(target, init);
-  } catch {
+  const upstream = await fetchUpstream(
+    target,
+    init,
+    fetchImpl,
+    SAFE_TO_RETRY_METHODS.has(method),
+  );
+  if (!upstream) {
     return errorResponse('temporarily_unavailable', 503);
   }
 
