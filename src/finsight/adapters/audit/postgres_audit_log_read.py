@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, override
 from uuid import UUID
 
@@ -23,7 +24,7 @@ MIN_LIMIT = 1
 class _CursorPayload:
     """Decoded cursor payload."""
 
-    created_at: str
+    created_at: datetime
     id: UUID
 
 
@@ -53,7 +54,7 @@ def _encode_cursor(created_at: Any, entry_id: UUID) -> str:
 
 
 def _decode_cursor(cursor: str) -> _CursorPayload:
-    """Decode cursor into created_at string and UUID."""
+    """Decode cursor into a timezone-aware timestamp and UUID."""
     try:
         padding = '=' * (-len(cursor) % 4)
         payload = json.loads(base64.urlsafe_b64decode(cursor + padding).decode('utf-8'))
@@ -61,7 +62,13 @@ def _decode_cursor(cursor: str) -> _CursorPayload:
         raise ValueError('Invalid cursor.') from exc
     if not isinstance(payload, dict) or 'created_at' not in payload or 'id' not in payload:
         raise ValueError('Invalid cursor.')
-    return _CursorPayload(created_at=payload['created_at'], id=UUID(str(payload['id'])))
+    try:
+        created_at = datetime.fromisoformat(str(payload['created_at']))
+    except ValueError as exc:
+        raise ValueError('Invalid cursor.') from exc
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=UTC)
+    return _CursorPayload(created_at=created_at, id=UUID(str(payload['id'])))
 
 
 def _validate_limit(limit: int) -> None:
