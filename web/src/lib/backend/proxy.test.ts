@@ -107,6 +107,24 @@ describe('proxyBackendRequest', () => {
     expect(await response.json()).toEqual({ ok: true });
   });
 
+  it('does not replay a streaming read after a transient network failure', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError('fetch failed');
+    });
+    const request = new Request('http://localhost:3000/api/backend/ask', {
+      headers: { accept: 'text/event-stream' },
+    });
+
+    const response = await proxyBackendRequest(
+      request,
+      ['ask'],
+      options(fetchImpl as unknown as typeof fetch),
+    );
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(503);
+  });
+
   it('does not replay a write after a transient network failure', async () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError('fetch failed');
