@@ -138,6 +138,45 @@ async def ensure_billing_exports(config: Any, company_id: Any) -> None:
         logger.info('  Billing export seeded: %s/%s', bucket, key)
 
 
+def _fixture_upload_metadata(record: dict[str, Any]) -> dict[str, Any]:
+    """Build the provenance metadata stored alongside a fixture object."""
+    return {
+        'file-hash': record['file_hash'],
+        'company-id': str(record['company_id']),
+        'document-id': str(record['document_id']),
+        'version-id': str(record['version_id']),
+    }
+
+
+def _object_has_hash(s3_client: Any, bucket: str, key: str, file_hash: str) -> bool:
+    """Return True when the object already carries this exact fixture hash."""
+    try:
+        head = s3_client.head_object(Bucket=bucket, Key=key)
+    except s3_client.exceptions.ClientError as exc:
+        if exc.response['Error']['Code'] != '404':
+            raise
+        return False
+    existing_hash = (head.get('Metadata') or {}).get('file-hash', '')
+    if existing_hash == file_hash:
+        logger.info('  Object already exists with same hash, skipping: %s', key)
+        return True
+    logger.info('  Object exists with different hash, overwriting: %s', key)
+    return False
+
+
+def _upload_fixture_object(s3_client: Any, bucket: str, record: dict[str, Any]) -> None:
+    """Put one fixture file with its content type and provenance metadata."""
+    with record['filepath'].open('rb') as stream:
+        s3_client.put_object(
+            Bucket=bucket,
+            Key=record['s3_key'],
+            Body=stream,
+            ContentType=guess_content_type(record['fixture']['file_type']),
+            Metadata=_fixture_upload_metadata(record),
+        )
+    logger.info('  Uploaded successfully: %s', record['s3_key'])
+
+
 async def upload_fixtures_to_s3(config: Any, records: list[dict[str, Any]]) -> None:
     """Upload fixture files to S3.
 
@@ -154,37 +193,7 @@ async def upload_fixtures_to_s3(config: Any, records: list[dict[str, Any]]) -> N
     _ensure_s3_bucket(s3_client, bucket)
 
     for record in records:
-        fixture = record['fixture']
-        filepath = record['filepath']
-        s3_key = record['s3_key']
-        file_hash = record['file_hash']
-
-        # Check if object already exists with same hash (idempotent upload).
-        # ETag is an MD5 digest, so compare the file-hash metadata instead.
-        try:
-            head = s3_client.head_object(Bucket=bucket, Key=s3_key)
-            existing_hash = (head.get('Metadata') or {}).get('file-hash', '')
-            if existing_hash == file_hash:
-                logger.info('  Object already exists with same hash, skipping: %s', s3_key)
-                continue
-            logger.info('  Object exists with different hash, overwriting: %s', s3_key)
-        except s3_client.exceptions.ClientError as e:
-            if e.response['Error']['Code'] != '404':
-                raise
-            # Object doesn't exist, will upload
-
-        # Upload file to S3
-        with filepath.open('rb') as f:
-            s3_client.put_object(
-                Bucket=bucket,
-                Key=s3_key,
-                Body=f,
-                ContentType=guess_content_type(fixture['file_type']),
-                Metadata={
-                    'file-hash': file_hash,
-                    'company-id': str(record['company_id']),
-                    'document-id': str(record['document_id']),
-                    'version-id': str(record['version_id']),
-                },
-            )
-        logger.info('  Uploaded successfully: %s', s3_key)
+        key = record['s3_key']
+        if _object_has_hash(s3_client, bucket, key, record['file_hash']):
+            continue
+        _upload_fixture_object(s3_client, bucket, record)
