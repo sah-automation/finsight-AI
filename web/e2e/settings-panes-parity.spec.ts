@@ -1419,6 +1419,8 @@ test.describe('Settings live API guard', () => {
     // dropdown would leave this observed request absent.
     const actionFromApi = String(firstItem.action);
     expect(actionFromApi, 'the API row must supply a filterable action').toBeTruthy();
+    await page.getByPlaceholder('Search actor, resource or detail').fill('');
+    await page.locator('#audit-action').selectOption(actionFromApi);
     await expect
       .poll(() =>
         sawLiveGet(
