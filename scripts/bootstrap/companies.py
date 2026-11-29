@@ -23,6 +23,11 @@ TEST_COMPANIES = {
     'company-b': 'Company B',
 }
 
+# The web dev identity provider uses this tenant for the capability-gated
+# Settings panes. It is browser-only, so onboarding never creates its database
+# partitions; the live e2e guard needs them to write audit fixtures.
+DEV_MOCK_COMPANY_ID = uuid.UUID('aacd404c-30bf-49ec-8675-985b1c308a2e')
+
 
 def deterministic_company_id(request_key: str) -> uuid.UUID:
     """Company id the onboarding use case derives from a ``request_key``.
@@ -83,7 +88,7 @@ async def ensure_partitions(config: Any, session: Any, company_ids: dict[str, uu
     """
     partition_manager = PartitionManager(session_or_engine=session)
 
-    for company_id in company_ids.values():
+    for company_id in [*company_ids.values(), DEV_MOCK_COMPANY_ID]:
         logger.info('Creating partitions for company %s...', company_id)
         for table_name in DEFAULT_PARTITION_TABLES:
             await partition_manager.ensure_partition_exists(CompanyId(str(company_id)), table_name)
