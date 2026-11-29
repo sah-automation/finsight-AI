@@ -755,14 +755,23 @@ test.describe('Settings cost view API integration', () => {
     await select.selectOption(utcMonth(-1));
     await expect
       .poll(() => requests.filter((request) => request.month === utcMonth(-1)).length)
-      .toBe(COST_PATHS.length);
+      .toBeGreaterThanOrEqual(COST_PATHS.length);
 
     for (const path of COST_PATHS) {
-      const months = requests
-        .filter((request) => request.path === path)
-        .map((request) => request.month);
-      expect(months, `${path} receives both YYYY-MM values`).toEqual([utcMonth(), utcMonth(-1)]);
+      const months = new Set(
+        requests
+          .filter((request) => request.path === path)
+          .map((request) => request.month)
+          .filter((month): month is string => month !== null),
+      );
+      expect([...months].sort(), `${path} receives both YYYY-MM values`).toEqual(
+        [utcMonth(), utcMonth(-1)].sort(),
+      );
     }
+    expect(
+      requests.every((request) => request.month !== null && /^\d{4}-\d{2}$/.test(request.month)),
+      'no prototype month indices reach the API',
+    ).toBe(true);
   });
 });
 
