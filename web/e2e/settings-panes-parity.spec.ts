@@ -1235,7 +1235,7 @@ async function expectCostTilesFromApi(page: Page, summary: Record<string, unknow
 }
 
 /** Uses only backend list data so a previously filled role cannot break the guard. */
-function openRole(list: {
+function availableRole(list: {
   items: { role: string }[];
   role_limits: Record<string, number>;
 }): string {
@@ -1416,7 +1416,7 @@ test.describe('Settings live API guard', () => {
     await page.getByRole('button', { name: 'Invite user' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('textbox').fill(email);
-    await dialog.getByRole('combobox').selectOption(openRole(list!));
+    await dialog.getByRole('combobox').selectOption(availableRole(list!));
     await dialog.getByRole('button', { name: 'Send invite' }).click();
 
     let rowRenderedAt = 0;

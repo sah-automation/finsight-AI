@@ -36,26 +36,11 @@ from finsight.entrypoints.api.auth_middleware import AuthMiddleware
 from finsight.entrypoints.api.correlation_middleware import CorrelationMiddleware
 from finsight.entrypoints.api.cost import _install_cost_openapi_schema
 from finsight.entrypoints.api.readiness import build_readiness_report
+from finsight.entrypoints.api.session_cleanup_middleware import SessionCleanupMiddleware
 
 
 class _LoggingConfigError(CoreConfigError, LoaderConfigError, ValueError):
     """Raised when observability logging configuration is missing/invalid."""
-
-
-class _SessionCleanupMiddleware:
-    """Release the task-scoped DB session after the response is sent."""
-
-    def __init__(self, app: Any, session: Any) -> None:
-        self.app = app
-        self.session = session
-
-    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
-        try:
-            await self.app(scope, receive, send)
-        finally:
-            remove = getattr(self.session, 'remove', None)
-            if remove is not None:
-                await remove()
 
 
 def _initialise_logging(config: Any) -> None:
@@ -109,7 +94,7 @@ def _install_app_wiring(app: FastAPI, container: Any) -> None:
     # endpoint's task. BaseHTTPMiddleware runs downstream apps in a child task,
     # so a cleanup added later would remove the wrong task's session.
     app.add_middleware(
-        _SessionCleanupMiddleware,  # type: ignore[arg-type]
+        SessionCleanupMiddleware,  # type: ignore[arg-type]
         session=getattr(container, 'session', None),
     )
     app.add_middleware(

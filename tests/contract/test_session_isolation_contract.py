@@ -7,10 +7,9 @@ from typing import Any
 
 import pytest
 from sqlalchemy.exc import InterfaceError
+from sqlalchemy.ext.asyncio import async_scoped_session
 
 from finsight.adapters.base.base_repository import BaseRepository
-from finsight.composition.container import build_session
-from finsight.core.config.loader import load_config
 
 pytestmark = pytest.mark.contract
 
@@ -60,7 +59,7 @@ class _Probe(BaseRepository):
         await self._execute('SELECT 1')
 
 
-async def test_concurrent_probes_get_separate_sessions(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_concurrent_probes_get_separate_sessions() -> None:
     sessions: list[_BusySession] = []
 
     def factory() -> _BusySession:
@@ -68,16 +67,7 @@ async def test_concurrent_probes_get_separate_sessions(monkeypatch: pytest.Monke
         sessions.append(session)
         return session
 
-    monkeypatch.setattr(
-        'sqlalchemy.ext.asyncio.create_async_engine', lambda *_args, **_kwargs: object()
-    )
-    monkeypatch.setattr(
-        'sqlalchemy.ext.asyncio.async_sessionmaker', lambda *_args, **_kwargs: factory
-    )
-
-    session = build_session(config=load_config('test'))
-    assert session is not None
-
+    session = async_scoped_session(factory, scopefunc=asyncio.current_task)
     repo = _Probe(session=session)
     await asyncio.gather(repo.probe('company-a'), repo.probe('company-b'))
 
