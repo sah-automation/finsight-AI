@@ -45,3 +45,10 @@ describe('empty tile marker', () => {
     expect(messages.settings.cost.emptyValue).toBe('—');
   });
 });
+
+describe('month option labels', () => {
+  it('comes from the approved message set', () => {
+    expect(messages.settings.cost.monthOption('2026-11', true)).toBe('Nov 2026 (so far)');
+    expect(messages.settings.cost.monthOption('2026-10', false)).toBe('Oct 2026');
+  });
+});

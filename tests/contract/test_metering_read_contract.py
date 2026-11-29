@@ -127,19 +127,36 @@ class _BillingExportStorage:
     """Read-only object storage containing seeded provider-bill exports."""
 
     def __init__(
-        self, objects: dict[tuple[str, str], bytes], *, bucket: str = 'billing-exports'
+        self,
+        objects: dict[tuple[str, str], bytes],
+        *,
+        bucket: str = 'billing-exports',
+        errors: dict[tuple[str, str], Exception] | None = None,
     ) -> None:
         self.objects = objects
         self.bucket = bucket
+        self.errors = errors or {}
         self.calls: list[tuple[str, str, str]] = []
 
     async def get_object(self, company_id: object, key: str, **kwargs: Any) -> bytes:
         bucket = str(kwargs.get('bucket') or self.bucket)
         self.calls.append((str(company_id), key, bucket))
-        payload = self.objects.get((str(company_id), key))
+        identity = (str(company_id), key)
+        error = self.errors.get(identity)
+        if error is not None:
+            raise error
+        payload = self.objects.get(identity)
         if payload is None:
             raise FileNotFoundError(key)
         return payload
+
+
+class _MissingObjectClientError(Exception):
+    """Botocore-shaped missing-object error from the real S3 adapter."""
+
+    def __init__(self) -> None:
+        super().__init__('An error occurred (NoSuchKey) when calling the GetObject operation')
+        self.response = {'Error': {'Code': 'NoSuchKey'}}
 
 
 def _bill_key(company: str = COMPANY) -> str:
@@ -476,6 +493,18 @@ class TestProviderBillReconciliationContract:
         assert reconciliation.within_tolerance is False
         assert reconciliation.tolerance_percent == 10
 
+    async def test_zero_bill_has_no_gap(self, table: _RecordingTable) -> None:
+        _populate_table(table, [_make_record(service='llm', cost='90.00', trace_id='trace-1')])
+        metering_read = _read_with_bills(table, _FixedBillSource({COMPANY: Decimal('0')}))
+
+        status = await metering_read.get_budget_status(COMPANY, YEAR, MONTH)
+        reconciliation = status.reconciliation
+
+        assert reconciliation is not None
+        assert reconciliation.provider_billed_usd is None
+        assert reconciliation.gap_percent is None
+        assert reconciliation.within_tolerance is False
+
     async def test_provider_bills_are_company_scoped(self, table: _RecordingTable) -> None:
         _populate_table(
             table,
@@ -561,6 +590,24 @@ class TestBillingExportBillSourceContract:
 
         assert total is None
         assert storage.calls == [(COMPANY, _bill_key(COMPANY), 'billing-exports')]
+
+    async def test_empty_export_is_an_absent_bill(self) -> None:
+        storage = _BillingExportStorage({(COMPANY, _bill_key(COMPANY)): b''})
+        source = BillingExportBillSource(object_storage=storage, bucket='billing-exports')
+
+        total = await source.get_billed_total_usd(COMPANY, YEAR, MONTH)
+
+        assert total is None
+
+    async def test_missing_object_client_error_is_an_absent_bill(self) -> None:
+        storage = _BillingExportStorage(
+            {}, errors={(COMPANY, _bill_key(COMPANY)): _MissingObjectClientError()}
+        )
+        source = BillingExportBillSource(object_storage=storage, bucket='billing-exports')
+
+        total = await source.get_billed_total_usd(COMPANY, YEAR, MONTH)
+
+        assert total is None
 
     async def test_malformed_export_fails_loudly(self) -> None:
         storage = _BillingExportStorage({(COMPANY, _bill_key(COMPANY)): b'not-json'})
