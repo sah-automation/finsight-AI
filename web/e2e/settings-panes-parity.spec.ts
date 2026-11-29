@@ -1278,6 +1278,10 @@ async function expectReconciliationFromApi(
   const note = page.locator('#cost #crc');
   const toleranceCopy = tolerance === null || tolerance === undefined ? '' : `${tolerance}% limit`;
 
+  expect(reconciliation, 'a provider bill must be seeded for the guard months').not.toBeNull();
+  expect(reconciliation!.provider_billed_usd, 'the API must report a billed total').not.toBeNull();
+  expect(reconciliation!.gap_percent, 'the API must report a measured gap').not.toBeNull();
+
   if (
     !reconciliation ||
     reconciliation.provider_billed_usd === null ||
