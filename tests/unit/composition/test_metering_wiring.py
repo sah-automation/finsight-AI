@@ -60,8 +60,6 @@ def test_container_exposes_the_audit_log_read_adapter() -> None:
     container = build_container(config=load_config('test'))
 
     assert isinstance(container.audit_log_read, PostgresAuditLogRead)
-    assert container.audit_log_reader is container.audit_log_read
-    assert container.audit_read_repository is container.audit_log_read
     assert container.adapters['audit_log_read'] is container.audit_log_read
 
 
@@ -69,8 +67,6 @@ def test_container_exposes_the_metering_read_adapter() -> None:
     container = build_container(config=load_config('test'))
 
     assert isinstance(container.metering_read, DynamoMeteringRead)
-    assert container.metering_read_port is container.metering_read
-    assert container.cost_read_port is container.metering_read
     assert container.adapters['metering_read'] is container.metering_read
 
 

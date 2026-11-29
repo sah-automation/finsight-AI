@@ -403,23 +403,11 @@ class CompositionContainer:
         self.change_event_publisher = change_event_publisher
         self.audit_log = audit_log
         self.audit_log_read = (
-            audit_log_read
-            if audit_log_read is not None
-            else deps.get('audit_log_read')
-            or deps.get('audit_log_reader')
-            or deps.get('audit_read_repository')
+            audit_log_read if audit_log_read is not None else deps.get('audit_log_read')
         )
-        self.audit_log_reader = self.audit_log_read
-        self.audit_read_repository = self.audit_log_read
         self.metering_read = (
-            metering_read
-            if metering_read is not None
-            else deps.get('metering_read')
-            or deps.get('metering_read_port')
-            or deps.get('cost_read_port')
+            metering_read if metering_read is not None else deps.get('metering_read')
         )
-        self.metering_read_port = self.metering_read
-        self.cost_read_port = self.metering_read
         self.notification_preferences_repository = notification_preferences_repository
         self.event_publisher = change_event_publisher
         self.publisher = change_event_publisher
@@ -512,11 +500,7 @@ class CompositionContainer:
             'publisher': self.publisher,
             'audit_log': self.audit_log,
             'audit_log_read': self.audit_log_read,
-            'audit_log_reader': self.audit_log_read,
-            'audit_read_repository': self.audit_log_read,
             'metering_read': self.metering_read,
-            'metering_read_port': self.metering_read,
-            'cost_read_port': self.metering_read,
             'answer_cache': self.answer_cache,
             'queue': self.queue,
             'waiting_line': self.waiting_line,
@@ -604,11 +588,7 @@ class CompositionContainer:
             'publisher': self.publisher,
             'audit_log': self.audit_log,
             'audit_log_read': self.audit_log_read,
-            'audit_log_reader': self.audit_log_read,
-            'audit_read_repository': self.audit_log_read,
             'metering_read': self.metering_read,
-            'metering_read_port': self.metering_read,
-            'cost_read_port': self.metering_read,
             'object_storage': self.object_storage,
             'unit_of_work': self.unit_of_work,
             'uow': self.unit_of_work,
