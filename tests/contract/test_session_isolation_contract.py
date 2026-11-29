@@ -31,7 +31,7 @@ class _BusySession:
         self.statements: list[tuple[str, dict[str, Any]]] = []
 
     async def execute(
-        self, statement: object, params: dict[str, Any] | None = None
+        self, statement: object, params: dict[str, Any] | None = None, **_kwargs: Any
     ) -> _EmptyResult:
         if self.busy:
             raise InterfaceError(

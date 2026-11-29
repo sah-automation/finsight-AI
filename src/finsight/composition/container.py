@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 from collections.abc import Mapping
 from pathlib import Path
@@ -3666,6 +3667,7 @@ def build_session(*args: Any, **kwargs: Any) -> Any:
     try:
         from sqlalchemy.ext.asyncio import (
             AsyncSession,
+            async_scoped_session,
             async_sessionmaker,
             create_async_engine,
         )
@@ -3683,7 +3685,10 @@ def build_session(*args: Any, **kwargs: Any) -> Any:
         pool_recycle=pool['pool_recycle'],
     )
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    session = factory()
+    # One AsyncSession cannot run two statements at once. Uvicorn serves each
+    # request in its own task, so scope the proxy to the current task: Settings
+    # panes fire several repository reads concurrently and must not share it.
+    session = async_scoped_session(factory, scopefunc=asyncio.current_task)
     # Attach engine/factory for callers that need them.
     session_any: Any = session
     with contextlib.suppress(Exception):
