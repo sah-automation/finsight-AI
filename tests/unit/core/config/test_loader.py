@@ -276,6 +276,7 @@ class TestConfigLoader:
         env_config = {
             'app': {'environment': 'production'},
             'switches': {'reranker_enabled': False},
+            'metering': {'billing_export_bucket': '${BILLING_EXPORT_BUCKET}'},
             'caches': {
                 'answer_cache': {
                     'table_name': '${ANSWER_CACHE_TABLE}',
@@ -306,6 +307,7 @@ class TestConfigLoader:
         os.environ['COGNITO_USER_POOL_ID'] = 'prod-pool'
         os.environ['COGNITO_CLIENT_ID'] = 'prod-client'
         os.environ['METERING_TABLE'] = 'prod-metering'
+        os.environ['BILLING_EXPORT_BUCKET'] = 'prod-billing-exports'
         os.environ['OTLP_ENDPOINT'] = 'https://otel.example.com'
         os.environ['SOURCE_VIEWER_SIGNING_KEY'] = (
             'test-source-viewer-key'  # pragma: allowlist secret
@@ -335,6 +337,7 @@ class TestConfigLoader:
                     'COGNITO_USER_POOL_ID',
                     'COGNITO_CLIENT_ID',
                     'METERING_TABLE',
+                    'BILLING_EXPORT_BUCKET',
                     'OTLP_ENDPOINT',
                     'SOURCE_VIEWER_SIGNING_KEY',
                 ]:
