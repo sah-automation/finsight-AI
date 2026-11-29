@@ -8,7 +8,7 @@ import logging
 from collections import defaultdict
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import boto3  # type: ignore[import-untyped]
 
@@ -20,6 +20,11 @@ from finsight.domain.value_objects.cost_summary import (
     MonthlyCostSummary,
     ServiceCostRow,
 )
+
+from ._metering_derivation import build_reconciliation, derive_usage_figures
+
+if TYPE_CHECKING:
+    from finsight.domain.ports.provider_bill_source import ProviderBillSource
 
 from ._metering_helpers import (
     _DEFAULT_TABLE_NAME,
@@ -131,6 +136,11 @@ class DynamoMeteringRead(MeteringRead):
             else _config_value(config, 'reconcile_tolerance_percent', default=10)
         )
 
+        # Read-only provider bill source, injected by composition
+        self.provider_bill_source: ProviderBillSource | None = _first(
+            kwargs, 'provider_bill_source', 'bill_source', default=None
+        )
+
         # Shared cost split mode
         raw_split = _first(kwargs, 'shared_cost_split', default=None)
         self.shared_cost_split = (
@@ -166,11 +176,15 @@ class DynamoMeteringRead(MeteringRead):
         if budget is not None and budget > 0:
             budget_used_pct = float(total / budget * 100)
 
+        questions, documents, cost_per_question = derive_usage_figures(records)
         return MonthlyCostSummary(
             total_usd=total,
             budget_usd=budget,
             budget_used_pct=budget_used_pct,
             currency=self.currency,
+            questions_answered=questions,
+            documents_processed=documents,
+            cost_per_question_usd=cost_per_question,
         )
 
     async def get_service_breakdown(
@@ -301,16 +315,8 @@ class DynamoMeteringRead(MeteringRead):
         )
 
         budget = self.monthly_budget_usd
-        remaining_usd = None
-        percent_used = None
-        is_over_budget = False
-
-        if budget is not None:
-            remaining_usd = budget - current_spend
-            if budget > 0:
-                percent_used = float(current_spend / budget * 100)
-                is_over_budget = current_spend > budget
-
+        remaining_usd, percent_used, is_over_budget = self._budget_fields(current_spend, budget)
+        provider_billed = await self._provider_billed_total(company_id, year, month)
         return BudgetStatus(
             monthly_budget_usd=budget,
             current_spend_usd=current_spend,
@@ -318,7 +324,35 @@ class DynamoMeteringRead(MeteringRead):
             percent_used=percent_used,
             is_over_budget=is_over_budget,
             reconcile_tolerance_percent=self.reconcile_tolerance_percent,
+            reconciliation=build_reconciliation(
+                current_spend, provider_billed, self.reconcile_tolerance_percent
+            ),
         )
+
+    @staticmethod
+    def _budget_fields(
+        current_spend: Decimal, budget: Decimal | None
+    ) -> tuple[Decimal | None, float | None, bool]:
+        if budget is None:
+            return None, None, False
+        remaining = budget - current_spend
+        if budget <= 0:
+            return remaining, None, False
+        return remaining, float(current_spend / budget * 100), current_spend > budget
+
+    async def _provider_billed_total(
+        self, company_id: object, year: int, month: int
+    ) -> Decimal | None:
+        source = self.provider_bill_source
+        if not self.enabled or source is None:
+            return None
+        raw = await _maybe_await(source.get_billed_total_usd, company_id, year, month)
+        if raw is None:
+            return None
+        try:
+            return Decimal(str(raw))
+        except (InvalidOperation, TypeError, ValueError):
+            return None
 
     async def _fetch_month_records(
         self, company_id: object, year: int, month: int

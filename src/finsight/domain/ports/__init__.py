@@ -44,6 +44,7 @@ from .object_storage import ObjectStorage
 from .observability_exporter_port import ObservabilityExporterPort
 from .partition_gateway import PartitionGateway, PartitionManager
 from .partition_metadata_repository import PartitionMetadataRepository
+from .provider_bill_source import ProviderBillSource
 from .queue_port import Queue, QueuePort
 from .reranker import Reranker, RerankerPort
 from .secrets_provider import SecretsProvider
@@ -107,6 +108,7 @@ __all__ = [
     'PartitionGateway',
     'PartitionManager',
     'PartitionMetadataRepository',
+    'ProviderBillSource',
     'Queue',
     'QueueLine',
     'QueuePort',

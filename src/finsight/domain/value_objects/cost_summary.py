@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
+from .reconciliation_status import ReconciliationStatus
+
 
 @dataclass(frozen=True, slots=True)
 class MonthlyCostSummary:
@@ -14,6 +16,9 @@ class MonthlyCostSummary:
     budget_usd: Decimal | None
     budget_used_pct: float | None
     currency: str
+    questions_answered: int = 0
+    documents_processed: int = 0
+    cost_per_question_usd: Decimal | None = None
 
     @classmethod
     def zero(cls, currency: str = 'USD') -> MonthlyCostSummary:
@@ -22,6 +27,9 @@ class MonthlyCostSummary:
             budget_usd=None,
             budget_used_pct=None,
             currency=currency,
+            questions_answered=0,
+            documents_processed=0,
+            cost_per_question_usd=None,
         )
 
 
@@ -65,6 +73,7 @@ class BudgetStatus:
     percent_used: float | None
     is_over_budget: bool
     reconcile_tolerance_percent: int | None = None
+    reconciliation: ReconciliationStatus | None = None
 
 
 # Type aliases for backwards compatibility
@@ -83,6 +92,7 @@ __all__ = [
     'ModelCostRow',
     'MonthlyCostSummary',
     'MonthlySummary',
+    'ReconciliationStatus',
     'ServiceBreakdown',
     'ServiceCostRow',
 ]

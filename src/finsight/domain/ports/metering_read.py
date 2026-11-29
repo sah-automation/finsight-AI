@@ -26,7 +26,7 @@ class MeteringRead(ABC):
     async def get_monthly_summary(
         self, company_id: object, year: int, month: int
     ) -> MonthlyCostSummary:
-        """Return total spend, budget, budget usage %, and currency for the month."""
+        """Return spend, answered Question and processed Document counts for the month."""
 
     @abstractmethod
     async def get_service_breakdown(
@@ -48,7 +48,7 @@ class MeteringRead(ABC):
 
     @abstractmethod
     async def get_budget_status(self, company_id: object, year: int, month: int) -> BudgetStatus:
-        """Return budget status including remaining amount and over-budget flag."""
+        """Return budget status, over-budget flag and provider-bill reconciliation."""
 
 
 # Aliases
