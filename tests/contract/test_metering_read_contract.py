@@ -59,11 +59,12 @@ def _make_record(
     tokens_in: int = 50,
     tokens_out: int = 50,
     created_at: str | None = None,
+    record_suffix: str | None = None,
 ) -> dict[str, Any]:
     trace = trace_id or str(uuid4())
     metadata = {'used_for': used_for, 'tokens_in': tokens_in, 'tokens_out': tokens_out}
     month_prefix = f'MONTH#{YEAR:04d}-{MONTH:02d}#'
-    record_id = f'{month_prefix}{trace}'
+    record_id = f'{month_prefix}{trace}{record_suffix or ""}'
     created = created_at or f'{YEAR:04d}-{MONTH:02d}-01T12:00:00Z'
     return {
         'pk': f'COMPANY#{company}',
@@ -107,6 +108,34 @@ def _populate_table(table: _RecordingTable, records: list[dict[str, Any]]) -> No
         table.items[(record['pk'], record['sk'])] = record
 
 
+class _FixedBillSource:
+    """Injected read-only provider-bill source for one company."""
+
+    def __init__(self, totals: dict[str, Decimal]) -> None:
+        self.totals = totals
+        self.calls: list[tuple[str, int, int]] = []
+
+    async def get_billed_total_usd(
+        self, company_id: object, year: int, month: int
+    ) -> Decimal | None:
+        self.calls.append((str(company_id), year, month))
+        return self.totals.get(str(company_id))
+
+
+def _read_with_bills(
+    table: _RecordingTable, source: _FixedBillSource, *, tolerance: int = 10
+) -> MeteringRead:
+    return DynamoMeteringRead(
+        table=table,
+        table_name=f'metering-read-bills-{id(table)}',
+        price_table=load_price_table(),
+        monthly_budget_usd='1000.00',
+        reconcile_tolerance_percent=tolerance,
+        shared_cost_split='requests_and_runtime',
+        provider_bill_source=source,
+    )
+
+
 class TestMeteringReadContract:
     async def test_get_monthly_summary_returns_correct_totals(
         self, metering_read: MeteringRead, table: _RecordingTable
@@ -134,6 +163,9 @@ class TestMeteringReadContract:
         assert summary.budget_usd == Decimal('1000.00')
         assert summary.budget_used_pct == 0.0
         assert summary.currency == 'USD'
+        assert summary.questions_answered == 0
+        assert summary.documents_processed == 0
+        assert summary.cost_per_question_usd is None
 
     async def test_get_service_breakdown_aggregates_by_service_with_shares(
         self, metering_read: MeteringRead, table: _RecordingTable
@@ -299,3 +331,162 @@ class TestMeteringReadContract:
 
         assert sum(r.cost_usd for r in rows_a) == Decimal('100.00')
         assert sum(r.cost_usd for r in rows_b) == Decimal('200.00')
+
+
+class TestMonthlyUsageDerivationContract:
+    """The monthly summary derives usage figures from existing usage rows only."""
+
+    async def test_counts_answered_questions_once_per_trace_and_documents_per_extraction(
+        self, metering_read: MeteringRead, table: _RecordingTable
+    ) -> None:
+        _populate_table(
+            table,
+            [
+                _make_record(service='llm', trace_id='trace-1', cost='1.00'),
+                _make_record(
+                    service='llm', trace_id='trace-1', cost='0.50', record_suffix='-fallback'
+                ),
+                _make_record(service='llm', trace_id='trace-2', cost='2.00'),
+                _make_record(service='extraction', trace_id='trace-3', cost='4.00'),
+                _make_record(service='embedding', trace_id='trace-4', cost='1.00'),
+            ],
+        )
+
+        summary = await metering_read.get_monthly_summary(COMPANY, YEAR, MONTH)
+
+        assert summary.total_usd == Decimal('8.50')
+        assert summary.questions_answered == 2
+        assert summary.documents_processed == 1
+        assert summary.cost_per_question_usd == Decimal('1.750')
+
+    async def test_no_answered_questions_leaves_cost_per_question_absent(
+        self, metering_read: MeteringRead, table: _RecordingTable
+    ) -> None:
+        _populate_table(
+            table,
+            [
+                _make_record(service='extraction', trace_id='trace-1', cost='4.00'),
+                _make_record(service='embedding', trace_id='trace-2', cost='1.00'),
+            ],
+        )
+
+        summary = await metering_read.get_monthly_summary(COMPANY, YEAR, MONTH)
+
+        assert summary.questions_answered == 0
+        assert summary.documents_processed == 1
+        assert summary.cost_per_question_usd is None
+
+    async def test_cost_per_question_rounds_half_up_to_three_places(
+        self, metering_read: MeteringRead, table: _RecordingTable
+    ) -> None:
+        _populate_table(table, [_make_record(service='llm', trace_id='trace-1', cost='0.0625')])
+
+        summary = await metering_read.get_monthly_summary(COMPANY, YEAR, MONTH)
+
+        assert summary.cost_per_question_usd == Decimal('0.063')
+
+    async def test_derived_figures_are_company_scoped(
+        self, metering_read: MeteringRead, table: _RecordingTable
+    ) -> None:
+        _populate_table(
+            table,
+            [
+                _make_record(company=COMPANY, service='llm', trace_id='trace-a', cost='1.00'),
+                _make_record(company=OTHER_COMPANY, service='llm', trace_id='trace-b', cost='2.00'),
+                _make_record(
+                    company=OTHER_COMPANY, service='extraction', trace_id='trace-c', cost='3.00'
+                ),
+            ],
+        )
+
+        summary_a = await metering_read.get_monthly_summary(COMPANY, YEAR, MONTH)
+        summary_b = await metering_read.get_monthly_summary(OTHER_COMPANY, YEAR, MONTH)
+
+        assert (summary_a.questions_answered, summary_a.documents_processed) == (1, 0)
+        assert summary_a.cost_per_question_usd == Decimal('1.000')
+        assert (summary_b.questions_answered, summary_b.documents_processed) == (1, 1)
+        assert summary_b.cost_per_question_usd == Decimal('2.000')
+
+
+class TestProviderBillReconciliationContract:
+    """Budget status reports the measured gap against the company's provider bill."""
+
+    async def test_reports_gap_within_tolerance(self, table: _RecordingTable) -> None:
+        _populate_table(table, [_make_record(service='llm', cost='90.00', trace_id='trace-1')])
+        source = _FixedBillSource({COMPANY: Decimal('100.00')})
+        metering_read = _read_with_bills(table, source)
+
+        status = await metering_read.get_budget_status(COMPANY, YEAR, MONTH)
+        reconciliation = status.reconciliation
+
+        assert reconciliation is not None
+        assert reconciliation.estimated_total_usd == Decimal('90.00')
+        assert reconciliation.provider_billed_usd == Decimal('100.00')
+        assert reconciliation.gap_percent == 10.0
+        assert reconciliation.tolerance_percent == 10
+        assert reconciliation.within_tolerance is True
+        assert source.calls == [(COMPANY, YEAR, MONTH)]
+
+    async def test_reports_gap_over_tolerance(self, table: _RecordingTable) -> None:
+        _populate_table(table, [_make_record(service='llm', cost='90.00', trace_id='trace-1')])
+        metering_read = _read_with_bills(table, _FixedBillSource({COMPANY: Decimal('80.00')}))
+
+        status = await metering_read.get_budget_status(COMPANY, YEAR, MONTH)
+        reconciliation = status.reconciliation
+
+        assert reconciliation is not None
+        assert reconciliation.gap_percent == 12.5
+        assert reconciliation.tolerance_percent == 10
+        assert reconciliation.within_tolerance is False
+
+    async def test_missing_provider_bill_has_no_gap(self, table: _RecordingTable) -> None:
+        _populate_table(table, [_make_record(service='llm', cost='90.00', trace_id='trace-1')])
+        metering_read = _read_with_bills(table, _FixedBillSource({}))
+
+        status = await metering_read.get_budget_status(COMPANY, YEAR, MONTH)
+        reconciliation = status.reconciliation
+
+        assert reconciliation is not None
+        assert reconciliation.provider_billed_usd is None
+        assert reconciliation.gap_percent is None
+        assert reconciliation.within_tolerance is False
+        assert reconciliation.tolerance_percent == 10
+
+    async def test_provider_bills_are_company_scoped(self, table: _RecordingTable) -> None:
+        _populate_table(
+            table,
+            [
+                _make_record(company=COMPANY, cost='90.00', trace_id='trace-a'),
+                _make_record(company=OTHER_COMPANY, cost='180.00', trace_id='trace-b'),
+            ],
+        )
+        source = _FixedBillSource({COMPANY: Decimal('100.00'), OTHER_COMPANY: Decimal('200.00')})
+        metering_read = _read_with_bills(table, source)
+
+        status_a = await metering_read.get_budget_status(COMPANY, YEAR, MONTH)
+        status_b = await metering_read.get_budget_status(OTHER_COMPANY, YEAR, MONTH)
+
+        assert status_a.reconciliation is not None
+        assert status_a.reconciliation.provider_billed_usd == Decimal('100.00')
+        assert status_b.reconciliation is not None
+        assert status_b.reconciliation.provider_billed_usd == Decimal('200.00')
+
+    async def test_disabled_metering_does_not_read_the_provider_bill(
+        self, table: _RecordingTable
+    ) -> None:
+        _populate_table(table, [_make_record(cost='90.00', trace_id='trace-1')])
+        source = _FixedBillSource({COMPANY: Decimal('100.00')})
+        metering_read = DynamoMeteringRead(
+            table=table,
+            table_name=f'metering-read-disabled-{id(table)}',
+            price_table=load_price_table(),
+            enabled=False,
+            provider_bill_source=source,
+        )
+
+        status = await metering_read.get_budget_status(COMPANY, YEAR, MONTH)
+
+        assert source.calls == []
+        assert status.reconciliation is not None
+        assert status.reconciliation.provider_billed_usd is None
+        assert status.reconciliation.gap_percent is None
