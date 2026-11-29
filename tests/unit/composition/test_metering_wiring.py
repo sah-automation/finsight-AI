@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from finsight.adapters.audit.postgres_audit_log_read import PostgresAuditLogRead
 from finsight.adapters.metering.billing_export_bill_source import BillingExportBillSource
 from finsight.adapters.metering.dynamo_metering import DynamoMetering
 from finsight.adapters.metering.dynamo_metering_read import DynamoMeteringRead
@@ -53,6 +54,24 @@ def test_injected_metering_adapter_is_preserved() -> None:
     container = build_container(config=load_config('test'), metering=metering)
 
     assert container.metering is metering
+
+
+def test_container_exposes_the_audit_log_read_adapter() -> None:
+    container = build_container(config=load_config('test'))
+
+    assert isinstance(container.audit_log_read, PostgresAuditLogRead)
+    assert container.audit_log_reader is container.audit_log_read
+    assert container.audit_read_repository is container.audit_log_read
+    assert container.adapters['audit_log_read'] is container.audit_log_read
+
+
+def test_container_exposes_the_metering_read_adapter() -> None:
+    container = build_container(config=load_config('test'))
+
+    assert isinstance(container.metering_read, DynamoMeteringRead)
+    assert container.metering_read_port is container.metering_read
+    assert container.cost_read_port is container.metering_read
+    assert container.adapters['metering_read'] is container.metering_read
 
 
 class _ObjectStorageStub:
