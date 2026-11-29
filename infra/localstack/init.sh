@@ -41,6 +41,8 @@ for queue in "${QUEUES[@]}"; do
 done
 
 for table in "${TABLES[@]}"; do
+  attributes=('AttributeName=pk,AttributeType=S')
+  keys=('AttributeName=pk,KeyType=HASH')
   if [[ "${table}" == "test-metering" ]]; then
     # The cost read adapter queries `begins_with(sk, MONTH#...)`, so the
     # metering table needs a sort key. Recreate it to keep re-runs idempotent
@@ -49,22 +51,14 @@ for table in "${TABLES[@]}"; do
       --table-name "${table}" >/dev/null 2>&1 || true
     awslocal dynamodb wait table-not-exists \
       --table-name "${table}" >/dev/null 2>&1 || true
-    awslocal dynamodb create-table \
-      --table-name "${table}" \
-      --attribute-definitions \
-        AttributeName=pk,AttributeType=S \
-        AttributeName=sk,AttributeType=S \
-      --key-schema \
-        AttributeName=pk,KeyType=HASH \
-        AttributeName=sk,KeyType=RANGE \
-      --billing-mode PAY_PER_REQUEST >/dev/null 2>&1 || true
-  else
-    awslocal dynamodb create-table \
-      --table-name "${table}" \
-      --attribute-definitions AttributeName=pk,AttributeType=S \
-      --key-schema AttributeName=pk,KeyType=HASH \
-      --billing-mode PAY_PER_REQUEST >/dev/null 2>&1 || true
+    attributes+=('AttributeName=sk,AttributeType=S')
+    keys+=('AttributeName=sk,KeyType=RANGE')
   fi
+  awslocal dynamodb create-table \
+    --table-name "${table}" \
+    --attribute-definitions "${attributes[@]}" \
+    --key-schema "${keys[@]}" \
+    --billing-mode PAY_PER_REQUEST >/dev/null 2>&1 || true
 done
 
 rm -f "${CORS_CONFIG}"
