@@ -1091,3 +1091,337 @@ test.describe('Settings users API integration', () => {
     );
   });
 });
+
+/**
+ * Live-path guard for #410. This describe deliberately registers no
+ * `page.route` handler: every response is fulfilled by the BFF/backend. The
+ * browser-side development seed must never be allowed to answer. Fixtures are
+ * expected to exist in the seeded backend, and a missing backend is a failure
+ * rather than a reason to fall back to seed data.
+ */
+interface ObservedResponse {
+  url: string;
+  method: string;
+  status: number;
+  body: Promise<unknown>;
+}
+
+const LIVE_API_PREFIXES = [
+  '/api/backend/users',
+  '/api/backend/audit-logs',
+  '/api/backend/cost/',
+] as const;
+
+function isLiveApiUrl(url: string): boolean {
+  const pathname = new URL(url).pathname;
+  return LIVE_API_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
+function observeLiveBackend(page: Page) {
+  const responses: ObservedResponse[] = [];
+  const failures: string[] = [];
+  page.on('response', (response) => {
+    if (!isLiveApiUrl(response.url())) return;
+    responses.push({
+      url: response.url(),
+      method: response.request().method(),
+      status: response.status(),
+      body: response.json().catch(() => null) as Promise<unknown>,
+    });
+  });
+  page.on('requestfailed', (request) => {
+    if (isLiveApiUrl(request.url())) failures.push(`${request.method()} ${request.url()}`);
+  });
+  return { responses, failures };
+}
+
+function assertLiveBackend(
+  observed: ReturnType<typeof observeLiveBackend>,
+  expectation: string,
+): void {
+  expect(observed.failures, `${expectation}: no Settings API request may fail`).toEqual([]);
+  expect(observed.responses.length, `${expectation}: the backend must answer`).toBeGreaterThan(0);
+  const failed = observed.responses
+    .filter((response) => response.status < 200 || response.status >= 300)
+    .map(
+      (response) =>
+        `${response.method} ${new URL(response.url).pathname} -> ${response.status}`,
+    );
+  expect(failed, `${expectation}: no Settings API response may be an error`).toEqual([]);
+}
+
+async function liveJson(
+  observed: ReturnType<typeof observeLiveBackend>,
+  method: string,
+  pathname: string,
+  match: (url: URL) => boolean = () => true,
+): Promise<unknown> {
+  for (const response of observed.responses) {
+    const url = new URL(response.url);
+    if (response.method === method && url.pathname === pathname && match(url)) {
+      return await response.body;
+    }
+  }
+  return null;
+}
+
+async function liveCostBodies(
+  observed: ReturnType<typeof observeLiveBackend>,
+  month: string,
+): Promise<{ summary: Record<string, unknown>; budget: Record<string, unknown> }> {
+  const summary = await liveJson(
+    observed,
+    'GET',
+    '/api/backend/cost/summary',
+    (url) => url.searchParams.get('month') === month,
+  );
+  const budget = await liveJson(
+    observed,
+    'GET',
+    '/api/backend/cost/budget',
+    (url) => url.searchParams.get('month') === month,
+  );
+  expect(summary, `cost summary for ${month} must come from the backend`).not.toBeNull();
+  expect(budget, `cost budget for ${month} must come from the backend`).not.toBeNull();
+  return {
+    summary: summary as Record<string, unknown>,
+    budget: budget as Record<string, unknown>,
+  };
+}
+
+async function expectCostTilesFromApi(page: Page, summary: Record<string, unknown>): Promise<void> {
+  const tiles = page.locator('#cost .seats .seat');
+  await expect(tiles).toHaveCount(4);
+  await expect(tiles.nth(0)).toContainText(`USD ${String(summary.total_usd)}`);
+  await expect(tiles.nth(1)).toContainText(String(summary.questions_answered));
+  await expect(tiles.nth(2)).toContainText(String(summary.documents_processed));
+  const costPerQuestion = summary.cost_per_question_usd;
+  await expect(tiles.nth(3)).toContainText(
+    costPerQuestion ? `USD ${String(costPerQuestion)}` : '—',
+  );
+}
+
+async function expectReconciliationFromApi(
+  page: Page,
+  budget: Record<string, unknown>,
+): Promise<void> {
+  const reconciliation = budget.reconciliation as Record<string, unknown> | null | undefined;
+  const tolerance = budget.reconcile_tolerance_percent as number | null | undefined;
+  const note = page.locator('#cost #crc');
+  const toleranceCopy = tolerance === null || tolerance === undefined ? '' : `${tolerance}% limit`;
+
+  if (
+    !reconciliation ||
+    reconciliation.provider_billed_usd === null ||
+    reconciliation.gap_percent === null
+  ) {
+    await expect(note).toContainText('No provider bill is available for this month.');
+  } else {
+    await expect(note).toContainText(`${String(reconciliation.gap_percent)}% gap`);
+    await expect(note).toContainText(
+      reconciliation.within_tolerance ? 'within the' : 'above the',
+    );
+  }
+  if (toleranceCopy) await expect(note).toContainText(toleranceCopy);
+}
+
+test.describe('Settings live API guard', () => {
+  test('drives Users, Audit log and Cost view through the real BFF', async ({ page }) => {
+    const observed = observeLiveBackend(page);
+
+    // Cost view: every request carries a real month, and every drawn figure is
+    // copied from the observed API body rather than the development seed.
+    await signIn(page);
+    await page.goto(`${BASE_URL}/settings#cost`);
+    await expect(page.locator('#cost.pane.on')).toBeVisible();
+    await expect(page.locator('#cost .seats .seat')).toHaveCount(4);
+
+    const select = page.locator('#cost-month');
+    const months = [utcMonth(), utcMonth(-1)];
+    await expect
+      .poll(() =>
+        COST_PATHS.every((path) =>
+          observed.responses.some(
+            (response) =>
+              response.method === 'GET' &&
+              new URL(response.url).pathname === path &&
+              /^\d{4}-\d{2}$/.test(new URL(response.url).searchParams.get('month') ?? ''),
+          ),
+        ),
+      )
+      .toBe(true);
+
+    for (const month of months) {
+      if (month !== months[0]) {
+        await select.selectOption(month);
+        await expect
+          .poll(() =>
+            COST_PATHS.every((path) =>
+              observed.responses.some(
+                (response) =>
+                  response.method === 'GET' &&
+                  new URL(response.url).pathname === path &&
+                  new URL(response.url).searchParams.get('month') === month,
+              ),
+            ),
+          )
+          .toBe(true);
+      }
+      const { summary, budget } = await liveCostBodies(observed, month);
+      await expectCostTilesFromApi(page, summary);
+      await expectReconciliationFromApi(page, budget);
+    }
+    assertLiveBackend(observed, 'Cost view');
+
+    // Audit log: the live page is bounded, Show more sends the API cursor, and
+    // a changed filter is sent to the backend rather than applied in-browser.
+    await page.goto(`${BASE_URL}/settings#audit`);
+    await expect(page.locator('#audit.pane.on')).toBeVisible();
+    const rows = page.locator('#audit .tw tbody tr');
+    await expect(rows).toHaveCount(8);
+    const firstPage = (await liveJson(
+      observed,
+      'GET',
+      '/api/backend/audit-logs',
+      (url) => url.searchParams.get('limit') === '8' && url.searchParams.get('cursor') === null,
+    )) as { items: Record<string, unknown>[]; next_cursor: string | null } | null;
+    expect(firstPage, 'audit page must come from the backend').not.toBeNull();
+    expect(firstPage?.next_cursor, 'seeded audit fixtures must exercise pagination').toBeTruthy();
+
+    const firstItem = firstPage!.items[0]!;
+    const firstRow = rows.first();
+    await expect(firstRow).toContainText(String(firstItem.actor_display_name));
+    await expect(firstRow).toContainText(String(firstItem.resource_display_text));
+    await expect(firstRow).toContainText(String(firstItem.detail_display_text));
+    await expect(firstRow).toContainText(String(firstItem.created_at).slice(0, 4));
+
+    await page.getByRole('button', { name: 'Show more' }).click();
+    await expect
+      .poll(() =>
+        observed.responses.some(
+          (response) =>
+            response.method === 'GET' &&
+            new URL(response.url).pathname === '/api/backend/audit-logs' &&
+            new URL(response.url).searchParams.get('cursor') === firstPage!.next_cursor,
+        ),
+      )
+      .toBe(true);
+    await expect(rows.count()).resolves.toBeGreaterThan(8);
+
+    await page.getByPlaceholder('Search actor, resource or detail').fill('Live Guard Detail 2');
+    await expect
+      .poll(() =>
+        observed.responses.some(
+          (response) =>
+            response.method === 'GET' &&
+            new URL(response.url).pathname === '/api/backend/audit-logs' &&
+            new URL(response.url).searchParams.get('query') === 'Live Guard Detail 2',
+        ),
+      )
+      .toBe(true);
+    const filtered = (await liveJson(
+      observed,
+      'GET',
+      '/api/backend/audit-logs',
+      (url) => url.searchParams.get('query') === 'Live Guard Detail 2',
+    )) as { items: Record<string, unknown>[] } | null;
+    expect(filtered, 'filtered audit rows must come from the backend').not.toBeNull();
+    await expect(rows).toHaveCount(filtered!.items.length);
+    if (filtered!.items.length > 0) {
+      await expect(rows.first()).toContainText(
+        String(filtered!.items[0]!.detail_display_text),
+      );
+    }
+    assertLiveBackend(observed, 'Audit log');
+
+    // Users: the row is rendered only after a successful create response, and
+    // a row action changes the stored user rather than browser state alone.
+    await page.goto(`${BASE_URL}/settings#users`);
+    await expect(page.locator('#users.pane.on')).toBeVisible();
+    const list = (await liveJson(observed, 'GET', '/api/backend/users')) as {
+      items: { email: string }[];
+    } | null;
+    expect(list, 'users list must come from the backend').not.toBeNull();
+    expect(list!.items.length).toBeGreaterThan(0);
+    await expect(page.locator('#users tbody')).toContainText(list!.items[0]!.email);
+
+    const email = `live-guard-${Date.now()}@example.com`;
+    let createRespondedAt = 0;
+    const watchCreate = (response: import('@playwright/test').Response): void => {
+      if (
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/backend/users' &&
+        response.status() === 201
+      ) {
+        createRespondedAt = Date.now();
+      }
+    };
+    page.on('response', watchCreate);
+    await page.getByRole('button', { name: 'Invite user' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox').fill(email);
+    await dialog.getByRole('combobox').selectOption('audit_compliance');
+    await dialog.getByRole('button', { name: 'Send invite' }).click();
+
+    let rowRenderedAt = 0;
+    const invitedRow = page.locator('#users tbody tr').filter({ hasText: email });
+    await expect
+      .poll(async () => {
+        const count = await invitedRow.count();
+        if (count > 0 && rowRenderedAt === 0) rowRenderedAt = Date.now();
+        return count;
+      })
+      .toBe(1);
+    expect(createRespondedAt, 'the create request must receive a 201').toBeGreaterThan(0);
+    expect(rowRenderedAt, 'the invited row must not be optimistic').toBeGreaterThanOrEqual(
+      createRespondedAt,
+    );
+
+    const created = (await liveJson(observed, 'POST', '/api/backend/users')) as {
+      user_id: string;
+    } | null;
+    expect(created?.user_id, 'the created user id must come from the backend').toBeTruthy();
+
+    await invitedRow.locator('button[aria-haspopup="menu"]').click();
+    await page.getByRole('menuitem', { name: 'Deactivate' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Deactivate' }).click();
+    await expect(invitedRow).toContainText('Inactive');
+    await expect
+      .poll(() =>
+        observed.responses.some(
+          (response) =>
+            response.method === 'GET' &&
+            new URL(response.url).pathname === '/api/backend/users' &&
+            Boolean(response.body),
+        ),
+      )
+      .toBe(true);
+    const refreshed = (await liveJson(observed, 'GET', '/api/backend/users')) as {
+      items: { user_id: string; status: string }[];
+    };
+    expect(
+      refreshed.items.find((item) => item.user_id === created!.user_id)?.status,
+      'the row action must change stored state',
+    ).toBe('inactive');
+    page.off('response', watchCreate);
+    assertLiveBackend(observed, 'Users');
+
+    // Per-role absence stays with the live guard so permission drift fails in
+    // the same run as the pane data drift.
+    await signIn(page, 'auditor@testcompany.com', 'YourPassword123!'); // pragma: allowlist secret
+    await page.goto(`${BASE_URL}/settings`);
+    await expect(page.locator('#audit.pane')).toHaveCount(1);
+    await expect(page.locator('#users')).toHaveCount(0);
+    await expect(page.locator('#cost')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Users', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Cost view', exact: true })).toHaveCount(0);
+
+    await signIn(page, 'manager@testcompany.com', 'YourPassword123!'); // pragma: allowlist secret
+    await page.goto(`${BASE_URL}/settings`);
+    await expect(page.locator('#users.pane')).toHaveCount(1);
+    await expect(page.locator('#audit')).toHaveCount(0);
+    await expect(page.locator('#cost')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Audit log', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Cost view', exact: true })).toHaveCount(0);
+  });
+});
