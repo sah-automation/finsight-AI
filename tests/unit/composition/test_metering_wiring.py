@@ -6,7 +6,6 @@ import asyncio
 from typing import Any
 
 from finsight.adapters.metering.billing_export_bill_source import BillingExportBillSource
-
 from finsight.adapters.metering.dynamo_metering import DynamoMetering
 from finsight.adapters.metering.dynamo_metering_read import DynamoMeteringRead
 from finsight.composition import build_container, build_metering, build_metering_read

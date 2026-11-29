@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import pytest
-from finsight.adapters.metering.billing_export_bill_source import BillingExportBillSource
 
+from finsight.adapters.metering.billing_export_bill_source import BillingExportBillSource
 from finsight.adapters.metering.dynamo_metering_read import DynamoMeteringRead
 from finsight.core.config.price_table import load_price_table
 
