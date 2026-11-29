@@ -182,6 +182,16 @@ class TestPermissionPolicy:
             role_actions = matrix_data['permissions'].get(role.value, {}).get('role_actions', [])
             assert (Action.APPROVE.value in role_actions) is expected
 
+    def test_view_cost_is_granted_only_to_cost_roles(self, matrix: dict[str, Any]) -> None:
+        action = Action('view_cost')
+        allowed_roles = {
+            role
+            for role in Role
+            if is_permission_allowed(matrix, role, DocumentCategory.BOARD_REPORT, action)
+        }
+
+        assert allowed_roles == {Role.EXECUTIVE_LEADERSHIP, Role.SYSTEM_ADMIN}
+
     def test_system_admin_cannot_read_financial_content(self, matrix: dict[str, Any]) -> None:
         content_categories = (
             DocumentCategory.INVOICE,
