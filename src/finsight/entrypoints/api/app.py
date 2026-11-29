@@ -42,6 +42,22 @@ class _LoggingConfigError(CoreConfigError, LoaderConfigError, ValueError):
     """Raised when observability logging configuration is missing/invalid."""
 
 
+class _SessionCleanupMiddleware:
+    """Release the task-scoped DB session after the response is sent."""
+
+    def __init__(self, app: Any, session: Any) -> None:
+        self.app = app
+        self.session = session
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            remove = getattr(self.session, 'remove', None)
+            if remove is not None:
+                await remove()
+
+
 def _initialise_logging(config: Any) -> None:
     observability = getattr(config, 'observability', None)
     if observability is None:
@@ -89,6 +105,13 @@ def create_app() -> FastAPI:
 def _install_app_wiring(app: FastAPI, container: Any) -> None:
     app.state.container = container
     app.state.tracing = getattr(container, 'tracing', None)
+    # Add cleanup first so it is the innermost middleware and shares the
+    # endpoint's task. BaseHTTPMiddleware runs downstream apps in a child task,
+    # so a cleanup added later would remove the wrong task's session.
+    app.add_middleware(
+        _SessionCleanupMiddleware,  # type: ignore[arg-type]
+        session=getattr(container, 'session', None),
+    )
     app.add_middleware(
         CorrelationMiddleware,  # type: ignore[arg-type]
         tracing=getattr(container, 'tracing', None),
