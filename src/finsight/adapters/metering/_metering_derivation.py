@@ -47,6 +47,7 @@ def build_reconciliation(
     estimated_total: Decimal, provider_billed: Decimal | None, tolerance_percent: int | None
 ) -> ReconciliationStatus:
     """Measure the gap against the real bill, or report an absent bill."""
+    # A zero bill has no denominator for a gap, so it stays an absent bill.
     if provider_billed is None or provider_billed <= 0:
         return ReconciliationStatus.no_bill(estimated_total, tolerance_percent)
 

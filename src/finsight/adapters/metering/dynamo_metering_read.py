@@ -136,7 +136,6 @@ class DynamoMeteringRead(MeteringRead):
             else _config_value(config, 'reconcile_tolerance_percent', default=10)
         )
 
-        # Read-only provider bill source, injected by composition
         self.provider_bill_source: ProviderBillSource | None = _first(
             kwargs, 'provider_bill_source', 'bill_source', default=None
         )

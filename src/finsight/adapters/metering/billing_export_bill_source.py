@@ -13,6 +13,27 @@ if TYPE_CHECKING:
     from finsight.domain.ports.object_storage import ObjectStorage
 
 _BILL_FIELD = 'provider_billed_usd'
+_MISSING_OBJECT_CODES = frozenset(
+    {'NoSuchKey', 'NoSuchBucket', 'ObjectNotFound', 'NotFound', '404'}
+)
+
+
+def _is_missing_bill_error(exc: Exception) -> bool:
+    """Match the storage layer's missing-object shapes without hiding transient errors."""
+    if isinstance(exc, FileNotFoundError):
+        return True
+    response = getattr(exc, 'response', None)
+    if isinstance(response, dict):
+        error = response.get('Error')
+        if isinstance(error, dict) and str(error.get('Code')) in _MISSING_OBJECT_CODES:
+            return True
+    code = getattr(exc, 'code', None)
+    if code is not None and not callable(code) and str(code) in _MISSING_OBJECT_CODES:
+        return True
+    text = str(exc).lower()
+    return (
+        '(404)' in text or 'does not exist' in text or 'nosuchkey' in text or 'no such key' in text
+    )
 
 
 class BillingExportBillSource(ProviderBillSource):
@@ -43,7 +64,11 @@ class BillingExportBillSource(ProviderBillSource):
             payload = await self.object_storage.get_object(
                 cast('CompanyId', company_id), key, bucket=self.bucket
             )
-        except FileNotFoundError:
+        except Exception as exc:
+            if _is_missing_bill_error(exc):
+                return None
+            raise
+        if not payload:
             return None
         try:
             document = json.loads(payload)
