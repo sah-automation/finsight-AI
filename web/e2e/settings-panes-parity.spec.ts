@@ -271,6 +271,96 @@ function routeByPath(page: Page, path: string, body: unknown): ReturnType<Page['
   );
 }
 
+const COST_PATHS = [
+  '/api/backend/cost/summary',
+  '/api/backend/cost/by-service',
+  '/api/backend/cost/by-model',
+  '/api/backend/cost/daily',
+  '/api/backend/cost/budget',
+] as const;
+
+function utcMonth(offset = 0): string {
+  const now = new Date();
+  const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function costBody(path: string, month: string | null) {
+  const selected = month ?? utcMonth();
+  if (path.endsWith('/summary')) {
+    return {
+      contract_version: 1,
+      month: selected,
+      total_usd: '38.42',
+      budget_usd: '50.00',
+      budget_used_pct: 77,
+      currency: 'USD',
+      questions_answered: 4,
+      documents_processed: 7,
+      cost_per_question_usd: '0.480',
+    };
+  }
+  if (path.endsWith('/by-service')) {
+    return {
+      contract_version: 1,
+      month: selected,
+      total_usd: '38.42',
+      items: [
+        { service: 'Model inference', usage: 12840, cost_usd: '22.10', share_pct: 57.6 },
+        { service: 'Document reading', usage: 96, cost_usd: '9.60', share_pct: 25.0 },
+        { service: 'Hosting', usage: 730, cost_usd: '6.72', share_pct: 17.5 },
+      ],
+    };
+  }
+  if (path.endsWith('/by-model')) {
+    return {
+      contract_version: 1,
+      month: selected,
+      total_usd: '38.42',
+      items: [
+        {
+          model: 'gpt-4o',
+          used_for: 'Reasoning, chart generation',
+          calls: 8420,
+          tokens_in: 12400000,
+          tokens_out: 3100000,
+          cost_usd: '15.80',
+        },
+      ],
+    };
+  }
+  if (path.endsWith('/daily')) {
+    return {
+      contract_version: 1,
+      month: selected,
+      items: [
+        { date: '2026-11-01', cost_usd: '1.42' },
+        { date: '2026-11-02', cost_usd: '2.10' },
+        { date: '2026-11-03', cost_usd: '1.85' },
+        { date: '2026-11-04', cost_usd: '2.30' },
+        { date: '2026-11-05', cost_usd: '1.95' },
+      ],
+    };
+  }
+  return {
+    contract_version: 1,
+    month: selected,
+    monthly_budget_usd: '50.00',
+    current_spend_usd: '38.42',
+    remaining_usd: '11.58',
+    percent_used: 77,
+    is_over_budget: false,
+    reconcile_tolerance_percent: 7,
+    reconciliation: {
+      estimated_total_usd: '38.42',
+      provider_billed_usd: '40.00',
+      gap_percent: 3.5,
+      tolerance_percent: 7,
+      within_tolerance: true,
+    },
+  };
+}
+
 /** Stubs the cost/users/audit HTTP boundary so the pane renders seeded data. */
 async function stubPane(page: Page, id: string): Promise<void> {
   if (id === 'users') {
@@ -363,21 +453,10 @@ async function stubPane(page: Page, id: string): Promise<void> {
       void route.continue();
     });
   } else if (id === 'cost') {
-    void routeByPath(page, '/api/backend/cost/summary', { contract_version: 1, month: '2026-11', total_usd: '38.42', budget_usd: '50.00', budget_used_pct: 77, currency: 'USD' });
-    void routeByPath(page, '/api/backend/cost/budget', { contract_version: 1, month: '2026-11', monthly_budget_usd: '50.00', current_spend_usd: '38.42', remaining_usd: '11.58', percent_used: 77, is_over_budget: false, reconcile_tolerance_percent: 10 });
-    void routeByPath(page, '/api/backend/cost/by-service', { contract_version: 1, month: '2026-11', total_usd: '38.42', items: [
-      { service: 'Model inference', usage: '12,840 calls', cost_usd: '22.10', share_pct: 57.6 },
-      { service: 'Document reading', usage: '96 docs', cost_usd: '9.60', share_pct: 25.0 },
-      { service: 'Hosting', usage: '730 hours', cost_usd: '6.72', share_pct: 17.5 },
-    ] });
-    void routeByPath(page, '/api/backend/cost/by-model', { contract_version: 1, month: '2026-11', total_usd: '38.42', items: [
-      { model: 'gpt-4o', used_for: 'Reasoning, chart generation', calls: '8,420', tokens_in: 12400000, tokens_out: 3100000, cost_usd: '15.80' },
-      { model: 'claude-3-5-sonnet', used_for: 'Document extraction', calls: '3,100', tokens_in: 6200000, tokens_out: 1500000, cost_usd: '6.30' },
-    ] });
-    void routeByPath(page, '/api/backend/cost/daily', { contract_version: 1, month: '2026-11', items: [
-      { date: '2026-11-01', cost_usd: '1.42' }, { date: '2026-11-02', cost_usd: '2.10' },
-      { date: '2026-11-03', cost_usd: '1.85' }, { date: '2026-11-04', cost_usd: '2.30' }, { date: '2026-11-05', cost_usd: '1.95' },
-    ] });
+    const month = utcMonth();
+    for (const path of COST_PATHS) {
+      void routeByPath(page, path, costBody(path, month));
+    }
   }
 }
 
@@ -619,13 +698,71 @@ test.describe('Settings audit log API integration', () => {
     await page.goto(`${BASE_URL}/settings#audit`);
     await expect(page.locator('#audit.pane')).toHaveCount(1);
     await expect(page.locator('#users')).toHaveCount(0);
+    await expect(page.locator('#cost')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Users', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Cost view', exact: true })).toHaveCount(0);
 
     await signIn(page, 'manager@testcompany.com', 'YourPassword123!'); // pragma: allowlist secret
     await page.goto(`${BASE_URL}/settings#users`);
     await expect(page.locator('#users.pane')).toHaveCount(1);
     await expect(page.locator('#audit')).toHaveCount(0);
+    await expect(page.locator('#cost')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Audit log', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Cost view', exact: true })).toHaveCount(0);
+  });
+});
+
+test.describe('Settings cost view API integration', () => {
+  test('date-derived months and API figures drive all five cost requests', async ({ page }) => {
+    const requests: { path: string; month: string | null }[] = [];
+    for (const path of COST_PATHS) {
+      await routePath(page, path, async (route) => {
+        const month = new URL(route.request().url()).searchParams.get('month');
+        requests.push({ path, month });
+        await route.fulfill(jsonBody(costBody(path, month)));
+      });
+    }
+
+    await signIn(page);
+    await page.goto(`${BASE_URL}/settings#cost`);
+
+    const select = page.locator('#cost-month');
+    await expect(select.locator('option')).toHaveCount(2);
+    expect(
+      await select.locator('option').evaluateAll((options) =>
+        options.map((option) => (option as HTMLOptionElement).value),
+      ),
+    ).toEqual([utcMonth(), utcMonth(-1)]);
+
+    const seats = page.locator('#cost .seats .seat');
+    await expect(seats).toHaveCount(4);
+    await expect(seats.nth(0)).toContainText('Total spend');
+    await expect(seats.nth(0)).toContainText('USD 38.42');
+    await expect(seats.nth(1)).toContainText('Questions answered');
+    await expect(seats.nth(1)).toContainText('4');
+    await expect(seats.nth(2)).toContainText('Documents processed');
+    await expect(seats.nth(2)).toContainText('7');
+    await expect(seats.nth(3)).toContainText('Cost per question');
+    await expect(seats.nth(3)).toContainText('USD 0.480');
+
+    await expect(page.locator('#cost #crc')).toHaveText(
+      'Last compared with the real bills: 3.5% gap, within the 7% limit.',
+    );
+    await expect(page.locator('#cost .tw').first()).toContainText('57.6%');
+    await expect(page.locator('#cost .tw').first()).toContainText('12,840');
+    await expect(page.locator('#cost .tw').last()).toContainText('8,420');
+
+    await select.selectOption(utcMonth(-1));
+    await expect
+      .poll(() => requests.filter((request) => request.month === utcMonth(-1)).length)
+      .toBe(COST_PATHS.length);
+
+    for (const path of COST_PATHS) {
+      const months = requests
+        .filter((request) => request.path === path)
+        .map((request) => request.month);
+      expect(months, `${path} receives both YYYY-MM values`).toEqual([utcMonth(), utcMonth(-1)]);
+    }
   });
 });
 
