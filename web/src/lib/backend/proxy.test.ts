@@ -90,7 +90,9 @@ describe('proxyBackendRequest', () => {
   });
 
   it('closes upstream connections so a stale socket is not reused', async () => {
-    const fetchImpl = vi.fn(async () => Response.json({ ok: true }));
+    const fetchImpl = vi.fn(async (_target: string, _init: RequestInit) =>
+      Response.json({ ok: true }),
+    );
     const request = new Request('http://localhost:3000/api/backend/users');
 
     const response = await proxyBackendRequest(
