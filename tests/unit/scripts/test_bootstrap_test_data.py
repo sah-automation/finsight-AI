@@ -14,7 +14,7 @@ SCRIPTS_DIR = Path(__file__).parent.parent.parent.parent / 'scripts'
 sys.path.insert(0, str(SCRIPTS_DIR))
 sys.path.insert(0, str(SCRIPTS_DIR / 'bootstrap'))
 
-from bootstrap.companies import deterministic_company_id
+from bootstrap.companies import deterministic_company_id, ensure_partitions
 from bootstrap.documents import compute_file_hash, find_existing_version, load_fixture_manifest
 from bootstrap.s3 import guess_content_type
 
@@ -35,6 +35,29 @@ class TestDeterministicCompanyId:
     def test_is_uuid5(self) -> None:
         company_id = deterministic_company_id('bootstrap-company-a')
         assert company_id.version == 5
+
+
+class TestDevMockCompanyPartitions:
+    """The live Settings e2e guard needs partitions for the dev mock tenant."""
+
+    async def test_bootstrap_ensures_dev_mock_company_partitions(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: list[tuple[str, str]] = []
+
+        class FakePartitionManager:
+            def __init__(self, session_or_engine: Any) -> None:
+                self.session_or_engine = session_or_engine
+
+            async def ensure_partition_exists(self, company_id: Any, table_name: str) -> bool:
+                calls.append((str(company_id), table_name))
+                return True
+
+        monkeypatch.setattr('bootstrap.companies.PartitionManager', FakePartitionManager)
+        await ensure_partitions(None, object(), {})
+
+        company_id = 'aacd404c-30bf-49ec-8675-985b1c308a2e'
+        assert any(company == company_id and table == 'audit_logs' for company, table in calls)
 
 
 class TestFindExistingVersion:
