@@ -86,6 +86,30 @@ def _build_s3_client(config: Any) -> Any:
     return boto3.client('s3', **kwargs)
 
 
+def _s3_fixture_endpoint_url() -> str | None:
+    """Return a reachable S3 endpoint, or None when fixtures must be skipped."""
+    settings = aws_client_settings()
+    endpoint_url = settings.get('endpoint_url')
+    if not endpoint_url:
+        logger.warning('No S3 endpoint configured; skipping S3 fixtures')
+        return None
+    if _is_local_endpoint(endpoint_url) and not _localstack_reachable(str(endpoint_url)):
+        logger.warning(
+            'LocalStack S3 endpoint %s not reachable; skipping S3 fixtures', endpoint_url
+        )
+        return None
+    return str(endpoint_url)
+
+
+def _ensure_s3_bucket(client: Any, bucket: str) -> None:
+    """Create the fixture bucket when an older stack does not have it."""
+    try:
+        client.head_bucket(Bucket=bucket)
+    except boto3.exceptions.Boto3Error:
+        client.create_bucket(Bucket=bucket)
+        logger.info('Created bucket: %s', bucket)
+
+
 def _billing_export_months() -> list[str]:
     """Return the current and previous UTC months the live guard selects."""
     now = datetime.now(UTC)
@@ -99,26 +123,13 @@ def _billing_export_months() -> list[str]:
 
 async def ensure_billing_exports(config: Any, company_id: Any) -> None:
     """Seed provider bills for the months the live Settings reconciliation guard reads."""
-    settings = aws_client_settings()
-    endpoint_url = settings.get('endpoint_url')
-    if not endpoint_url:
-        logger.warning('No S3 endpoint configured; skipping billing export fixtures')
-        return
-    if _is_local_endpoint(endpoint_url) and not _localstack_reachable(str(endpoint_url)):
-        logger.warning(
-            'LocalStack S3 endpoint %s not reachable; skipping billing export fixtures',
-            endpoint_url,
-        )
+    if _s3_fixture_endpoint_url() is None:
         return
 
     bucket = config.metering.billing_export_bucket
     prefix = config.metering.billing_export_prefix.strip().strip('/')
     client = _build_s3_client(config)
-    try:
-        client.head_bucket(Bucket=bucket)
-    except boto3.exceptions.Boto3Error:
-        client.create_bucket(Bucket=bucket)
-        logger.info('Created bucket: %s', bucket)
+    _ensure_s3_bucket(client, bucket)
 
     for month in _billing_export_months():
         key = f'{company_id}/{prefix}/{month}.json'
@@ -135,31 +146,12 @@ async def upload_fixtures_to_s3(config: Any, records: list[dict[str, Any]]) -> N
     and returns without error so the bootstrap can complete for the database
     steps.
     """
-    settings = aws_client_settings()
-    endpoint_url = settings.get('endpoint_url')
-
-    # Skip if no S3 endpoint is configured (e.g. Migrations job has no LocalStack)
-    if not endpoint_url:
-        logger.warning('No S3 endpoint configured; skipping S3 fixture uploads')
-        return
-
-    # Skip if LocalStack is configured but not reachable
-    if _is_local_endpoint(endpoint_url) and not _localstack_reachable(str(endpoint_url)):
-        logger.warning(
-            'LocalStack S3 endpoint %s not reachable; skipping S3 fixture uploads',
-            endpoint_url,
-        )
+    if _s3_fixture_endpoint_url() is None:
         return
 
     bucket = config.storage.documents_bucket
     s3_client = _build_s3_client(config)
-
-    # Ensure bucket exists
-    try:
-        s3_client.head_bucket(Bucket=bucket)
-    except boto3.exceptions.Boto3Error:
-        s3_client.create_bucket(Bucket=bucket)
-        logger.info('Created bucket: %s', bucket)
+    _ensure_s3_bucket(s3_client, bucket)
 
     for record in records:
         fixture = record['fixture']
