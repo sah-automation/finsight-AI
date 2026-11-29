@@ -441,12 +441,18 @@ export const messages = {
       costsAreEstimates: 'Costs are estimates from usage records.',
       byService: 'By service',
       modelCalls: 'Model calls',
-      reconcileWithinTolerance: (gapPercent: number, tolerancePercent: number) =>
-        `Last compared with the real bills: ${gapPercent}% gap, within the ${tolerancePercent}% limit.`,
-      reconcileOutsideTolerance: (gapPercent: number, tolerancePercent: number) =>
-        `Last compared with the real bills: ${gapPercent}% gap, above the ${tolerancePercent}% limit.`,
-      reconcileNoBill: (tolerancePercent: number) =>
-        `No provider bill is available for this month. Estimated spend is compared with the ${tolerancePercent}% limit when a bill arrives.`,
+      reconcileWithinTolerance: (gapPercent: number, tolerancePercent: number | null) =>
+        tolerancePercent === null
+          ? `Last compared with the real bills: ${gapPercent}% gap, within the configured limit.`
+          : `Last compared with the real bills: ${gapPercent}% gap, within the ${tolerancePercent}% limit.`,
+      reconcileOutsideTolerance: (gapPercent: number, tolerancePercent: number | null) =>
+        tolerancePercent === null
+          ? `Last compared with the real bills: ${gapPercent}% gap, above the configured limit.`
+          : `Last compared with the real bills: ${gapPercent}% gap, above the ${tolerancePercent}% limit.`,
+      reconcileNoBill: (tolerancePercent: number | null) =>
+        tolerancePercent === null
+          ? 'No provider bill is available for this month. Estimated spend is compared with the configured limit when a bill arrives.'
+          : `No provider bill is available for this month. Estimated spend is compared with the ${tolerancePercent}% limit when a bill arrives.`,
       error: 'Cost data is temporarily unavailable. Please try again.',
       tableService: 'Service',
       tableUsage: 'Usage',

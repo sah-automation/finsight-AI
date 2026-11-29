@@ -47,13 +47,22 @@ def build_reconciliation(
     estimated_total: Decimal, provider_billed: Decimal | None, tolerance_percent: int | None
 ) -> ReconciliationStatus:
     """Measure the gap against the real bill, or report an absent bill."""
-    # A zero bill has no denominator for a gap, so it stays an absent bill.
-    if provider_billed is None or provider_billed <= 0:
+    if provider_billed is None:
         return ReconciliationStatus.no_bill(estimated_total, tolerance_percent)
 
+    if provider_billed <= 0:
+        # A zero bill is present but has no denominator for a gap.
+        return ReconciliationStatus(
+            estimated_total_usd=estimated_total,
+            provider_billed_usd=provider_billed,
+            gap_percent=None,
+            tolerance_percent=tolerance_percent,
+            within_tolerance=False,
+        )
+
     gap = abs(estimated_total - provider_billed) / provider_billed * Decimal('100')
+    within_tolerance = tolerance_percent is not None and gap <= tolerance_percent
     gap_percent = float(gap.quantize(_PERCENT_PRECISION, rounding=ROUND_HALF_UP))
-    within_tolerance = tolerance_percent is not None and gap_percent <= tolerance_percent
     return ReconciliationStatus(
         estimated_total_usd=estimated_total,
         provider_billed_usd=provider_billed,

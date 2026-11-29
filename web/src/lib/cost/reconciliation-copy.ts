@@ -14,7 +14,7 @@ export function reconciliationCopy(
   status: Reconciliation | null | undefined,
   fallbackTolerancePercent: number | null | undefined,
 ): string {
-  const tolerancePercent = status?.tolerance_percent ?? fallbackTolerancePercent ?? 0;
+  const tolerancePercent = status?.tolerance_percent ?? fallbackTolerancePercent ?? null;
 
   if (!status || status.provider_billed_usd === null || status.gap_percent === null) {
     return messages.settings.cost.reconcileNoBill(tolerancePercent);
