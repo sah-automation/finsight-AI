@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -93,6 +95,15 @@ def test_metering_defaults() -> None:
 def test_metering_billing_source_is_required() -> None:
     with pytest.raises(ValidationError, match='billing_export_bucket'):
         MeteringConfig(table_name='t')  # type: ignore[call-arg]
+
+
+def test_billing_export_bucket_has_no_schema_default() -> None:
+    schema = (Path(__file__).resolve().parents[4] / 'config' / 'schema.yaml').read_text(
+        encoding='utf-8'
+    )
+    assert 'BILLING_EXPORT_BUCKET:-' not in schema, (
+        'the billing source must fail loudly when it is not configured'
+    )
 
 
 def test_metering_rejects_unknown_or_misspelled_billing_keys() -> None:
