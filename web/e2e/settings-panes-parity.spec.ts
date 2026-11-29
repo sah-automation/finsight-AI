@@ -1259,25 +1259,17 @@ async function expectReconciliationFromApi(
   const tolerance =
     statusTolerance ?? (budget.reconcile_tolerance_percent as number | null | undefined);
   const note = page.locator('#cost #crc');
-  const toleranceCopy = tolerance === null || tolerance === undefined ? '' : `${tolerance}% limit`;
 
   expect(reconciliation, 'a provider bill must be seeded for the guard months').not.toBeNull();
   expect(reconciliation!.provider_billed_usd, 'the API must report a billed total').not.toBeNull();
   expect(reconciliation!.gap_percent, 'the API must report a measured gap').not.toBeNull();
+  expect(tolerance, 'the API must report a reconciliation tolerance').toBeGreaterThan(0);
 
-  if (
-    !reconciliation ||
-    reconciliation.provider_billed_usd === null ||
-    reconciliation.gap_percent === null
-  ) {
-    await expect(note).toContainText('No provider bill is available for this month.');
-  } else {
-    await expect(note).toContainText(`${String(reconciliation.gap_percent)}% gap`);
-    await expect(note).toContainText(
-      reconciliation.within_tolerance ? 'within the' : 'above the',
-    );
-  }
-  if (toleranceCopy) await expect(note).toContainText(toleranceCopy);
+  await expect(note).toContainText(`${String(reconciliation!.gap_percent)}% gap`);
+  await expect(note).toContainText(
+    reconciliation!.within_tolerance ? 'within the' : 'above the',
+  );
+  await expect(note).toContainText(`${String(tolerance)}% limit`);
 }
 
 test.describe('Settings live API guard', () => {
