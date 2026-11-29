@@ -89,6 +89,45 @@ describe('proxyBackendRequest', () => {
     expect(await response.text()).toContain('event: delta');
   });
 
+  it('retries a transient network failure for a safe read', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    const request = new Request('http://localhost:3000/api/backend/users');
+
+    const response = await proxyBackendRequest(
+      request,
+      ['users'],
+      options(fetchImpl as unknown as typeof fetch),
+    );
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+  });
+
+  it('does not replay a write after a transient network failure', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError('fetch failed');
+    });
+    const request = new Request('http://localhost:3000/api/backend/users', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"email":"a@example.com"}',
+    });
+
+    const response = await proxyBackendRequest(
+      request,
+      ['users'],
+      options(fetchImpl as unknown as typeof fetch),
+    );
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'temporarily_unavailable' });
+  });
+
   it('returns approved errors for bad paths, methods and outages', async () => {
     const request = new Request('http://localhost:3000/api/backend/me');
     const fetchImpl = vi.fn(async () => {
