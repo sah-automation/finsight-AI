@@ -1414,6 +1414,20 @@ test.describe('Settings live API guard', () => {
         String(filtered!.items[0]!.detail_display_text),
       );
     }
+
+    // The action filter must also travel to the backend; a client-only
+    // dropdown would leave this observed request absent.
+    const actionFromApi = String(firstItem.action);
+    expect(actionFromApi, 'the API row must supply a filterable action').toBeTruthy();
+    await expect
+      .poll(() =>
+        sawLiveGet(
+          observed,
+          '/api/backend/audit-logs',
+          (url) => url.searchParams.get('action') === actionFromApi,
+        ),
+      )
+      .toBe(true);
     assertLiveBackend(observed, 'Audit log');
 
     // Users: the row is rendered only after a successful create response, and
