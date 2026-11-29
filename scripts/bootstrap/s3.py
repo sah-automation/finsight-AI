@@ -8,8 +8,10 @@ local one, mirroring ``adapters/queue/_sqs_queue_aws_config.py``.
 
 from __future__ import annotations
 
+import json
 import logging
 import socket
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -82,6 +84,47 @@ def _build_s3_client(config: Any) -> Any:
         kwargs['aws_secret_access_key'] = secret_access_key
 
     return boto3.client('s3', **kwargs)
+
+
+def _billing_export_months() -> list[str]:
+    """Return the current and previous UTC months the live guard selects."""
+    now = datetime.now(UTC)
+    return [
+        f'{year:04d}-{month + 1:02d}'
+        for year, month in (
+            divmod(now.year * 12 + now.month - 1 + offset, 12) for offset in (-1, 0)
+        )
+    ]
+
+
+async def ensure_billing_exports(config: Any, company_id: Any) -> None:
+    """Seed provider bills for the months the live Settings reconciliation guard reads."""
+    settings = aws_client_settings()
+    endpoint_url = settings.get('endpoint_url')
+    if not endpoint_url:
+        logger.warning('No S3 endpoint configured; skipping billing export fixtures')
+        return
+    if _is_local_endpoint(endpoint_url) and not _localstack_reachable(str(endpoint_url)):
+        logger.warning(
+            'LocalStack S3 endpoint %s not reachable; skipping billing export fixtures',
+            endpoint_url,
+        )
+        return
+
+    bucket = config.metering.billing_export_bucket
+    prefix = config.metering.billing_export_prefix.strip().strip('/')
+    client = _build_s3_client(config)
+    try:
+        client.head_bucket(Bucket=bucket)
+    except boto3.exceptions.Boto3Error:
+        client.create_bucket(Bucket=bucket)
+        logger.info('Created bucket: %s', bucket)
+
+    for month in _billing_export_months():
+        key = f'{company_id}/{prefix}/{month}.json'
+        body = json.dumps({'provider_billed_usd': '1.00'}).encode('utf-8')
+        client.put_object(Bucket=bucket, Key=key, Body=body, ContentType='application/json')
+        logger.info('  Billing export seeded: %s/%s', bucket, key)
 
 
 async def upload_fixtures_to_s3(config: Any, records: list[dict[str, Any]]) -> None:
