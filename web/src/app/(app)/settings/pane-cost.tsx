@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import type { components } from '@/generated/api';
 import { api } from '@/lib/api/client';
+import { reconciliationCopy } from '@/lib/cost/reconciliation-copy';
 import { messages } from '@/lib/messages';
 
 type CostSummary = components['schemas']['MonthlyCostSummaryResponse'];
@@ -12,7 +13,6 @@ type ServiceRow = components['schemas']['ServiceCostRowResponse'];
 type ModelRow = components['schemas']['ModelCostRowResponse'];
 type DailyPoint = components['schemas']['DailyCostPointResponse'];
 type BudgetStatus = components['schemas']['BudgetStatusResponse'];
-type Reconciliation = NonNullable<BudgetStatus['reconciliation']>;
 
 interface CostData {
   summary: CostSummary;
@@ -85,20 +85,6 @@ async function fetchCostData(month: string): Promise<CostData> {
     daily: daily.data.items,
     budget: budget.data,
   };
-}
-
-function reconciliationCopy(status: Reconciliation | null | undefined): string {
-  if (!status || status.tolerance_percent === null) {
-    return messages.settings.cost.reconcileUnavailable;
-  }
-
-  const tolerance = status.tolerance_percent;
-  if (status.provider_billed_usd === null || status.gap_percent === null) {
-    return messages.settings.cost.reconcileNoBill(tolerance);
-  }
-  return status.within_tolerance
-    ? messages.settings.cost.reconcileWithinTolerance(status.gap_percent, tolerance)
-    : messages.settings.cost.reconcileOutsideTolerance(status.gap_percent, tolerance);
 }
 
 export function PaneCost({ permissions }: PaneCostProps) {
@@ -185,7 +171,7 @@ export function PaneCost({ permissions }: PaneCostProps) {
             label: messages.settings.cost.tileCostPerQuestion,
             value: summary?.cost_per_question_usd
               ? messages.settings.cost.usd(summary.cost_per_question_usd)
-              : '—',
+              : messages.settings.cost.emptyValue,
           },
         ].map((tile) => (
           <div key={tile.label} className="seat">
@@ -301,7 +287,8 @@ export function PaneCost({ permissions }: PaneCostProps) {
       </div>
 
       <p className="hint" id="crc">
-        {failure ?? reconciliationCopy(budget?.reconciliation)}
+        {failure ??
+          reconciliationCopy(budget?.reconciliation, budget?.reconcile_tolerance_percent)}
       </p>
     </>
   );

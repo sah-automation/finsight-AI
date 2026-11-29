@@ -407,6 +407,7 @@ export const messages = {
       tileQuestionsAnswered: 'Questions answered',
       tileDocumentsProcessed: 'Documents processed',
       tileCostPerQuestion: 'Cost per question',
+      emptyValue: '—',
       usd: (amount: string) => `USD ${amount}`,
       monthlyBudget: 'Monthly budget',
       usedOfBudget: (used: string, budget: string) => `${used} of ${budget}`,
@@ -424,7 +425,6 @@ export const messages = {
         `Last compared with the real bills: ${gapPercent}% gap, above the ${tolerancePercent}% limit.`,
       reconcileNoBill: (tolerancePercent: number) =>
         `No provider bill is available for this month. Estimated spend is compared with the ${tolerancePercent}% limit when a bill arrives.`,
-      reconcileUnavailable: 'Bill reconciliation is temporarily unavailable.',
       error: 'Cost data is temporarily unavailable. Please try again.',
       tableService: 'Service',
       tableUsage: 'Usage',
