@@ -21,7 +21,7 @@
  */
 
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 const PROTO_DIR = path.join(__dirname, '..', '..', 'prototype');
 // Must be `localhost`, not `127.0.0.1`: only `localhost` hydrates.
@@ -1117,6 +1117,27 @@ function isLiveApiUrl(url: string): boolean {
   return LIVE_API_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
 
+/**
+ * The sysadmin dev identity only exists in the browser session store, so it
+ * cannot write the profile records that produce audit rows. Seed those rows
+ * through the BFF with the seeded admin identity; the guard still observes and
+ * asserts only real backend responses for the three panes.
+ */
+async function seedAuditFixtureRows(request: APIRequestContext): Promise<void> {
+  const signIn = await request.post(`${BASE_URL}/api/auth/sign-in`, {
+    data: { email: 'admin@testcompany.com', password: 'YourPassword123!' }, // pragma: allowlist secret
+  });
+  expect(signIn.ok(), 'audit fixture sign-in must succeed').toBe(true);
+
+  const stamp = Date.now();
+  for (let index = 0; index < 10; index += 1) {
+    const response = await request.patch(`${BASE_URL}/api/backend/profile`, {
+      data: { name: `Live Guard Audit ${stamp}-${index}` },
+    });
+    expect(response.ok(), `audit fixture row ${index} must be written`).toBe(true);
+  }
+}
+
 function observeLiveBackend(page: Page) {
   const responses: ObservedResponse[] = [];
   const failures: string[] = [];
@@ -1155,14 +1176,14 @@ async function liveJson(
   method: string,
   pathname: string,
   match: (url: URL) => boolean = () => true,
+  last = false,
 ): Promise<unknown> {
-  for (const response of observed.responses) {
+  const matches = observed.responses.filter((response) => {
     const url = new URL(response.url);
-    if (response.method === method && url.pathname === pathname && match(url)) {
-      return await response.body;
-    }
-  }
-  return null;
+    return response.method === method && url.pathname === pathname && match(url);
+  });
+  const selected = last ? matches.at(-1) : matches[0];
+  return selected ? await selected.body : null;
 }
 
 async function liveCostBodies(
@@ -1191,10 +1212,15 @@ async function liveCostBodies(
 
 async function expectCostTilesFromApi(page: Page, summary: Record<string, unknown>): Promise<void> {
   const tiles = page.locator('#cost .seats .seat');
+  const countFormat = new Intl.NumberFormat('en-US');
   await expect(tiles).toHaveCount(4);
   await expect(tiles.nth(0)).toContainText(`USD ${String(summary.total_usd)}`);
-  await expect(tiles.nth(1)).toContainText(String(summary.questions_answered));
-  await expect(tiles.nth(2)).toContainText(String(summary.documents_processed));
+  await expect(tiles.nth(1)).toContainText(
+    countFormat.format(Number(summary.questions_answered)),
+  );
+  await expect(tiles.nth(2)).toContainText(
+    countFormat.format(Number(summary.documents_processed)),
+  );
   const costPerQuestion = summary.cost_per_question_usd;
   await expect(tiles.nth(3)).toContainText(
     costPerQuestion ? `USD ${String(costPerQuestion)}` : '—',
@@ -1226,7 +1252,8 @@ async function expectReconciliationFromApi(
 }
 
 test.describe('Settings live API guard', () => {
-  test('drives Users, Audit log and Cost view through the real BFF', async ({ page }) => {
+  test('drives Users, Audit log and Cost view through the real BFF', async ({ page, request }) => {
+    await seedAuditFixtureRows(request);
     const observed = observeLiveBackend(page);
 
     // Cost view: every request carries a real month, and every drawn figure is
@@ -1308,14 +1335,18 @@ test.describe('Settings live API guard', () => {
       .toBe(true);
     await expect(rows.count()).resolves.toBeGreaterThan(8);
 
-    await page.getByPlaceholder('Search actor, resource or detail').fill('Live Guard Detail 2');
+    // Derive the filter from an observed API row instead of a seed-like
+    // constant: the backend must answer for a value it actually returned.
+    const filterQuery = String(firstItem.actor_display_name);
+    expect(filterQuery, 'the API row must supply a searchable actor').toBeTruthy();
+    await page.getByPlaceholder('Search actor, resource or detail').fill(filterQuery);
     await expect
       .poll(() =>
         observed.responses.some(
           (response) =>
             response.method === 'GET' &&
             new URL(response.url).pathname === '/api/backend/audit-logs' &&
-            new URL(response.url).searchParams.get('query') === 'Live Guard Detail 2',
+            new URL(response.url).searchParams.get('query') === filterQuery,
         ),
       )
       .toBe(true);
@@ -1323,7 +1354,8 @@ test.describe('Settings live API guard', () => {
       observed,
       'GET',
       '/api/backend/audit-logs',
-      (url) => url.searchParams.get('query') === 'Live Guard Detail 2',
+      (url) => url.searchParams.get('query') === filterQuery,
+      true,
     )) as { items: Record<string, unknown>[] } | null;
     expect(filtered, 'filtered audit rows must come from the backend').not.toBeNull();
     await expect(rows).toHaveCount(filtered!.items.length);
@@ -1396,7 +1428,7 @@ test.describe('Settings live API guard', () => {
         ),
       )
       .toBe(true);
-    const refreshed = (await liveJson(observed, 'GET', '/api/backend/users')) as {
+    const refreshed = (await liveJson(observed, 'GET', '/api/backend/users', () => true, true)) as {
       items: { user_id: string; status: string }[];
     };
     expect(
