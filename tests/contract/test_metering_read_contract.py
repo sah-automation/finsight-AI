@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import pytest
+from finsight.adapters.metering.billing_export_bill_source import BillingExportBillSource
 
 from finsight.adapters.metering.dynamo_metering_read import DynamoMeteringRead
 from finsight.core.config.price_table import load_price_table
@@ -120,6 +121,29 @@ class _FixedBillSource:
     ) -> Decimal | None:
         self.calls.append((str(company_id), year, month))
         return self.totals.get(str(company_id))
+
+
+class _BillingExportStorage:
+    """Read-only object storage containing seeded provider-bill exports."""
+
+    def __init__(
+        self, objects: dict[tuple[str, str], bytes], *, bucket: str = 'billing-exports'
+    ) -> None:
+        self.objects = objects
+        self.bucket = bucket
+        self.calls: list[tuple[str, str, str]] = []
+
+    async def get_object(self, company_id: object, key: str, **kwargs: Any) -> bytes:
+        bucket = str(kwargs.get('bucket') or self.bucket)
+        self.calls.append((str(company_id), key, bucket))
+        payload = self.objects.get((str(company_id), key))
+        if payload is None:
+            raise FileNotFoundError(key)
+        return payload
+
+
+def _bill_key(company: str = COMPANY) -> str:
+    return f'{company}/billing/{YEAR:04d}-{MONTH:02d}.json'
 
 
 def _read_with_bills(
@@ -490,3 +514,57 @@ class TestProviderBillReconciliationContract:
         assert status.reconciliation is not None
         assert status.reconciliation.provider_billed_usd is None
         assert status.reconciliation.gap_percent is None
+
+
+class TestBillingExportBillSourceContract:
+    """Provider bills come from the existing company-scoped billing export."""
+
+    async def test_reads_company_scoped_bill_export_without_a_new_paid_query(
+        self, table: _RecordingTable
+    ) -> None:
+        _populate_table(table, [_make_record(cost='90.00', trace_id='trace-1')])
+        storage = _BillingExportStorage(
+            {
+                (
+                    COMPANY,
+                    _bill_key(COMPANY),
+                ): json.dumps({'provider_billed_usd': '100.00'}).encode(),
+                (
+                    OTHER_COMPANY,
+                    _bill_key(OTHER_COMPANY),
+                ): json.dumps({'provider_billed_usd': '200.00'}).encode(),
+            }
+        )
+        source = BillingExportBillSource(
+            object_storage=storage, bucket='billing-exports', prefix='billing'
+        )
+        metering_read = _read_with_bills(table, source)
+
+        status_a = await metering_read.get_budget_status(COMPANY, YEAR, MONTH)
+        status_b = await metering_read.get_budget_status(OTHER_COMPANY, YEAR, MONTH)
+
+        assert status_a.reconciliation is not None
+        assert status_a.reconciliation.provider_billed_usd == Decimal('100.00')
+        assert status_a.reconciliation.gap_percent == 10.0
+        assert status_b.reconciliation is not None
+        assert status_b.reconciliation.provider_billed_usd == Decimal('200.00')
+        assert storage.calls == [
+            (COMPANY, _bill_key(COMPANY), 'billing-exports'),
+            (OTHER_COMPANY, _bill_key(OTHER_COMPANY), 'billing-exports'),
+        ]
+
+    async def test_missing_export_is_an_absent_bill(self) -> None:
+        storage = _BillingExportStorage({})
+        source = BillingExportBillSource(object_storage=storage, bucket='billing-exports')
+
+        total = await source.get_billed_total_usd(COMPANY, YEAR, MONTH)
+
+        assert total is None
+        assert storage.calls == [(COMPANY, _bill_key(COMPANY), 'billing-exports')]
+
+    async def test_malformed_export_fails_loudly(self) -> None:
+        storage = _BillingExportStorage({(COMPANY, _bill_key(COMPANY)): b'not-json'})
+        source = BillingExportBillSource(object_storage=storage, bucket='billing-exports')
+
+        with pytest.raises(ValueError, match='billing export'):
+            await source.get_billed_total_usd(COMPANY, YEAR, MONTH)

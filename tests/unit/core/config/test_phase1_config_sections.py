@@ -84,9 +84,37 @@ def test_answer_check_defaults() -> None:
 
 
 def test_metering_defaults() -> None:
-    section = MeteringConfig(table_name='t')
+    section = MeteringConfig(table_name='t', billing_export_bucket='billing-exports')
     assert section.shared_cost_split == 'requests_and_runtime'
     assert section.reconcile_tolerance_percent == 10
+    assert section.billing_export_prefix == 'billing'
+
+
+def test_metering_billing_source_is_required() -> None:
+    with pytest.raises(ValidationError, match='billing_export_bucket'):
+        MeteringConfig(table_name='t')  # type: ignore[call-arg]
+
+
+def test_metering_rejects_unknown_or_misspelled_billing_keys() -> None:
+    with pytest.raises(ValidationError, match='billing_export_buckets'):
+        MeteringConfig(  # type: ignore[call-arg]
+            table_name='t',
+            billing_export_bucket='billing-exports',
+            billing_export_buckets='wrong',
+        )
+
+
+def test_metering_rejects_invalid_billing_source_values() -> None:
+    with pytest.raises(ValidationError, match='billing_export_prefix'):
+        MeteringConfig(
+            table_name='t',
+            billing_export_bucket='billing-exports',
+            billing_export_prefix='/billing',
+        )
+    with pytest.raises(ValidationError, match='reconcile_tolerance_percent'):
+        MeteringConfig(
+            table_name='t', billing_export_bucket='billing-exports', reconcile_tolerance_percent=26
+        )
 
 
 def test_consistency_defaults() -> None:
