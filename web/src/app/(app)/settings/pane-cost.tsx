@@ -26,11 +26,6 @@ export interface PaneCostProps {
   permissions: readonly string[];
 }
 
-const MONTH_FORMAT = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'UTC',
-});
 const COUNT_FORMAT = new Intl.NumberFormat('en-US');
 
 function monthValue(date: Date): string {
@@ -41,14 +36,16 @@ function buildMonthOptions(): { value: string; label: string }[] {
   const now = new Date();
   const current = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const previous = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const currentValue = monthValue(current);
+  const previousValue = monthValue(previous);
   return [
     {
-      value: monthValue(current),
-      label: messages.settings.cost.monthOption(MONTH_FORMAT.format(current), true),
+      value: currentValue,
+      label: messages.settings.cost.monthOption(currentValue, true),
     },
     {
-      value: monthValue(previous),
-      label: messages.settings.cost.monthOption(MONTH_FORMAT.format(previous), false),
+      value: previousValue,
+      label: messages.settings.cost.monthOption(previousValue, false),
     },
   ];
 }

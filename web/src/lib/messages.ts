@@ -17,6 +17,29 @@ export type SignInErrorCode =
 
 export type SessionReason = 'expired';
 
+const COST_MONTH_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+function costMonthOption(value: string, current: boolean): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(value);
+  if (!match) return value;
+  const monthName = COST_MONTH_NAMES[Number(match[2]) - 1] ?? value;
+  const label = `${monthName} ${match[1]}`;
+  return current ? `${label} (so far)` : label;
+}
+
 export const messages = {
   productName: 'FinSight AI',
   productDescription: 'Ask questions about this company’s documents and verify every number.',
@@ -401,8 +424,7 @@ export const messages = {
       title: 'Cost view',
       description: 'What this workspace spends on models, document reading and hosting. Estimates from usage.',
       month: 'Month',
-      monthOption: (label: string, current: boolean) =>
-        current ? `${label} (so far)` : label,
+      monthOption: costMonthOption,
       tileTotalSpend: 'Total spend',
       tileQuestionsAnswered: 'Questions answered',
       tileDocumentsProcessed: 'Documents processed',
