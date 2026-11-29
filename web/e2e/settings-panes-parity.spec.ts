@@ -1103,8 +1103,9 @@ test.describe('Settings users API integration', () => {
  * Live-path guard for #410. No route fulfils a Settings API response; the one
  * `page.route` handler below calls `route.continue()` only to delay a real POST
  * while proving the Users row is not optimistic. Every response is fulfilled by
- * the BFF/backend. The browser-side development seed must never be allowed to
- * answer, and a missing backend is a failure rather than a reason to fall back.
+ * the BFF/backend. Audit and billing fixtures are seeded by test bootstrap; the
+ * browser-side development seed must never answer, and a missing backend is a
+ * failure rather than a reason to fall back.
  */
 interface ObservedResponse {
   url: string;
@@ -1122,24 +1123,6 @@ const LIVE_API_PREFIXES = [
 function isLiveApiUrl(url: string): boolean {
   const pathname = new URL(url).pathname;
   return LIVE_API_PREFIXES.some((prefix) => pathname.startsWith(prefix));
-}
-
-/**
- * The sysadmin dev identity is browser-only and has no backend user record, so
- * it cannot write the profile records that generate audit rows. Seed those rows
- * through the normal browser sign-in helper with the seeded admin dev identity;
- * the guard still drives the three panes as sysadmin and observes only real
- * backend responses.
- */
-async function seedAuditFixtureRows(page: Page): Promise<void> {
-  await signIn(page, 'admin@testcompany.com', 'YourPassword123!'); // pragma: allowlist secret
-  const stamp = Date.now();
-  for (let index = 0; index < 10; index += 1) {
-    const response = await page.request.patch(`${BASE_URL}/api/backend/profile`, {
-      data: { name: `Live Guard Audit ${stamp}-${index}` },
-    });
-    expect(response.ok(), `audit fixture row ${index} must be written`).toBe(true);
-  }
 }
 
 function observeLiveBackend(page: Page) {
@@ -1299,7 +1282,6 @@ async function expectReconciliationFromApi(
 
 test.describe('Settings live API guard', () => {
   test('drives Users, Audit log and Cost view through the real BFF', async ({ page }) => {
-    await seedAuditFixtureRows(page);
     const observed = observeLiveBackend(page);
 
     // Cost view: every request carries a real month, and every drawn figure is

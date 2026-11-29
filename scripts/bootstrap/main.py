@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 # Add src to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / 'src'))
 
+from bootstrap.audit import ensure_audit_fixtures
 from bootstrap.companies import DEV_MOCK_COMPANY_ID, ensure_companies, ensure_partitions
 from bootstrap.documents import create_documents_and_upload
 from bootstrap.s3 import ensure_billing_exports
@@ -87,8 +88,9 @@ async def main() -> int:
         logger.info('Step 2: Ensuring partitions...')
         await ensure_partitions(config, session, company_ids)
 
-        # Step 3: Seed provider bills for the live reconciliation guard
-        logger.info('Step 3: Seeding billing exports...')
+        # Step 3: Seed the live Settings guard's backend fixtures
+        logger.info('Step 3: Seeding audit and billing fixtures...')
+        await ensure_audit_fixtures(session, DEV_MOCK_COMPANY_ID)
         await ensure_billing_exports(config, DEV_MOCK_COMPANY_ID)
 
         # Step 4: Create documents/versions and upload to S3
