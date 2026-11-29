@@ -207,6 +207,7 @@ def test_api_lambda_env_wires_storage_queues_tables_and_auth() -> None:
         'DOCUMENTS_BUCKET',
         'REPORTS_BUCKET',
         'BACKUPS_BUCKET',
+        'BILLING_EXPORT_BUCKET',
         'COGNITO_USER_POOL_ID',
         'COGNITO_CLIENT_ID',
         'METERING_TABLE',

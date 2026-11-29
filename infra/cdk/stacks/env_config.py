@@ -51,6 +51,18 @@ def load_env_config(env_name: str) -> dict[str, Any]:
     return config
 
 
+def load_billing_export_bucket(env_name: str, config: Mapping[str, Any] | None = None) -> str:
+    """Return the existing billing export bucket name, failing loudly if absent."""
+    env_config = load_env_config(env_name) if config is None else dict(config)
+    bucket = env_config.get('billing_export_bucket')
+    if not isinstance(bucket, str) or not bucket.strip():
+        raise ValueError(
+            f'Environment {env_name!r} is missing billing_export_bucket; '
+            'the app config substitutes ${BILLING_EXPORT_BUCKET} at startup'
+        )
+    return bucket.strip()
+
+
 def uses_remote_gateway(env_name: str, config: Mapping[str, Any] | None = None) -> bool:
     """Return True if the environment uses the remote model gateway (issue #330).
 

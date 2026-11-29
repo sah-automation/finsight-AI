@@ -11,9 +11,10 @@ from aws_cdk import aws_apigatewayv2_authorizers as apigatewayv2_auth
 from aws_cdk import aws_apigatewayv2_integrations as integrations
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
+from aws_cdk import aws_s3 as s3
 from constructs import Construct
 
-from stacks.env_config import load_env_config
+from stacks.env_config import load_billing_export_bucket, load_env_config
 
 PLACEHOLDER_CODE = """\
 def handler(event, context):
@@ -107,6 +108,7 @@ class ComputeStack(Stack):
         environment: dict[str, str] = {
             'OTLP_ENDPOINT': f'https://logs.{self.region}.amazonaws.com/v1/logs',
             'ENVIRONMENT': _app_environment(env_name),
+            'BILLING_EXPORT_BUCKET': load_billing_export_bucket(env_name),
         }
 
         # OTLP routing headers (issue #287): CloudWatch Logs OTLP ingestion
@@ -384,6 +386,14 @@ class ComputeStack(Stack):
                 bucket = getattr(data, attr, None)
                 if bucket is not None and hasattr(bucket, 'grant_read_write'):
                     bucket.grant_read_write(role)
+
+            # Read-only access to the external billing export bucket.
+            billing_bucket = s3.Bucket.from_bucket_name(
+                self,
+                f'BillingExportBucket{self.env_name}',
+                load_billing_export_bucket(self.env_name),
+            )
+            billing_bucket.grant_read(role)
 
         # SQS queues
         if messaging is not None:
