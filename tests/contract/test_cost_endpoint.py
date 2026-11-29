@@ -5,7 +5,8 @@ from __future__ import annotations
 import calendar
 import json
 from datetime import datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -14,7 +15,10 @@ import pytest
 from fastapi import FastAPI
 from starlette.testclient import TestClient
 
-from finsight.core.config import reset_config
+from finsight.adapters.metering.dynamo_metering_read import DynamoMeteringRead
+from finsight.core.config import Environment, load_config, reset_config
+from finsight.core.config.price_table import load_price_table
+from finsight.domain.value_objects.reconciliation_status import ReconciliationStatus
 from finsight.entrypoints.api import cost
 from finsight.entrypoints.api.app import create_app
 
@@ -27,14 +31,40 @@ HEADERS_SYSTEM_ADMIN = {'x-company-id': COMPANY, 'x-role': 'system_admin'}
 HEADERS_FINANCE = {'x-company-id': COMPANY, 'x-role': 'corporate_finance_planners'}
 HEADERS_AUDIT = {'x-company-id': COMPANY, 'x-role': 'audit_compliance'}
 
+COST_ENDPOINTS = (
+    '/cost/summary',
+    '/cost/by-service',
+    '/cost/by-model',
+    '/cost/daily',
+    '/cost/budget',
+)
+
+
+def _within_tolerance_reconciliation() -> ReconciliationStatus:
+    return ReconciliationStatus(
+        estimated_total_usd=Decimal('100.00'),
+        provider_billed_usd=Decimal('100.00'),
+        gap_percent=0.0,
+        tolerance_percent=10,
+        within_tolerance=True,
+    )
+
 
 class _MeteringReadRepository:
-    def __init__(self, records: list[dict[str, Any]]) -> None:
+    def __init__(
+        self,
+        records: list[dict[str, Any]],
+        *,
+        reconciliation: ReconciliationStatus | None = None,
+        summary_overrides: dict[str, Any] | None = None,
+    ) -> None:
         self.records = records
         self.company_id: str | None = None
         self.year: int | None = None
         self.month: int | None = None
         self.calls: dict[str, int] = {}
+        self.reconciliation = reconciliation or _within_tolerance_reconciliation()
+        self.summary_overrides = summary_overrides or {}
 
     def _make_summary(self, method: str, year: int, month: int) -> Any:
         self.calls[method] = self.calls.get(method, 0) + 1
@@ -56,12 +86,29 @@ class _MeteringReadRepository:
         self.company_id = str(company_id)
         filtered = self._make_summary('get_monthly_summary', year, month)
         total = sum(Decimal(str(r.get('cost') or r.get('estimated_cost') or '0')) for r in filtered)
-        return SimpleNamespace(
-            total_usd=total,
-            budget_usd=Decimal('1000.00'),
-            budget_used_pct=float(total / Decimal('1000.00') * 100) if total > 0 else 0.0,
-            currency='USD',
+        llm_rows = [r for r in filtered if str(r.get('service')) == 'llm']
+        questions_answered = len({str(r.get('trace_id')) for r in llm_rows})
+        documents_processed = sum(1 for r in filtered if str(r.get('service')) == 'extraction')
+        llm_cost = sum(
+            (Decimal(str(r.get('cost') or r.get('estimated_cost') or '0')) for r in llm_rows),
+            Decimal('0'),
         )
+        cost_per_question = (
+            (llm_cost / questions_answered).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+            if questions_answered
+            else None
+        )
+        fields: dict[str, Any] = {
+            'total_usd': total,
+            'budget_usd': Decimal('1000.00'),
+            'budget_used_pct': float(total / Decimal('1000.00') * 100) if total > 0 else 0.0,
+            'currency': 'USD',
+            'questions_answered': questions_answered,
+            'documents_processed': documents_processed,
+            'cost_per_question_usd': cost_per_question,
+        }
+        fields.update(self.summary_overrides)
+        return SimpleNamespace(**fields)
 
     async def get_service_breakdown(self, company_id: Any, year: int, month: int) -> Any:
         self.company_id = str(company_id)
@@ -179,6 +226,7 @@ class _MeteringReadRepository:
             percent_used=percent_used,
             is_over_budget=current_spend > budget,
             reconcile_tolerance_percent=10,
+            reconciliation=self.reconciliation,
         )
 
 
@@ -269,6 +317,9 @@ def test_get_cost_summary_returns_200_with_all_fields(api: Any) -> None:
         'budget_usd',
         'budget_used_pct',
         'currency',
+        'questions_answered',
+        'documents_processed',
+        'cost_per_question_usd',
     }
     assert body['contract_version'] == 1
     assert body['month'] == '2026-11'
@@ -276,7 +327,27 @@ def test_get_cost_summary_returns_200_with_all_fields(api: Any) -> None:
     assert body['budget_usd'] == '1000.00'
     assert body['budget_used_pct'] == 10.0
     assert body['currency'] == 'USD'
+    assert body['questions_answered'] == 2
+    assert body['documents_processed'] == 0
+    assert body['cost_per_question_usd'] == '25.000'
     assert repo.company_id == COMPANY
+
+
+def test_summary_omits_cost_per_question_when_no_questions_answered(api: Any) -> None:
+    client, _, repo = api
+    repo.summary_overrides = {
+        'questions_answered': 0,
+        'documents_processed': 1,
+        'cost_per_question_usd': None,
+    }
+
+    response = client.get('/cost/summary', params={'month': '2026-11'}, headers=HEADERS_EXECUTIVE)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body['questions_answered'] == 0
+    assert body['documents_processed'] == 1
+    assert body['cost_per_question_usd'] is None
 
 
 def test_get_cost_by_service_returns_200_with_items_and_total(api: Any) -> None:
@@ -359,6 +430,7 @@ def test_get_cost_budget_returns_200_with_budget_status(api: Any) -> None:
         'percent_used',
         'is_over_budget',
         'reconcile_tolerance_percent',
+        'reconciliation',
     }
     assert body['contract_version'] == 1
     assert body['month'] == '2026-11'
@@ -367,28 +439,90 @@ def test_get_cost_budget_returns_200_with_budget_status(api: Any) -> None:
     assert body['remaining_usd'] == '900.00'
     assert body['percent_used'] == 10.0
     assert body['is_over_budget'] is False
+    assert body['reconciliation'] == {
+        'estimated_total_usd': '100.00',
+        'provider_billed_usd': '100.00',
+        'gap_percent': 0.0,
+        'tolerance_percent': 10,
+        'within_tolerance': True,
+    }
 
 
-def test_missing_month_param_returns_422(api: Any) -> None:
+@pytest.mark.parametrize(
+    ('reconciliation', 'expected'),
+    [
+        (
+            ReconciliationStatus(
+                estimated_total_usd=Decimal('90.00'),
+                provider_billed_usd=Decimal('100.00'),
+                gap_percent=10.0,
+                tolerance_percent=10,
+                within_tolerance=True,
+            ),
+            {
+                'estimated_total_usd': '90.00',
+                'provider_billed_usd': '100.00',
+                'gap_percent': 10.0,
+                'tolerance_percent': 10,
+                'within_tolerance': True,
+            },
+        ),
+        (
+            ReconciliationStatus(
+                estimated_total_usd=Decimal('112.50'),
+                provider_billed_usd=Decimal('100.00'),
+                gap_percent=12.5,
+                tolerance_percent=10,
+                within_tolerance=False,
+            ),
+            {
+                'estimated_total_usd': '112.50',
+                'provider_billed_usd': '100.00',
+                'gap_percent': 12.5,
+                'tolerance_percent': 10,
+                'within_tolerance': False,
+            },
+        ),
+        (
+            ReconciliationStatus.no_bill(Decimal('100.00'), 10),
+            {
+                'estimated_total_usd': '100.00',
+                'provider_billed_usd': None,
+                'gap_percent': None,
+                'tolerance_percent': 10,
+                'within_tolerance': False,
+            },
+        ),
+    ],
+)
+def test_budget_publishes_all_reconciliation_states(
+    api: Any, reconciliation: ReconciliationStatus, expected: dict[str, Any]
+) -> None:
+    client, _, repo = api
+    repo.reconciliation = reconciliation
+
+    response = client.get('/cost/budget', params={'month': '2026-11'}, headers=HEADERS_EXECUTIVE)
+
+    assert response.status_code == 200
+    assert response.json()['reconciliation'] == expected
+
+
+@pytest.mark.parametrize('endpoint', COST_ENDPOINTS)
+def test_missing_month_param_returns_422(api: Any, endpoint: str) -> None:
     client, _, _ = api
 
-    response = client.get('/cost/summary', headers=HEADERS_EXECUTIVE)
+    response = client.get(endpoint, headers=HEADERS_EXECUTIVE)
 
     assert response.status_code == 422
 
 
-def test_invalid_month_format_returns_422(api: Any) -> None:
+@pytest.mark.parametrize('endpoint', COST_ENDPOINTS)
+@pytest.mark.parametrize('month', ['2026-13', '26-11', 'november-2026'])
+def test_invalid_month_format_returns_422(api: Any, endpoint: str, month: str) -> None:
     client, _, _ = api
 
-    response = client.get('/cost/summary', params={'month': '2026-13'}, headers=HEADERS_EXECUTIVE)
-    assert response.status_code == 422
+    response = client.get(endpoint, params={'month': month}, headers=HEADERS_EXECUTIVE)
 
-    response = client.get('/cost/summary', params={'month': '26-11'}, headers=HEADERS_EXECUTIVE)
-    assert response.status_code == 422
-
-    response = client.get(
-        '/cost/summary', params={'month': 'november-2026'}, headers=HEADERS_EXECUTIVE
-    )
     assert response.status_code == 422
 
 
@@ -475,19 +609,22 @@ def test_share_pct_sums_to_100(api: Any) -> None:
     assert abs(total_share - 100.0) < 0.1, f'Share percentages sum to {total_share}, not 100'
 
 
+def test_missing_identity_returns_403(api: Any) -> None:
+    client, _, _ = api
+
+    for endpoint in COST_ENDPOINTS:
+        response = client.get(endpoint, params={'month': '2026-11'})
+        assert response.status_code == 403, f'{endpoint} should require identity'
+        assert response.json()['detail'] == 'Authenticated identity is required.'
+
+
 def test_openapi_schema_publishes_cost_contract(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('ENVIRONMENT', 'test')
     reset_config()
 
     schema = create_app().openapi()
 
-    for endpoint in (
-        '/cost/summary',
-        '/cost/by-service',
-        '/cost/by-model',
-        '/cost/daily',
-        '/cost/budget',
-    ):
+    for endpoint in COST_ENDPOINTS:
         assert endpoint in schema['paths']
         operation = schema['paths'][endpoint]['get']
         assert operation['operationId'].startswith('get_cost_')
@@ -497,3 +634,89 @@ def test_openapi_schema_publishes_cost_contract(monkeypatch: pytest.MonkeyPatch)
         assert parameters['month']['schema']['pattern'] == '^\\d{4}-\\d{2}$'
 
     reset_config()
+
+
+class _CostMemoryTable:
+    def __init__(self, records: list[dict[str, Any]]) -> None:
+        self.items = {(record['pk'], record['sk']): record for record in records}
+
+    def put_item(self, **kwargs: Any) -> dict[str, Any]:
+        return {}
+
+    def batch_write_item(self, **kwargs: Any) -> dict[str, Any]:
+        return {}
+
+    def get_item(self, **kwargs: Any) -> dict[str, Any]:
+        return {}
+
+    def query(self, **kwargs: Any) -> dict[str, Any]:
+        pk = kwargs['ExpressionAttributeValues'][':pk']
+        sk_prefix = kwargs['ExpressionAttributeValues'][':sk']
+        items = [
+            item
+            for (item_pk, item_sk), item in self.items.items()
+            if item_pk == pk and item_sk.startswith(sk_prefix)
+        ]
+        return {'Items': items}
+
+
+class _CompanyBillSource:
+    async def get_billed_total_usd(self, company_id: object, year: int, month: int) -> Decimal:
+        return Decimal('100.00')
+
+
+def _seed_env_from_example(monkeypatch: pytest.MonkeyPatch) -> None:
+    env_example = Path(__file__).resolve().parents[2] / '.env.example'
+    for raw_line in env_example.read_text(encoding='utf-8').splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        monkeypatch.setenv(key.strip(), value.split('  #', 1)[0].strip())
+
+
+@pytest.mark.parametrize(
+    ('environment', 'expected_bucket'),
+    [
+        (Environment.DEVELOPMENT, 'finsight-dev-billing-exports'),
+        (Environment.STAGING, 'billing-exports'),
+    ],
+)
+def test_budget_reconciliation_uses_pilot_and_standard_config_paths(
+    monkeypatch: pytest.MonkeyPatch, environment: Environment, expected_bucket: str
+) -> None:
+    _seed_env_from_example(monkeypatch)
+    reset_config()
+    config = load_config(environment)
+    assert config.metering.billing_export_bucket == expected_bucket
+
+    table = _CostMemoryTable([_make_record(cost='90.00', trace_id='trace-config')])
+    metering_read = DynamoMeteringRead(
+        config=config,
+        table=table,
+        price_table=load_price_table(),
+        enabled=True,
+        monthly_budget_usd='1000.00',
+        provider_bill_source=_CompanyBillSource(),
+    )
+
+    def _get_container_stub(*args: object, **kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(metering_read=metering_read)
+
+    monkeypatch.setattr(cost, 'get_container', _get_container_stub)
+    app = FastAPI()
+    app.include_router(cost.router)
+
+    try:
+        with TestClient(app) as client:
+            response = client.get(
+                '/cost/budget', params={'month': '2026-11'}, headers=HEADERS_EXECUTIVE
+            )
+    finally:
+        reset_config()
+
+    assert response.status_code == 200
+    reconciliation = response.json()['reconciliation']
+    assert reconciliation['gap_percent'] == 10.0
+    assert reconciliation['tolerance_percent'] == config.metering.reconcile_tolerance_percent
+    assert reconciliation['within_tolerance'] is True
