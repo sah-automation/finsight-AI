@@ -7,13 +7,13 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from uuid import UUID
 
 SCRIPTS_DIR = Path(__file__).parent.parent.parent.parent / 'scripts'
 sys.path.insert(0, str(SCRIPTS_DIR))
 sys.path.insert(0, str(SCRIPTS_DIR / 'bootstrap'))
 
 from bootstrap import s3
+from bootstrap.companies import DEV_MOCK_COMPANY_ID
 
 
 class _FakeS3Client:
@@ -36,7 +36,7 @@ async def test_ensure_billing_exports_writes_both_guard_months(monkeypatch: obje
             billing_export_prefix='billing',
         )
     )
-    company_id = UUID('aacd404c-30bf-49ec-8675-985b1c308a2e')
+    company_id = DEV_MOCK_COMPANY_ID
     monkeypatch.setattr(  # type: ignore[attr-defined]
         s3, 'aws_client_settings', lambda: {'endpoint_url': 'http://localhost:4566'}
     )

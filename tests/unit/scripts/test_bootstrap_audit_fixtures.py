@@ -6,13 +6,13 @@ import json
 import sys
 from pathlib import Path
 from typing import Any
-from uuid import UUID
 
 SCRIPTS_DIR = Path(__file__).parent.parent.parent.parent / 'scripts'
 sys.path.insert(0, str(SCRIPTS_DIR))
 sys.path.insert(0, str(SCRIPTS_DIR / 'bootstrap'))
 
 from bootstrap import audit
+from bootstrap.companies import DEV_MOCK_COMPANY_ID
 
 
 class _FakeSession:
@@ -30,7 +30,7 @@ class _FakeSession:
 
 async def test_ensure_audit_fixtures_seeds_paginated_rows() -> None:
     session = _FakeSession()
-    company_id = UUID('aacd404c-30bf-49ec-8675-985b1c308a2e')
+    company_id = DEV_MOCK_COMPANY_ID
 
     await audit.ensure_audit_fixtures(session, company_id)
 

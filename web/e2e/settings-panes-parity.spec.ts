@@ -21,7 +21,7 @@
  */
 
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const PROTO_DIR = path.join(__dirname, '..', '..', 'prototype');
 // Must be `localhost`, not `127.0.0.1`: only `localhost` hydrates.
@@ -1114,11 +1114,15 @@ interface ObservedResponse {
   body: Promise<unknown>;
 }
 
+type ObservedLiveBackend = ReturnType<typeof observeLiveBackend>;
+
 const LIVE_API_PREFIXES = [
   '/api/backend/users',
   '/api/backend/audit-logs',
   '/api/backend/cost/',
 ] as const;
+const AUDIT_PATH = '/api/backend/audit-logs';
+const USERS_PATH = '/api/backend/users';
 
 function isLiveApiUrl(url: string): boolean {
   const pathname = new URL(url).pathname;
@@ -1143,10 +1147,7 @@ function observeLiveBackend(page: Page) {
   return { responses, failures };
 }
 
-function assertLiveBackend(
-  observed: ReturnType<typeof observeLiveBackend>,
-  expectation: string,
-): void {
+function assertLiveBackend(observed: ObservedLiveBackend, expectation: string): void {
   expect(observed.failures, `${expectation}: no Settings API request may fail`).toEqual([]);
   expect(observed.responses.length, `${expectation}: the backend must answer`).toBeGreaterThan(0);
   const failed = observed.responses
@@ -1158,57 +1159,49 @@ function assertLiveBackend(
   expect(failed, `${expectation}: no Settings API response may be an error`).toEqual([]);
 }
 
+function matchingResponses(
+  observed: ObservedLiveBackend,
+  method: string,
+  pathname: string,
+  match: (url: URL) => boolean = () => true,
+): ObservedResponse[] {
+  return observed.responses.filter((response) => {
+    const url = new URL(response.url);
+    return response.method === method && url.pathname === pathname && match(url);
+  });
+}
+
 async function liveJson(
-  observed: ReturnType<typeof observeLiveBackend>,
+  observed: ObservedLiveBackend,
   method: string,
   pathname: string,
   match: (url: URL) => boolean = () => true,
   last = false,
 ): Promise<unknown> {
-  const matches = observed.responses.filter((response) => {
-    const url = new URL(response.url);
-    return response.method === method && url.pathname === pathname && match(url);
-  });
+  const matches = matchingResponses(observed, method, pathname, match);
   const selected = last ? matches.at(-1) : matches[0];
   return selected ? await selected.body : null;
 }
 
 function sawLiveGet(
-  observed: ReturnType<typeof observeLiveBackend>,
+  observed: ObservedLiveBackend,
   pathname: string,
   match: (url: URL) => boolean = () => true,
 ): boolean {
-  return observed.responses.some((response) => {
-    const url = new URL(response.url);
-    return response.method === 'GET' && url.pathname === pathname && match(url);
-  });
+  return matchingResponses(observed, 'GET', pathname, match).length > 0;
 }
 
-function liveGetCount(
-  observed: ReturnType<typeof observeLiveBackend>,
-  pathname: string,
-): number {
-  return observed.responses.filter(
-    (response) => response.method === 'GET' && new URL(response.url).pathname === pathname,
-  ).length;
+function liveGetCount(observed: ObservedLiveBackend, pathname: string): number {
+  return matchingResponses(observed, 'GET', pathname).length;
 }
 
 async function liveCostBodies(
-  observed: ReturnType<typeof observeLiveBackend>,
+  observed: ObservedLiveBackend,
   month: string,
 ): Promise<{ summary: Record<string, unknown>; budget: Record<string, unknown> }> {
-  const summary = await liveJson(
-    observed,
-    'GET',
-    '/api/backend/cost/summary',
-    (url) => url.searchParams.get('month') === month,
-  );
-  const budget = await liveJson(
-    observed,
-    'GET',
-    '/api/backend/cost/budget',
-    (url) => url.searchParams.get('month') === month,
-  );
+  const hasMonth = (url: URL) => url.searchParams.get('month') === month;
+  const summary = await liveJson(observed, 'GET', '/api/backend/cost/summary', hasMonth);
+  const budget = await liveJson(observed, 'GET', '/api/backend/cost/budget', hasMonth);
   expect(summary, `cost summary for ${month} must come from the backend`).not.toBeNull();
   expect(budget, `cost budget for ${month} must come from the backend`).not.toBeNull();
   return {
@@ -1228,10 +1221,39 @@ async function expectCostTilesFromApi(page: Page, summary: Record<string, unknow
   await expect(tiles.nth(2)).toContainText(
     countFormat.format(Number(summary.documents_processed)),
   );
-  const costPerQuestion = summary.cost_per_question_usd;
   await expect(tiles.nth(3)).toContainText(
-    costPerQuestion ? `USD ${String(costPerQuestion)}` : '—',
+    summary.cost_per_question_usd ? `USD ${String(summary.cost_per_question_usd)}` : '—',
   );
+}
+
+function assertEveryCostGetHasRealMonth(observed: ObservedLiveBackend, months: string[]): void {
+  const requests = observed.responses.filter(
+    (response) =>
+      response.method === 'GET' &&
+      (COST_PATHS as readonly string[]).includes(new URL(response.url).pathname),
+  );
+  expect(
+    requests.length,
+    'all five cost endpoints must be called for both months',
+  ).toBeGreaterThanOrEqual(COST_PATHS.length * 2);
+  for (const path of COST_PATHS) {
+    const seen = requests
+      .filter((response) => new URL(response.url).pathname === path)
+      .map((response) => new URL(response.url).searchParams.get('month'));
+    expect([...new Set(seen)].sort(), `${path} receives both YYYY-MM values`).toEqual(
+      [...months].sort(),
+    );
+  }
+}
+
+async function waitForCostMonth(observed: ObservedLiveBackend, month: string): Promise<void> {
+  await expect
+    .poll(() =>
+      COST_PATHS.every((path) =>
+        sawLiveGet(observed, path, (url) => url.searchParams.get('month') === month),
+      ),
+    )
+    .toBe(true);
 }
 
 /** Uses only backend list data so a previously filled role cannot break the guard. */
@@ -1266,265 +1288,257 @@ async function expectReconciliationFromApi(
   expect(tolerance, 'the API must report a reconciliation tolerance').toBeGreaterThan(0);
 
   await expect(note).toContainText(`${String(reconciliation!.gap_percent)}% gap`);
-  await expect(note).toContainText(
-    reconciliation!.within_tolerance ? 'within the' : 'above the',
-  );
+  await expect(note).toContainText(reconciliation!.within_tolerance ? 'within the' : 'above the');
   await expect(note).toContainText(`${String(tolerance)}% limit`);
+}
+
+async function guardCostPane(page: Page, observed: ObservedLiveBackend): Promise<void> {
+  await signIn(page);
+  await showSettingsPane(page, '#cost');
+  await expect(page.locator('#cost.pane.on')).toBeVisible();
+  const months = [utcMonth(), utcMonth(-1)];
+  await waitForCostMonth(observed, months[0]!);
+  for (const month of months) {
+    if (month !== months[0]) {
+      await page.locator('#cost-month').selectOption(month);
+      await waitForCostMonth(observed, month);
+    }
+    const { summary, budget } = await liveCostBodies(observed, month);
+    await expectCostTilesFromApi(page, summary);
+    await expectReconciliationFromApi(page, budget);
+  }
+  assertEveryCostGetHasRealMonth(observed, months);
+  assertLiveBackend(observed, 'Cost view');
+}
+
+type AuditPageBody = { items: Record<string, unknown>[]; next_cursor: string | null };
+
+async function firstAuditPage(observed: ObservedLiveBackend): Promise<AuditPageBody> {
+  const result = (await liveJson(
+    observed,
+    'GET',
+    AUDIT_PATH,
+    (url) => url.searchParams.get('limit') === '8' && url.searchParams.get('cursor') === null,
+  )) as AuditPageBody | null;
+  expect(result, 'audit page must come from the backend').not.toBeNull();
+  expect(result!.next_cursor, 'seeded audit fixtures must exercise pagination').toBeTruthy();
+  return result!;
+}
+
+async function expectAuditRowFromApi(
+  page: Page,
+  firstItem: Record<string, unknown>,
+): Promise<void> {
+  const cells = page.locator('#audit .tw tbody tr').first().locator('td');
+  await expect(cells.nth(0)).toContainText(String(firstItem.actor_display_name));
+  await expect(cells.nth(2)).toContainText(String(firstItem.resource_display_text));
+  await expect(cells.nth(3)).toContainText(String(firstItem.detail_display_text));
+  const createdAt = new Date(String(firstItem.created_at));
+  expect(Number.isNaN(createdAt.getTime()), 'the API timestamp must be valid').toBe(false);
+  await expect(cells.nth(4)).toContainText(String(createdAt.getUTCDate()));
+  await expect(cells.nth(4)).toContainText(
+    new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' }).format(createdAt),
+  );
+  await expect(cells.nth(4)).toContainText(String(createdAt.getUTCFullYear()));
+}
+
+async function waitForAuditGet(
+  observed: ObservedLiveBackend,
+  match: (url: URL) => boolean,
+): Promise<void> {
+  await expect.poll(() => sawLiveGet(observed, AUDIT_PATH, match)).toBe(true);
+}
+
+async function guardAuditFilters(
+  page: Page,
+  observed: ObservedLiveBackend,
+  firstItem: Record<string, unknown>,
+): Promise<void> {
+  const rows = page.locator('#audit .tw tbody tr');
+  const filterQuery = String(firstItem.actor_display_name);
+  expect(filterQuery, 'the API row must supply a searchable actor').toBeTruthy();
+  await page.getByPlaceholder('Search actor, resource or detail').fill(filterQuery);
+  await waitForAuditGet(observed, (url) => url.searchParams.get('query') === filterQuery);
+  const filtered = (await liveJson(
+    observed,
+    'GET',
+    AUDIT_PATH,
+    (url) => url.searchParams.get('query') === filterQuery,
+    true,
+  )) as { items: Record<string, unknown>[] } | null;
+  expect(filtered, 'filtered audit rows must come from the backend').not.toBeNull();
+  await expect(rows).toHaveCount(filtered!.items.length);
+  if (filtered!.items.length > 0) {
+    await expect(rows.first()).toContainText(String(filtered!.items[0]!.detail_display_text));
+  }
+
+  const actionFromApi = String(firstItem.action);
+  expect(actionFromApi, 'the API row must supply a filterable action').toBeTruthy();
+  await page.getByPlaceholder('Search actor, resource or detail').fill('');
+  await page.locator('#audit-action').selectOption(actionFromApi);
+  await waitForAuditGet(observed, (url) => url.searchParams.get('action') === actionFromApi);
+}
+
+async function guardAuditPane(page: Page, observed: ObservedLiveBackend): Promise<void> {
+  await showSettingsPane(page, '#audit');
+  await expect(page.locator('#audit.pane.on')).toBeVisible();
+  const rows = page.locator('#audit .tw tbody tr');
+  await expect(rows).toHaveCount(8);
+  const firstPage = await firstAuditPage(observed);
+  const firstItem = firstPage.items[0]!;
+  await expectAuditRowFromApi(page, firstItem);
+  await page.getByRole('button', { name: 'Show more' }).click();
+  await waitForAuditGet(observed, (url) => url.searchParams.get('cursor') === firstPage.next_cursor);
+  await expect.poll(() => rows.count()).toBeGreaterThan(8);
+  await guardAuditFilters(page, observed, firstItem);
+  assertLiveBackend(observed, 'Audit log');
+}
+
+type UsersList = {
+  items: { email: string; role: string }[];
+  role_limits: Record<string, number>;
+};
+
+async function expectUsersListFromApi(
+  page: Page,
+  observed: ObservedLiveBackend,
+): Promise<UsersList> {
+  const list = (await liveJson(observed, 'GET', USERS_PATH)) as UsersList | null;
+  expect(list, 'users list must come from the backend').not.toBeNull();
+  expect(list!.items.length).toBeGreaterThan(0);
+  const renderedEmails = await page.locator('#users tbody tr td.u span').allTextContents();
+  expect(renderedEmails.sort(), 'the users table must render exactly the backend rows').toEqual(
+    list!.items.map((item) => item.email).sort(),
+  );
+  return list!;
+}
+
+async function delayCreateResponse(page: Page, email: string) {
+  let received = false;
+  const response = page.waitForResponse(
+    (candidate) =>
+      candidate.request().method() === 'POST' &&
+      new URL(candidate.url()).pathname === USERS_PATH &&
+      candidate.status() === 201,
+  );
+  void response.then(
+    () => {
+      received = true;
+    },
+    () => {
+      received = true;
+    },
+  );
+  const request = page.waitForRequest((candidate) => {
+    if (candidate.method() !== 'POST' || new URL(candidate.url()).pathname !== USERS_PATH) {
+      return false;
+    }
+    return (candidate.postDataJSON() as { email?: unknown } | null)?.email === email;
+  });
+  await page.route('**/api/backend/users', async (route) => {
+    if (route.request().method() === 'POST') {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    await route.continue();
+  });
+  return { response, request, isReceived: () => received };
+}
+
+async function guardUsersCreate(
+  page: Page,
+  observed: ObservedLiveBackend,
+  list: UsersList,
+): Promise<{ email: string; userId: string }> {
+  const email = `live-guard-${Date.now()}@example.com`;
+  const invitedRow = page.locator('#users tbody tr').filter({ hasText: email });
+  await page.getByRole('button', { name: 'Invite user' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill(email);
+  await dialog.getByRole('combobox').selectOption(availableRole(list));
+  const pending = await delayCreateResponse(page, email);
+  await dialog.getByRole('button', { name: 'Send invite' }).click();
+  await pending.request;
+  expect(pending.isReceived(), 'the POST must still be pending').toBe(false);
+  await expect(invitedRow, 'the invited row must not be optimistic').toHaveCount(0);
+  await pending.response;
+  await page.unroute('**/api/backend/users');
+  await expect(invitedRow).toHaveCount(1);
+  const created = (await liveJson(observed, 'POST', USERS_PATH)) as { user_id: string } | null;
+  expect(created?.user_id, 'the created user id must come from the backend').toBeTruthy();
+  return { email, userId: created!.user_id };
+}
+
+async function guardUsersRowAction(
+  page: Page,
+  observed: ObservedLiveBackend,
+  invitedRow: Locator,
+  userId: string,
+): Promise<void> {
+  const before = liveGetCount(observed, USERS_PATH);
+  await invitedRow.locator('button[aria-haspopup="menu"]').click();
+  await page.getByRole('menuitem', { name: 'Deactivate' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Deactivate' }).click();
+  await expect(invitedRow).toContainText('Inactive');
+  await expect.poll(() => liveGetCount(observed, USERS_PATH)).toBeGreaterThan(before);
+  const refreshed = (await liveJson(observed, 'GET', USERS_PATH, () => true, true)) as {
+    items: { user_id: string; status: string }[];
+  };
+  expect(
+    refreshed.items.find((item) => item.user_id === userId)?.status,
+    'the row action must change stored state',
+  ).toBe('inactive');
+}
+
+async function guardUsersPane(page: Page, observed: ObservedLiveBackend): Promise<void> {
+  await showSettingsPane(page, '#users');
+  await expect(page.locator('#users.pane.on')).toBeVisible();
+  const list = await expectUsersListFromApi(page, observed);
+  const created = await guardUsersCreate(page, observed, list);
+  const invitedRow = page.locator('#users tbody tr').filter({ hasText: created.email });
+  await guardUsersRowAction(page, observed, invitedRow, created.userId);
+  assertLiveBackend(observed, 'Users');
+}
+
+interface RolePaneExpectation {
+  email: string;
+  visiblePane: string;
+  hiddenPanes: string[];
+  hiddenLinks: string[];
+}
+
+async function expectRolePanes(page: Page, expectation: RolePaneExpectation): Promise<void> {
+  await signIn(page, expectation.email, 'YourPassword123!'); // pragma: allowlist secret
+  await page.goto(`${BASE_URL}/settings`);
+  await expect(page.locator(`${expectation.visiblePane}.pane`)).toHaveCount(1);
+  for (const pane of expectation.hiddenPanes) {
+    await expect(page.locator(pane)).toHaveCount(0);
+  }
+  for (const link of expectation.hiddenLinks) {
+    await expect(page.getByRole('link', { name: link, exact: true })).toHaveCount(0);
+  }
+}
+
+async function guardRoleAbsence(page: Page): Promise<void> {
+  await expectRolePanes(page, {
+    email: 'auditor@testcompany.com',
+    visiblePane: '#audit',
+    hiddenPanes: ['#users', '#cost'],
+    hiddenLinks: ['Users', 'Cost view'],
+  });
+  await expectRolePanes(page, {
+    email: 'manager@testcompany.com',
+    visiblePane: '#users',
+    hiddenPanes: ['#audit', '#cost'],
+    hiddenLinks: ['Audit log', 'Cost view'],
+  });
 }
 
 test.describe('Settings live API guard', () => {
   test('drives Users, Audit log and Cost view through the real BFF', async ({ page }) => {
     const observed = observeLiveBackend(page);
-
-    // Cost view: every request carries a real month, and every drawn figure is
-    // copied from the observed API body rather than the development seed.
-    await signIn(page);
-    await showSettingsPane(page, '#cost');
-    await expect(page.locator('#cost.pane.on')).toBeVisible();
-    await expect(page.locator('#cost .seats .seat')).toHaveCount(4);
-
-    const select = page.locator('#cost-month');
-    const currentMonth = utcMonth();
-    const previousMonth = utcMonth(-1);
-    const months = [currentMonth, previousMonth];
-    const costGets = () =>
-      observed.responses.filter((response) => {
-        const url = new URL(response.url);
-        return (
-          response.method === 'GET' && (COST_PATHS as readonly string[]).includes(url.pathname)
-        );
-      });
-    const assertEveryCostGetHasRealMonth = (): void => {
-      const requests = costGets();
-      expect(
-        requests.length,
-        'all five cost endpoints must be called for both months',
-      ).toBeGreaterThanOrEqual(COST_PATHS.length * 2);
-      for (const path of COST_PATHS) {
-        const monthsForPath = requests
-          .filter((response) => new URL(response.url).pathname === path)
-          .map((response) => new URL(response.url).searchParams.get('month'));
-        expect([...new Set(monthsForPath)].sort(), `${path} receives both YYYY-MM values`).toEqual(
-          [currentMonth, previousMonth].sort(),
-        );
-      }
-    };
-
-    await expect
-      .poll(() =>
-        COST_PATHS.every((path) =>
-          sawLiveGet(observed, path, (url) => url.searchParams.get('month') === currentMonth),
-        ),
-      )
-      .toBe(true);
-
-    for (const month of months) {
-      if (month !== currentMonth) {
-        await select.selectOption(month);
-        await expect
-          .poll(() =>
-            COST_PATHS.every((path) =>
-              sawLiveGet(observed, path, (url) => url.searchParams.get('month') === month),
-            ),
-          )
-          .toBe(true);
-      }
-      const { summary, budget } = await liveCostBodies(observed, month);
-      await expectCostTilesFromApi(page, summary);
-      await expectReconciliationFromApi(page, budget);
-    }
-    assertEveryCostGetHasRealMonth();
-    assertLiveBackend(observed, 'Cost view');
-
-    // Audit log: the live page is bounded, Show more sends the API cursor, and
-    // a changed filter is sent to the backend rather than applied in-browser.
-    await showSettingsPane(page, '#audit');
-    await expect(page.locator('#audit.pane.on')).toBeVisible();
-    const rows = page.locator('#audit .tw tbody tr');
-    await expect(rows).toHaveCount(8);
-    const firstPage = (await liveJson(
-      observed,
-      'GET',
-      '/api/backend/audit-logs',
-      (url) => url.searchParams.get('limit') === '8' && url.searchParams.get('cursor') === null,
-    )) as { items: Record<string, unknown>[]; next_cursor: string | null } | null;
-    expect(firstPage, 'audit page must come from the backend').not.toBeNull();
-    expect(firstPage?.next_cursor, 'seeded audit fixtures must exercise pagination').toBeTruthy();
-
-    const firstItem = firstPage!.items[0]!;
-    const firstRow = rows.first();
-    const cells = firstRow.locator('td');
-    await expect(cells.nth(0)).toContainText(String(firstItem.actor_display_name));
-    await expect(cells.nth(2)).toContainText(String(firstItem.resource_display_text));
-    await expect(cells.nth(3)).toContainText(String(firstItem.detail_display_text));
-    const createdAt = new Date(String(firstItem.created_at));
-    expect(Number.isNaN(createdAt.getTime()), 'the API timestamp must be valid').toBe(false);
-    const timestampCell = cells.nth(4);
-    await expect(timestampCell).toContainText(String(createdAt.getUTCDate()));
-    await expect(timestampCell).toContainText(
-      new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' }).format(createdAt),
-    );
-    await expect(timestampCell).toContainText(String(createdAt.getUTCFullYear()));
-
-    await page.getByRole('button', { name: 'Show more' }).click();
-    await expect
-      .poll(() =>
-        sawLiveGet(
-          observed,
-          '/api/backend/audit-logs',
-          (url) => url.searchParams.get('cursor') === firstPage!.next_cursor,
-        ),
-      )
-      .toBe(true);
-    await expect.poll(() => rows.count()).toBeGreaterThan(8);
-
-    // Derive the filter from an observed API row instead of a seed-like
-    // constant: the backend must answer for a value it actually returned.
-    const filterQuery = String(firstItem.actor_display_name);
-    expect(filterQuery, 'the API row must supply a searchable actor').toBeTruthy();
-    await page.getByPlaceholder('Search actor, resource or detail').fill(filterQuery);
-    await expect
-      .poll(() =>
-        sawLiveGet(
-          observed,
-          '/api/backend/audit-logs',
-          (url) => url.searchParams.get('query') === filterQuery,
-        ),
-      )
-      .toBe(true);
-    const filtered = (await liveJson(
-      observed,
-      'GET',
-      '/api/backend/audit-logs',
-      (url) => url.searchParams.get('query') === filterQuery,
-      true,
-    )) as { items: Record<string, unknown>[] } | null;
-    expect(filtered, 'filtered audit rows must come from the backend').not.toBeNull();
-    await expect(rows).toHaveCount(filtered!.items.length);
-    if (filtered!.items.length > 0) {
-      await expect(rows.first()).toContainText(
-        String(filtered!.items[0]!.detail_display_text),
-      );
-    }
-
-    // The action filter must also travel to the backend; a client-only
-    // dropdown would leave this observed request absent.
-    const actionFromApi = String(firstItem.action);
-    expect(actionFromApi, 'the API row must supply a filterable action').toBeTruthy();
-    await page.getByPlaceholder('Search actor, resource or detail').fill('');
-    await page.locator('#audit-action').selectOption(actionFromApi);
-    await expect
-      .poll(() =>
-        sawLiveGet(
-          observed,
-          '/api/backend/audit-logs',
-          (url) => url.searchParams.get('action') === actionFromApi,
-        ),
-      )
-      .toBe(true);
-    assertLiveBackend(observed, 'Audit log');
-
-    // Users: the row is rendered only after a successful create response, and
-    // a row action changes the stored user rather than browser state alone.
-    await showSettingsPane(page, '#users');
-    await expect(page.locator('#users.pane.on')).toBeVisible();
-    const list = (await liveJson(observed, 'GET', '/api/backend/users')) as {
-      items: { email: string; role: string }[];
-      role_limits: Record<string, number>;
-    } | null;
-    expect(list, 'users list must come from the backend').not.toBeNull();
-    expect(list!.items.length).toBeGreaterThan(0);
-    const renderedEmails = await page.locator('#users tbody tr td.u span').allTextContents();
-    expect(renderedEmails.sort(), 'the users table must render exactly the backend rows').toEqual(
-      list!.items.map((item) => item.email).sort(),
-    );
-
-    const email = `live-guard-${Date.now()}@example.com`;
-    const invitedRow = page.locator('#users tbody tr').filter({ hasText: email });
-    await page.getByRole('button', { name: 'Invite user' }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.getByRole('textbox').fill(email);
-    await dialog.getByRole('combobox').selectOption(availableRole(list!));
-
-    // Delay the POST without fulfilling it: the response still comes from the
-    // backend, and the row must stay absent while that response is pending.
-    let createResponseReceived = false;
-    const createResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        new URL(response.url()).pathname === '/api/backend/users' &&
-        response.status() === 201,
-    );
-    void createResponse.then(
-      () => {
-        createResponseReceived = true;
-      },
-      () => {
-        createResponseReceived = true;
-      },
-    );
-    const createRequest = page.waitForRequest((request) => {
-      if (
-        request.method() !== 'POST' ||
-        new URL(request.url()).pathname !== '/api/backend/users'
-      ) {
-        return false;
-      }
-      const body = request.postDataJSON() as { email?: unknown } | null;
-      return body?.email === email;
-    });
-    await page.route('**/api/backend/users', async (route) => {
-      if (route.request().method() === 'POST') {
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      }
-      await route.continue();
-    });
-    await dialog.getByRole('button', { name: 'Send invite' }).click();
-    await createRequest;
-    expect(createResponseReceived, 'the POST must still be pending').toBe(false);
-    await expect(invitedRow, 'the invited row must not be optimistic').toHaveCount(0);
-    await createResponse;
-    await page.unroute('**/api/backend/users');
-    await expect(invitedRow).toHaveCount(1);
-
-    const created = (await liveJson(observed, 'POST', '/api/backend/users')) as {
-      user_id: string;
-    } | null;
-    expect(created?.user_id, 'the created user id must come from the backend').toBeTruthy();
-
-    const usersGetCountBeforeAction = liveGetCount(observed, '/api/backend/users');
-    await invitedRow.locator('button[aria-haspopup="menu"]').click();
-    await page.getByRole('menuitem', { name: 'Deactivate' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Deactivate' }).click();
-    await expect(invitedRow).toContainText('Inactive');
-    await expect
-      .poll(() => liveGetCount(observed, '/api/backend/users'))
-      .toBeGreaterThan(usersGetCountBeforeAction);
-    const refreshed = (await liveJson(observed, 'GET', '/api/backend/users', () => true, true)) as {
-      items: { user_id: string; status: string }[];
-    };
-    expect(
-      refreshed.items.find((item) => item.user_id === created!.user_id)?.status,
-      'the row action must change stored state',
-    ).toBe('inactive');
-    assertLiveBackend(observed, 'Users');
-
-    // Per-role absence stays with the live guard so permission drift fails in
-    // the same run as the pane data drift.
-    await signIn(page, 'auditor@testcompany.com', 'YourPassword123!'); // pragma: allowlist secret
-    await page.goto(`${BASE_URL}/settings`);
-    await expect(page.locator('#audit.pane')).toHaveCount(1);
-    await expect(page.locator('#users')).toHaveCount(0);
-    await expect(page.locator('#cost')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Users', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Cost view', exact: true })).toHaveCount(0);
-
-    await signIn(page, 'manager@testcompany.com', 'YourPassword123!'); // pragma: allowlist secret
-    await page.goto(`${BASE_URL}/settings`);
-    await expect(page.locator('#users.pane')).toHaveCount(1);
-    await expect(page.locator('#audit')).toHaveCount(0);
-    await expect(page.locator('#cost')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Audit log', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Cost view', exact: true })).toHaveCount(0);
+    await guardCostPane(page, observed);
+    await guardAuditPane(page, observed);
+    await guardUsersPane(page, observed);
+    await guardRoleAbsence(page);
   });
 });
