@@ -17,6 +17,7 @@ from .api_principal import ApiPrincipal  # noqa: TC001
 from .cost_responses import (
     DailyCostPointResponse,
     ModelCostRowResponse,
+    ReconciliationStatusResponse,
     ServiceCostRowResponse,
 )
 
@@ -124,9 +125,25 @@ def _build_daily_series_response(month: str, points: list[Any]) -> list[Any]:
     ]
 
 
+def _build_reconciliation_response(status: Any) -> ReconciliationStatusResponse | None:
+    """Serialize provider-bill reconciliation, preserving an absent bill."""
+    if status is None:
+        return None
+    return ReconciliationStatusResponse(
+        estimated_total_usd=str(status.estimated_total_usd),
+        provider_billed_usd=str(status.provider_billed_usd)
+        if status.provider_billed_usd is not None
+        else None,
+        gap_percent=status.gap_percent,
+        tolerance_percent=status.tolerance_percent,
+        within_tolerance=status.within_tolerance,
+    )
+
+
 __all__ = [
     '_build_daily_series_response',
     '_build_model_rows_response',
+    '_build_reconciliation_response',
     '_build_service_rows_response',
     '_call_metering_read',
     '_decimal_str',

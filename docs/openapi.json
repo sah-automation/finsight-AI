@@ -215,6 +215,16 @@
             ],
             "title": "Reconcile Tolerance Percent"
           },
+          "reconciliation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReconciliationStatusResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "remaining_usd": {
             "anyOf": [
               {
@@ -1346,13 +1356,32 @@
             "title": "Contract Version",
             "type": "integer"
           },
+          "cost_per_question_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Per Question Usd"
+          },
           "currency": {
             "title": "Currency",
             "type": "string"
           },
+          "documents_processed": {
+            "title": "Documents Processed",
+            "type": "integer"
+          },
           "month": {
             "title": "Month",
             "type": "string"
+          },
+          "questions_answered": {
+            "title": "Questions Answered",
+            "type": "integer"
           },
           "total_usd": {
             "title": "Total Usd",
@@ -1364,7 +1393,10 @@
           "total_usd",
           "budget_usd",
           "budget_used_pct",
-          "currency"
+          "currency",
+          "questions_answered",
+          "documents_processed",
+          "cost_per_question_usd"
         ],
         "title": "MonthlyCostSummaryResponse",
         "type": "object"
@@ -1594,6 +1626,62 @@
           "email_pending"
         ],
         "title": "ProfileResponse",
+        "type": "object"
+      },
+      "ReconciliationStatusResponse": {
+        "additionalProperties": false,
+        "description": "Measured gap between estimated spend and the provider bill.",
+        "properties": {
+          "estimated_total_usd": {
+            "title": "Estimated Total Usd",
+            "type": "string"
+          },
+          "gap_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Percent"
+          },
+          "provider_billed_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Billed Usd"
+          },
+          "tolerance_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tolerance Percent"
+          },
+          "within_tolerance": {
+            "title": "Within Tolerance",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "estimated_total_usd",
+          "provider_billed_usd",
+          "gap_percent",
+          "tolerance_percent",
+          "within_tolerance"
+        ],
+        "title": "ReconciliationStatusResponse",
         "type": "object"
       },
       "ServiceCostListResponse": {

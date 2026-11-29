@@ -2157,6 +2157,7 @@ export interface components {
             percent_used: number | null;
             /** Reconcile Tolerance Percent */
             reconcile_tolerance_percent?: number | null;
+            reconciliation?: components["schemas"]["ReconciliationStatusResponse"] | null;
             /** Remaining Usd */
             remaining_usd: string | null;
         };
@@ -2675,10 +2676,16 @@ export interface components {
              * @default 1
              */
             contract_version: number;
+            /** Cost Per Question Usd */
+            cost_per_question_usd: string | null;
             /** Currency */
             currency: string;
+            /** Documents Processed */
+            documents_processed: number;
             /** Month */
             month: string;
+            /** Questions Answered */
+            questions_answered: number;
             /** Total Usd */
             total_usd: string;
         };
@@ -2835,6 +2842,22 @@ export interface components {
              * @description Human-readable role name.
              */
             role_name?: string | null;
+        };
+        /**
+         * ReconciliationStatusResponse
+         * @description Measured gap between estimated spend and the provider bill.
+         */
+        ReconciliationStatusResponse: {
+            /** Estimated Total Usd */
+            estimated_total_usd: string;
+            /** Gap Percent */
+            gap_percent: number | null;
+            /** Provider Billed Usd */
+            provider_billed_usd: string | null;
+            /** Tolerance Percent */
+            tolerance_percent: number | null;
+            /** Within Tolerance */
+            within_tolerance: boolean;
         };
         /**
          * ServiceCostListResponse

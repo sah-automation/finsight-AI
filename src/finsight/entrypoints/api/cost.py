@@ -14,6 +14,7 @@ from ._shared import _await
 from .cost_helpers import (
     _build_daily_series_response,
     _build_model_rows_response,
+    _build_reconciliation_response,
     _build_service_rows_response,
     _parse_month,
     cost_view_dependency,
@@ -83,6 +84,11 @@ async def get_cost_summary(
         budget_usd=str(summary.budget_usd) if summary.budget_usd is not None else None,
         budget_used_pct=summary.budget_used_pct,
         currency=summary.currency,
+        questions_answered=summary.questions_answered,
+        documents_processed=summary.documents_processed,
+        cost_per_question_usd=str(summary.cost_per_question_usd)
+        if summary.cost_per_question_usd is not None
+        else None,
     )
 
 
@@ -170,6 +176,7 @@ async def get_cost_budget(
         percent_used=status.percent_used,
         is_over_budget=status.is_over_budget,
         reconcile_tolerance_percent=status.reconcile_tolerance_percent,
+        reconciliation=_build_reconciliation_response(status.reconciliation),
     )
 
 

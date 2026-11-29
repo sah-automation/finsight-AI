@@ -25,6 +25,9 @@ class MonthlyCostSummaryResponse(BaseModel):
     budget_usd: str | None
     budget_used_pct: float | None
     currency: str
+    questions_answered: int
+    documents_processed: int
+    cost_per_question_usd: str | None
 
     model_config = ConfigDict(extra='forbid')
 
@@ -94,6 +97,18 @@ class DailyCostSeriesResponse(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
 
+class ReconciliationStatusResponse(BaseModel):
+    """Measured gap between estimated spend and the provider bill."""
+
+    estimated_total_usd: str
+    provider_billed_usd: str | None
+    gap_percent: float | None
+    tolerance_percent: int | None
+    within_tolerance: bool
+
+    model_config = ConfigDict(extra='forbid')
+
+
 class BudgetStatusResponse(BaseModel):
     """Response for GET /cost/budget."""
 
@@ -105,6 +120,7 @@ class BudgetStatusResponse(BaseModel):
     percent_used: float | None
     is_over_budget: bool
     reconcile_tolerance_percent: int | None = None
+    reconciliation: ReconciliationStatusResponse | None = None
 
     model_config = ConfigDict(extra='forbid')
 
@@ -117,6 +133,7 @@ __all__ = [
     'ModelCostRowResponse',
     'MonthQueryParams',
     'MonthlyCostSummaryResponse',
+    'ReconciliationStatusResponse',
     'ServiceCostListResponse',
     'ServiceCostRowResponse',
 ]
