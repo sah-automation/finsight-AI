@@ -89,11 +89,8 @@ describe('proxyBackendRequest', () => {
     expect(await response.text()).toContain('event: delta');
   });
 
-  it('retries a transient network failure for a safe read', async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockRejectedValueOnce(new TypeError('fetch failed'))
-      .mockResolvedValueOnce(Response.json({ ok: true }));
+  it('closes upstream connections so a stale socket is not reused', async () => {
+    const fetchImpl = vi.fn(async () => Response.json({ ok: true }));
     const request = new Request('http://localhost:3000/api/backend/users');
 
     const response = await proxyBackendRequest(
@@ -102,9 +99,10 @@ describe('proxyBackendRequest', () => {
       options(fetchImpl as unknown as typeof fetch),
     );
 
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const init = fetchImpl.mock.calls[0]![1] as RequestInit;
+    expect(new Headers(init.headers).get('connection')).toBe('close');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
   });
 
   it('does not replay a streaming read after a transient network failure', async () => {
