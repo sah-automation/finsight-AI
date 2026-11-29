@@ -257,6 +257,9 @@ metering:
   flush_interval_seconds: 60
   batch_size: 100
   price_table: "config/prices.yaml"
+  reconcile_tolerance_percent: 10
+  billing_export_bucket: "${BILLING_EXPORT_BUCKET:-billing-exports}"
+  billing_export_prefix: "billing"
 
 # ============================================================
 # Observability

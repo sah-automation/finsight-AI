@@ -74,6 +74,9 @@ auth:
 
 metering:
   table_name: "finsight-dev-metering"
+  reconcile_tolerance_percent: 10
+  billing_export_bucket: "finsight-dev-billing-exports"
+  billing_export_prefix: "billing"
 
 observability:
   log_level: "DEBUG"

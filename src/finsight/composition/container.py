@@ -2045,6 +2045,20 @@ def _build_metering_read_impl(*args: Any, **kwargs: Any) -> Any:
         and k not in _CONFIG_KEYS
         and k not in {'metering_read', 'metering_read_port', 'cost_read_port'}
     }
+    if _extra.get('provider_bill_source') is None and config is not None:
+        object_storage = _existing(kwargs, 'object_storage', 'storage', 's3')
+        if object_storage is None:
+            object_storage = build_object_storage(config=config, **_extra)
+        bill_source_cls = _import_adapter(
+            'finsight.adapters.metering.billing_export_bill_source', 'BillingExportBillSource'
+        )
+        if bill_source_cls is not None:
+            metering_config = config.metering
+            _extra['provider_bill_source'] = bill_source_cls(
+                object_storage=object_storage,
+                bucket=metering_config.billing_export_bucket,
+                prefix=metering_config.billing_export_prefix,
+            )
     for module_path, names in (
         (
             'finsight.adapters.metering.dynamo_metering_read',

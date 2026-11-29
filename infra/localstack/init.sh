@@ -4,7 +4,7 @@
 # Bucket, queue and table names must match the test profile in config/test.yaml.
 set -euo pipefail
 
-BUCKETS=("test-docs" "test-reports" "test-backups")
+BUCKETS=("test-docs" "test-reports" "test-backups" "test-billing-exports")
 QUEUES=("ingest" "reprocess" "reports" "dlq")
 TABLES=("test-answers" "test-roles" "test-metering")
 

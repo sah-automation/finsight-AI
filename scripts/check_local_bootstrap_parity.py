@@ -52,6 +52,7 @@ def main() -> int:
         config.storage.documents_bucket,
         config.storage.reports_bucket,
         config.storage.backups_bucket,
+        config.metering.billing_export_bucket,
     ]
     if buckets != expected_buckets:
         failures.append(f'BUCKETS drift: bootstrap={buckets!r}, configured={expected_buckets!r}')
