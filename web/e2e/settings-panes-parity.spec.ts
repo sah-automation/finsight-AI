@@ -21,7 +21,7 @@
  */
 
 import path from 'node:path';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const PROTO_DIR = path.join(__dirname, '..', '..', 'prototype');
 // Must be `localhost`, not `127.0.0.1`: only `localhost` hydrates.
@@ -1100,11 +1100,11 @@ test.describe('Settings users API integration', () => {
 });
 
 /**
- * Live-path guard for #410. This describe deliberately registers no
- * `page.route` handler: every response is fulfilled by the BFF/backend. The
- * browser-side development seed must never be allowed to answer. Fixtures are
- * expected to exist in the seeded backend, and a missing backend is a failure
- * rather than a reason to fall back to seed data.
+ * Live-path guard for #410. No route fulfils a Settings API response; the one
+ * `page.route` handler below calls `route.continue()` only to delay a real POST
+ * while proving the Users row is not optimistic. Every response is fulfilled by
+ * the BFF/backend. The browser-side development seed must never be allowed to
+ * answer, and a missing backend is a failure rather than a reason to fall back.
  */
 interface ObservedResponse {
   url: string;
@@ -1125,20 +1125,17 @@ function isLiveApiUrl(url: string): boolean {
 }
 
 /**
- * The sysadmin dev identity only exists in the browser session store, so it
- * cannot write the profile records that produce audit rows. Seed those rows
- * through the BFF with the seeded admin identity; the guard still observes and
- * asserts only real backend responses for the three panes.
+ * The sysadmin dev identity is browser-only and has no backend user record, so
+ * it cannot write the profile records that generate audit rows. Seed those rows
+ * through the normal browser sign-in helper with the seeded admin dev identity;
+ * the guard still drives the three panes as sysadmin and observes only real
+ * backend responses.
  */
-async function seedAuditFixtureRows(request: APIRequestContext): Promise<void> {
-  const signIn = await request.post(`${BASE_URL}/api/auth/sign-in`, {
-    data: { email: 'admin@testcompany.com', password: 'YourPassword123!' }, // pragma: allowlist secret
-  });
-  expect(signIn.ok(), 'audit fixture sign-in must succeed').toBe(true);
-
+async function seedAuditFixtureRows(page: Page): Promise<void> {
+  await signIn(page, 'admin@testcompany.com', 'YourPassword123!'); // pragma: allowlist secret
   const stamp = Date.now();
   for (let index = 0; index < 10; index += 1) {
-    const response = await request.patch(`${BASE_URL}/api/backend/profile`, {
+    const response = await page.request.patch(`${BASE_URL}/api/backend/profile`, {
       data: { name: `Live Guard Audit ${stamp}-${index}` },
     });
     expect(response.ok(), `audit fixture row ${index} must be written`).toBe(true);
@@ -1297,8 +1294,8 @@ async function expectReconciliationFromApi(
 }
 
 test.describe('Settings live API guard', () => {
-  test('drives Users, Audit log and Cost view through the real BFF', async ({ page, request }) => {
-    await seedAuditFixtureRows(request);
+  test('drives Users, Audit log and Cost view through the real BFF', async ({ page }) => {
+    await seedAuditFixtureRows(page);
     const observed = observeLiveBackend(page);
 
     // Cost view: every request carries a real month, and every drawn figure is
@@ -1309,19 +1306,42 @@ test.describe('Settings live API guard', () => {
     await expect(page.locator('#cost .seats .seat')).toHaveCount(4);
 
     const select = page.locator('#cost-month');
-    const months = [utcMonth(), utcMonth(-1)];
+    const currentMonth = utcMonth();
+    const previousMonth = utcMonth(-1);
+    const months = [currentMonth, previousMonth];
+    const costGets = () =>
+      observed.responses.filter((response) => {
+        const url = new URL(response.url);
+        return (
+          response.method === 'GET' && (COST_PATHS as readonly string[]).includes(url.pathname)
+        );
+      });
+    const assertEveryCostGetHasRealMonth = (): void => {
+      const requests = costGets();
+      expect(
+        requests.length,
+        'all five cost endpoints must be called for both months',
+      ).toBeGreaterThanOrEqual(COST_PATHS.length * 2);
+      for (const path of COST_PATHS) {
+        const monthsForPath = requests
+          .filter((response) => new URL(response.url).pathname === path)
+          .map((response) => new URL(response.url).searchParams.get('month'));
+        expect([...new Set(monthsForPath)].sort(), `${path} receives both YYYY-MM values`).toEqual(
+          [currentMonth, previousMonth].sort(),
+        );
+      }
+    };
+
     await expect
       .poll(() =>
         COST_PATHS.every((path) =>
-          sawLiveGet(observed, path, (url) =>
-            /^\d{4}-\d{2}$/.test(url.searchParams.get('month') ?? ''),
-          ),
+          sawLiveGet(observed, path, (url) => url.searchParams.get('month') === currentMonth),
         ),
       )
       .toBe(true);
 
     for (const month of months) {
-      if (month !== months[0]) {
+      if (month !== currentMonth) {
         await select.selectOption(month);
         await expect
           .poll(() =>
@@ -1335,6 +1355,7 @@ test.describe('Settings live API guard', () => {
       await expectCostTilesFromApi(page, summary);
       await expectReconciliationFromApi(page, budget);
     }
+    assertEveryCostGetHasRealMonth();
     assertLiveBackend(observed, 'Cost view');
 
     // Audit log: the live page is bounded, Show more sends the API cursor, and
@@ -1432,13 +1453,32 @@ test.describe('Settings live API guard', () => {
     await dialog.getByRole('combobox').selectOption(availableRole(list!));
 
     // Delay the POST without fulfilling it: the response still comes from the
-    // backend, and the row must stay absent until that response arrives.
+    // backend, and the row must stay absent while that response is pending.
+    let createResponseReceived = false;
     const createResponse = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
         new URL(response.url()).pathname === '/api/backend/users' &&
         response.status() === 201,
     );
+    void createResponse.then(
+      () => {
+        createResponseReceived = true;
+      },
+      () => {
+        createResponseReceived = true;
+      },
+    );
+    const createRequest = page.waitForRequest((request) => {
+      if (
+        request.method() !== 'POST' ||
+        new URL(request.url()).pathname !== '/api/backend/users'
+      ) {
+        return false;
+      }
+      const body = request.postDataJSON() as { email?: unknown } | null;
+      return body?.email === email;
+    });
     await page.route('**/api/backend/users', async (route) => {
       if (route.request().method() === 'POST') {
         await new Promise((resolve) => setTimeout(resolve, 250));
@@ -1446,6 +1486,8 @@ test.describe('Settings live API guard', () => {
       await route.continue();
     });
     await dialog.getByRole('button', { name: 'Send invite' }).click();
+    await createRequest;
+    expect(createResponseReceived, 'the POST must still be pending').toBe(false);
     await expect(invitedRow, 'the invited row must not be optimistic').toHaveCount(0);
     await createResponse;
     await page.unroute('**/api/backend/users');
