@@ -44,6 +44,91 @@ async function signIn(
   await page.waitForURL((url) => !url.pathname.startsWith('/sign-in'));
 }
 
+/** Feeds the Cost pane the same API shapes the live endpoints publish. */
+async function stubCostSnapshot(page: Page): Promise<void> {
+  const now = new Date();
+  const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  await page.route('**/api/backend/cost/**', async (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    let body: unknown;
+    if (pathname.endsWith('/summary')) {
+      body = {
+        contract_version: 1,
+        month,
+        total_usd: '38.42',
+        budget_usd: '50.00',
+        budget_used_pct: 77,
+        currency: 'USD',
+        questions_answered: 4,
+        documents_processed: 7,
+        cost_per_question_usd: '0.480',
+      };
+    } else if (pathname.endsWith('/by-service')) {
+      body = {
+        contract_version: 1,
+        month,
+        total_usd: '38.42',
+        items: [
+          { service: 'Model inference', usage: 12840, cost_usd: '22.10', share_pct: 57.6 },
+          { service: 'Document reading', usage: 96, cost_usd: '9.60', share_pct: 25.0 },
+          { service: 'Hosting', usage: 730, cost_usd: '6.72', share_pct: 17.5 },
+        ],
+      };
+    } else if (pathname.endsWith('/by-model')) {
+      body = {
+        contract_version: 1,
+        month,
+        total_usd: '38.42',
+        items: [
+          {
+            model: 'gpt-4o',
+            used_for: 'Reasoning, chart generation',
+            calls: 8420,
+            tokens_in: 12400000,
+            tokens_out: 3100000,
+            cost_usd: '15.80',
+          },
+        ],
+      };
+    } else if (pathname.endsWith('/daily')) {
+      body = {
+        contract_version: 1,
+        month,
+        items: [
+          { date: `${month}-01`, cost_usd: '1.42' },
+          { date: `${month}-02`, cost_usd: '2.10' },
+          { date: `${month}-03`, cost_usd: '1.85' },
+          { date: `${month}-04`, cost_usd: '2.30' },
+          { date: `${month}-05`, cost_usd: '1.95' },
+        ],
+      };
+    } else {
+      body = {
+        contract_version: 1,
+        month,
+        monthly_budget_usd: '50.00',
+        current_spend_usd: '38.42',
+        remaining_usd: '11.58',
+        percent_used: 77,
+        is_over_budget: false,
+        reconcile_tolerance_percent: 7,
+        reconciliation: {
+          estimated_total_usd: '38.42',
+          provider_billed_usd: '40.00',
+          gap_percent: 3.5,
+          tolerance_percent: 7,
+          within_tolerance: true,
+        },
+      };
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(body),
+    });
+  });
+}
+
 test('sign-in screen', async ({ page }) => {
   await page.goto('/sign-in');
 
@@ -163,13 +248,20 @@ test('settings screen — audit log pane', async ({ page }) => {
 });
 
 test('settings screen — cost view pane', async ({ page }) => {
+  // Sysadmins land on Settings immediately after sign-in, so stub before that.
+  await stubCostSnapshot(page);
   await signIn(page, 'sysadmin@testcompany.com', 'YourPassword123!');
   await page.goto('/settings#cost');
 
   await expect(
     page.getByRole('heading', { level: 1, name: 'Settings' }),
   ).toBeVisible();
-  await expect(page.getByText('Monthly budget')).toBeVisible();
+  await expect(page.locator('#cost .seats .seat')).toHaveCount(4);
+  await expect(page.locator('#cost .seats')).toContainText('USD 38.42');
+  await expect(page.locator('#cost .seats')).toContainText('USD 0.480');
+  await expect(page.locator('#cost #crc')).toContainText(
+    '3.5% gap, within the 7% limit.',
+  );
 
   await settle(page);
   await capture(page, 'settings-cost');

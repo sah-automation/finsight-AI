@@ -3,112 +3,119 @@
 import * as React from 'react';
 import { useCallback, useEffect, useState } from 'react';
 
-import { API_BASE_PATH } from '@/lib/api/client';
+import type { components } from '@/generated/api';
+import { api } from '@/lib/api/client';
 import { messages } from '@/lib/messages';
-import { devMockCost } from '@/lib/dev-mock-dashboard';
 
-interface CostSummary {
-  total_usd: string;
-  budget_usd: string | null;
-  budget_used_pct: number | null;
-  currency: string;
-  month: string;
-}
+type CostSummary = components['schemas']['MonthlyCostSummaryResponse'];
+type ServiceRow = components['schemas']['ServiceCostRowResponse'];
+type ModelRow = components['schemas']['ModelCostRowResponse'];
+type DailyPoint = components['schemas']['DailyCostPointResponse'];
+type BudgetStatus = components['schemas']['BudgetStatusResponse'];
+type Reconciliation = NonNullable<BudgetStatus['reconciliation']>;
 
-interface CostService {
-  service: string;
-  usage: string;
-  cost_usd: string;
-}
-
-interface CostModel {
-  model: string;
-  used_for: string;
-  calls: string;
-  tokens_in_out: string;
-  cost_usd: string;
-}
-
-interface CostDaily {
-  day: string;
-  usd: string;
+interface CostData {
+  summary: CostSummary;
+  services: ServiceRow[];
+  models: ModelRow[];
+  daily: DailyPoint[];
+  budget: BudgetStatus;
 }
 
 export interface PaneCostProps {
   permissions: readonly string[];
 }
 
-const MONTHS = [
-  { value: '0', label: messages.settings.cost.monthNov2026 },
-  { value: '1', label: messages.settings.cost.monthOct2026 },
-];
+const MONTH_FORMAT = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+const COUNT_FORMAT = new Intl.NumberFormat('en-US');
+
+function monthValue(date: Date): string {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function buildMonthOptions(): { value: string; label: string }[] {
+  const now = new Date();
+  const current = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const previous = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  return [
+    {
+      value: monthValue(current),
+      label: messages.settings.cost.monthOption(MONTH_FORMAT.format(current), true),
+    },
+    {
+      value: monthValue(previous),
+      label: messages.settings.cost.monthOption(MONTH_FORMAT.format(previous), false),
+    },
+  ];
+}
+
+const MONTHS = buildMonthOptions();
+
+function formatCount(value: number): string {
+  return COUNT_FORMAT.format(value);
+}
+
+async function fetchCostData(month: string): Promise<CostData> {
+  const [summary, services, models, daily, budget] = await Promise.all([
+    api.GET('/cost/summary', { params: { query: { month } } }),
+    api.GET('/cost/by-service', { params: { query: { month } } }),
+    api.GET('/cost/by-model', { params: { query: { month } } }),
+    api.GET('/cost/daily', { params: { query: { month } } }),
+    api.GET('/cost/budget', { params: { query: { month } } }),
+  ]);
+
+  if (
+    !summary.data ||
+    !services.data ||
+    !models.data ||
+    !daily.data ||
+    !budget.data
+  ) {
+    throw new Error('cost data unavailable');
+  }
+
+  return {
+    summary: summary.data,
+    services: services.data.items,
+    models: models.data.items,
+    daily: daily.data.items,
+    budget: budget.data,
+  };
+}
+
+function reconciliationCopy(status: Reconciliation | null | undefined): string {
+  if (!status || status.tolerance_percent === null) {
+    return messages.settings.cost.reconcileUnavailable;
+  }
+
+  const tolerance = status.tolerance_percent;
+  if (status.provider_billed_usd === null || status.gap_percent === null) {
+    return messages.settings.cost.reconcileNoBill(tolerance);
+  }
+  return status.within_tolerance
+    ? messages.settings.cost.reconcileWithinTolerance(status.gap_percent, tolerance)
+    : messages.settings.cost.reconcileOutsideTolerance(status.gap_percent, tolerance);
+}
 
 export function PaneCost({ permissions }: PaneCostProps) {
   void permissions;
-  const [month, setMonth] = useState('0');
-  const [summary, setSummary] = useState<CostSummary | null>(null);
-  const [services, setServices] = useState<CostService[]>([]);
-  const [models, setModels] = useState<CostModel[]>([]);
-  const [daily, setDaily] = useState<CostDaily[]>([]);
-  const [budget, setBudget] = useState<{ monthly_budget_usd: string | null; current_spend_usd: string; percent_used: number | null } | null>(null);
+  const [month, setMonth] = useState(MONTHS[0]!.value);
+  const [data, setData] = useState<CostData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [sumResp, svcResp, modResp, dailyResp, budResp] = await Promise.all([
-        fetch(`${API_BASE_PATH}/cost/summary?month=${month}`, {
-          credentials: 'same-origin',
-          headers: { Accept: 'application/json' },
-        }),
-        fetch(`${API_BASE_PATH}/cost/by-service?month=${month}`, {
-          credentials: 'same-origin',
-          headers: { Accept: 'application/json' },
-        }),
-        fetch(`${API_BASE_PATH}/cost/by-model?month=${month}`, {
-          credentials: 'same-origin',
-          headers: { Accept: 'application/json' },
-        }),
-        fetch(`${API_BASE_PATH}/cost/daily?month=${month}`, {
-          credentials: 'same-origin',
-          headers: { Accept: 'application/json' },
-        }),
-        fetch(`${API_BASE_PATH}/cost/budget?month=${month}`, {
-          credentials: 'same-origin',
-          headers: { Accept: 'application/json' },
-        }),
-      ]);
-      const [sumBody] = await Promise.all([sumResp.json()]);
-      setSummary(sumBody as CostSummary);
-      if (svcResp.ok) {
-        const svcBody = (await svcResp.json()) as { items: CostService[] };
-        setServices(svcBody.items);
-      }
-      if (modResp.ok) {
-        const modBody = (await modResp.json()) as { items: CostModel[] };
-        setModels(modBody.items);
-      }
-      if (dailyResp.ok) {
-        const dailyBody = (await dailyResp.json()) as { items: CostDaily[] };
-        setDaily(dailyBody.items);
-      }
-      if (budResp.ok) {
-        const budBody = (await budResp.json()) as {
-          monthly_budget_usd: string | null;
-          current_spend_usd: string;
-          percent_used: number | null;
-        };
-        setBudget(budBody);
-      }
+      setData(await fetchCostData(month));
+      setFailure(null);
     } catch {
-      const seeded = devMockCost();
-      if (seeded) {
-        setSummary(seeded.summary);
-        setServices(seeded.services);
-        setModels(seeded.models);
-        setDaily(seeded.daily);
-        setBudget(seeded.budget);
-      }
+      setData(null);
+      setFailure(messages.settings.cost.error);
     } finally {
       setLoading(false);
     }
@@ -117,11 +124,7 @@ export function PaneCost({ permissions }: PaneCostProps) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
-  }, [month, load]);
-
-  const total = summary ? Number(summary.total_usd) : 0;
-  const budgetUsd = budget?.monthly_budget_usd ? Number(budget.monthly_budget_usd) : null;
-  const pct = budget?.percent_used ?? (budgetUsd !== null && budgetUsd > 0 ? Math.round((total / budgetUsd) * 100) : 0);
+  }, [load]);
 
   if (loading) {
     return (
@@ -131,6 +134,14 @@ export function PaneCost({ permissions }: PaneCostProps) {
       </div>
     );
   }
+
+  const summary = data?.summary ?? null;
+  const budget = data?.budget ?? null;
+  const services = data?.services ?? [];
+  const models = data?.models ?? [];
+  const daily = data?.daily ?? [];
+  const percentUsed = budget?.percent_used ?? 0;
+  const currentSpend = messages.settings.cost.usd(budget?.current_spend_usd ?? '0.00');
 
   return (
     <>
@@ -146,11 +157,11 @@ export function PaneCost({ permissions }: PaneCostProps) {
           id="cost-month"
           className="input w-auto"
           value={month}
-          onChange={(e) => setMonth(e.target.value)}
+          onChange={(event) => setMonth(event.target.value)}
         >
-          {MONTHS.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
+          {MONTHS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
             </option>
           ))}
         </select>
@@ -159,41 +170,41 @@ export function PaneCost({ permissions }: PaneCostProps) {
       <div className="seats" id="ck">
         {[
           {
-            label: 'Total spend',
-            value: summary ? `$${Number(summary.total_usd).toFixed(2)}` : '$0.00',
+            label: messages.settings.cost.tileTotalSpend,
+            value: messages.settings.cost.usd(summary?.total_usd ?? '0.00'),
           },
           {
-            label: 'Budget',
-            value: budgetUsd !== null ? `$${budgetUsd.toFixed(2)}` : '—',
+            label: messages.settings.cost.tileQuestionsAnswered,
+            value: formatCount(summary?.questions_answered ?? 0),
           },
           {
-            label: 'Budget used',
-            value: `${pct}%`,
+            label: messages.settings.cost.tileDocumentsProcessed,
+            value: formatCount(summary?.documents_processed ?? 0),
           },
           {
-            label: 'Currency',
-            value: summary ? summary.currency : 'USD',
+            label: messages.settings.cost.tileCostPerQuestion,
+            value: summary?.cost_per_question_usd
+              ? messages.settings.cost.usd(summary.cost_per_question_usd)
+              : '—',
           },
-        ].map((t) => (
-          <div key={t.label} className="seat">
-            {t.label}
-            <b className="num">{t.value}</b>
+        ].map((tile) => (
+          <div key={tile.label} className="seat">
+            {tile.label}
+            <b className="num">{tile.value}</b>
           </div>
         ))}
       </div>
 
       <div className="card" style={{ padding: 'var(--s4)' }}>
         <div className="flex justify-between gap-3 flex-wrap">
-          <b>
-            {messages.settings.cost.monthlyBudget}
-          </b>
+          <b>{messages.settings.cost.monthlyBudget}</b>
           <span className="num">
-            {budgetUsd !== null
+            {budget?.monthly_budget_usd
               ? messages.settings.cost.usedOfBudget(
-                  `USD ${total.toFixed(2)}`,
-                  `${budgetUsd.toFixed(2)}`,
+                  currentSpend,
+                  budget.monthly_budget_usd,
                 )
-              : `USD ${total.toFixed(2)} (no budget set)`}
+              : `${currentSpend} ${messages.settings.cost.noBudgetSet}`}
           </span>
         </div>
         <div
@@ -207,13 +218,11 @@ export function PaneCost({ permissions }: PaneCostProps) {
             className="h-full"
             style={{
               background: 'var(--bg-inverse)',
-              width: `${Math.min(pct, 100)}%`,
+              width: `${Math.min(percentUsed, 100)}%`,
             }}
           />
         </div>
-        <p className="hint">
-          {messages.settings.cost.percentUsed(String(pct))}
-        </p>
+        <p className="hint">{messages.settings.cost.percentUsed(String(percentUsed))}</p>
       </div>
 
       <div className="fcard" id="cdaily">
@@ -229,9 +238,7 @@ export function PaneCost({ permissions }: PaneCostProps) {
         <figcaption>{messages.settings.cost.costsAreEstimates}</figcaption>
       </div>
 
-      <h3 className="text-base font-semibold">
-        {messages.settings.cost.byService}
-      </h3>
+      <h3 className="text-base font-semibold">{messages.settings.cost.byService}</h3>
       <div className="tw">
         <table>
           <thead>
@@ -247,28 +254,19 @@ export function PaneCost({ permissions }: PaneCostProps) {
             </tr>
           </thead>
           <tbody>
-            {services.map((s) => {
-              const share = total > 0 ? ((Number(s.cost_usd) / total) * 100).toFixed(1) : '0.0';
-              return (
-                <tr key={s.service}>
-                  <td>{s.service}</td>
-                  <td>{s.usage}</td>
-                  <td className="num">
-                    ${s.cost_usd}
-                  </td>
-                  <td className="num">
-                    {share}%
-                  </td>
-                </tr>
-              );
-            })}
+            {services.map((service) => (
+              <tr key={service.service}>
+                <td>{service.service}</td>
+                <td>{formatCount(service.usage)}</td>
+                <td className="num">${service.cost_usd}</td>
+                <td className="num">{service.share_pct.toFixed(1)}%</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
 
-      <h3 className="text-base font-semibold">
-        {messages.settings.cost.modelCalls}
-      </h3>
+      <h3 className="text-base font-semibold">{messages.settings.cost.modelCalls}</h3>
       <div className="tw">
         <table>
           <thead>
@@ -287,19 +285,15 @@ export function PaneCost({ permissions }: PaneCostProps) {
             </tr>
           </thead>
           <tbody>
-            {models.map((m) => (
-              <tr key={m.model}>
-                <td>{m.model}</td>
-                <td>{m.used_for}</td>
+            {models.map((model) => (
+              <tr key={model.model}>
+                <td>{model.model}</td>
+                <td>{model.used_for}</td>
+                <td className="num">{formatCount(model.calls)}</td>
                 <td className="num">
-                  {m.calls}
+                  {formatCount(model.tokens_in)} / {formatCount(model.tokens_out)}
                 </td>
-                <td className="num">
-                  {m.tokens_in_out}
-                </td>
-                <td className="num">
-                  ${m.cost_usd}
-                </td>
+                <td className="num">${model.cost_usd}</td>
               </tr>
             ))}
           </tbody>
@@ -307,13 +301,13 @@ export function PaneCost({ permissions }: PaneCostProps) {
       </div>
 
       <p className="hint" id="crc">
-        {messages.settings.cost.reconcile()}
+        {failure ?? reconciliationCopy(budget?.reconciliation)}
       </p>
     </>
   );
 }
 
-function DailySpendChart({ data }: { data: CostDaily[] }) {
+function DailySpendChart({ data }: { data: DailyPoint[] }) {
   if (data.length === 0) return <div className="h-24 rounded-md bg-subtle" />;
 
   const width = 640;
@@ -323,10 +317,10 @@ function DailySpendChart({ data }: { data: CostDaily[] }) {
   const T = 28;
   const B = 32;
 
-  const values = data.map((d) => Number(d.usd || 0));
-  const hi = Math.max(...values) * 1.15;
-  const y = (a: number) => T + (hi - a) * ((height - T - B) / hi);
-  const bw = Math.min(64, ((width - L - R) / values.length) * 0.55);
+  const values = data.map((point) => Number(point.cost_usd || 0));
+  const hi = Math.max(...values) * 1.15 || 1;
+  const y = (value: number) => T + (hi - value) * ((height - T - B) / hi);
+  const barWidth = Math.min(64, ((width - L - R) / values.length) * 0.55);
 
   return (
     <svg
@@ -335,64 +329,64 @@ function DailySpendChart({ data }: { data: CostDaily[] }) {
       width={width}
       height={height}
       role="img"
-      font-family="var(--font)"
+      fontFamily="var(--font)"
       className="w-full h-auto"
     >
-      {values.map((_, i) => {
-        const t = hi * (i / 3);
+      {values.map((_, index) => {
+        const tick = hi * (index / 3);
         return (
-          <React.Fragment key={`grid-${i}`}>
+          <React.Fragment key={`grid-${index}`}>
             <line
               x1={L}
               x2={width - R}
-              y1={y(t)}
-              y2={y(t)}
+              y1={y(tick)}
+              y2={y(tick)}
               stroke="var(--border-subtle)"
             />
             <text
               x={L - 8}
-              y={y(t) + 4}
+              y={y(tick) + 4}
               textAnchor="end"
               fill="var(--text-muted)"
               fontSize="11"
             >
-              {t.toFixed(0)}
+              {tick.toFixed(0)}
             </text>
           </React.Fragment>
         );
       })}
-      {values.map((a, i) => {
-        const cx = L + (i + 0.5) * ((width - L - R) / values.length);
-        const hl = values.length - 1 === i;
+      {values.map((value, index) => {
+        const center = L + (index + 0.5) * ((width - L - R) / values.length);
+        const highlighted = values.length - 1 === index;
         return (
-          <React.Fragment key={`bar-${i}`}>
+          <React.Fragment key={`bar-${index}`}>
             <rect
-              x={cx - bw / 2}
-              y={y(a)}
-              width={bw}
-              height={y(0) - y(a)}
+              x={center - barWidth / 2}
+              y={y(value)}
+              width={barWidth}
+              height={y(0) - y(value)}
               rx={3}
-              fill={hl ? 'var(--accent)' : 'var(--accent-subtle)'}
-              fillOpacity={hl ? 1 : 0.35}
+              fill={highlighted ? 'var(--accent)' : 'var(--accent-subtle)'}
+              fillOpacity={highlighted ? 1 : 0.35}
             />
             <text
-              x={cx}
-              y={y(a) - 8}
+              x={center}
+              y={y(value) - 8}
               textAnchor="middle"
               fontSize="12"
               fontWeight="600"
               fill="var(--text-primary)"
             >
-              {a.toFixed(2)}
+              {value.toFixed(2)}
             </text>
             <text
-              x={cx}
+              x={center}
               y={height - 10}
               textAnchor="middle"
               fontSize="11"
               fill="var(--text-muted)"
             >
-              {String(i + 1)}
+              {data[index]!.date.slice(8, 10)}
             </text>
           </React.Fragment>
         );

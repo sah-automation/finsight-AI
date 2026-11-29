@@ -401,10 +401,16 @@ export const messages = {
       title: 'Cost view',
       description: 'What this workspace spends on models, document reading and hosting. Estimates from usage.',
       month: 'Month',
-      monthNov2026: 'Nov 2026 (so far)',
-      monthOct2026: 'Oct 2026',
+      monthOption: (label: string, current: boolean) =>
+        current ? `${label} (so far)` : label,
+      tileTotalSpend: 'Total spend',
+      tileQuestionsAnswered: 'Questions answered',
+      tileDocumentsProcessed: 'Documents processed',
+      tileCostPerQuestion: 'Cost per question',
+      usd: (amount: string) => `USD ${amount}`,
       monthlyBudget: 'Monthly budget',
       usedOfBudget: (used: string, budget: string) => `${used} of ${budget}`,
+      noBudgetSet: '(no budget set)',
       percentUsed: (percent: string) =>
         `${percent}% used. We alert the team when the budget is reached. Alerts do not block questions.`,
       spendPerDay: 'Spend per day',
@@ -412,10 +418,14 @@ export const messages = {
       costsAreEstimates: 'Costs are estimates from usage records.',
       byService: 'By service',
       modelCalls: 'Model calls',
-      reconcile: (gap?: number | string) =>
-        gap == null
-          ? 'Last compared with the real bills: within the 10% limit.'
-          : `Last compared with the real bills: ${gap}% gap, within the 10% limit.`,
+      reconcileWithinTolerance: (gapPercent: number, tolerancePercent: number) =>
+        `Last compared with the real bills: ${gapPercent}% gap, within the ${tolerancePercent}% limit.`,
+      reconcileOutsideTolerance: (gapPercent: number, tolerancePercent: number) =>
+        `Last compared with the real bills: ${gapPercent}% gap, above the ${tolerancePercent}% limit.`,
+      reconcileNoBill: (tolerancePercent: number) =>
+        `No provider bill is available for this month. Estimated spend is compared with the ${tolerancePercent}% limit when a bill arrives.`,
+      reconcileUnavailable: 'Bill reconciliation is temporarily unavailable.',
+      error: 'Cost data is temporarily unavailable. Please try again.',
       tableService: 'Service',
       tableUsage: 'Usage',
       tableCost: 'Cost (USD)',

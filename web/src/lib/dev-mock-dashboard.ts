@@ -219,49 +219,6 @@ const SEEDED_AUDIT: AuditEntry[] = [
   },
 ];
 
-const SEEDED_COST = {
-  summary: {
-    total_usd: '38.42',
-    budget_usd: '50.00',
-    budget_used_pct: 77,
-    currency: 'USD',
-    month: 'Nov 2026',
-  },
-  services: [
-    { service: 'Model inference', usage: '12,840 calls', cost_usd: '22.10' },
-    { service: 'Document reading', usage: '96 docs', cost_usd: '9.60' },
-    { service: 'Hosting', usage: '730 hours', cost_usd: '6.72' },
-  ],
-  models: [
-    {
-      model: 'gpt-4o',
-      used_for: 'Reasoning, chart generation',
-      calls: '8,420',
-      tokens_in_out: '12.4M / 3.1M',
-      cost_usd: '15.80',
-    },
-    {
-      model: 'claude-3-5-sonnet',
-      used_for: 'Document extraction',
-      calls: '3,100',
-      tokens_in_out: '6.2M / 1.5M',
-      cost_usd: '6.30',
-    },
-  ],
-  daily: [
-    { day: 'Nov 1', usd: '1.42' },
-    { day: 'Nov 2', usd: '2.10' },
-    { day: 'Nov 3', usd: '1.85' },
-    { day: 'Nov 4', usd: '2.30' },
-    { day: 'Nov 5', usd: '1.95' },
-  ],
-  budget: {
-    monthly_budget_usd: '50.00',
-    current_spend_usd: '38.42',
-    percent_used: 77,
-  },
-};
-
 /** Seeded KPI rows in development, `null` everywhere else. */
 export function devMockKpis(): KpiRow[] | null {
   if (typeof process === 'undefined' || process.env.NODE_ENV !== 'development') {
@@ -318,14 +275,6 @@ export function devMockAudit(): AuditEntry[] | null {
     return null;
   }
   return SEEDED_AUDIT;
-}
-
-/** Seeded cost data in development, `null` everywhere else. */
-export function devMockCost() {
-  if (typeof process === 'undefined' || process.env.NODE_ENV !== 'development') {
-    return null;
-  }
-  return SEEDED_COST;
 }
 
 export interface ChartOutputSeed {
