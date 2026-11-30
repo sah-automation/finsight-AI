@@ -47,7 +47,7 @@ const auditor = [
   'kpi_view',
   'kpi_export',
 ];
-const systemAdmin = ['manage_settings', 'manage_users', 'view_audit_log', 'view_cost', 'view_documents'];
+const systemAdmin = ['manage_settings', 'manage_users', 'view_audit_log', 'view_documents'];
 
 describe('permissions', () => {
   it('builds navigation from API capabilities, not role names', () => {
@@ -96,7 +96,6 @@ describe('permissions', () => {
       'notifications',
       'users',
       'audit',
-      'cost',
     ]);
     expect(settingsSectionsFor(auditor).map((section) => section.id)).toEqual([
       'profile',
@@ -109,9 +108,9 @@ describe('permissions', () => {
     ]);
   });
 
-  // Issue #390: Cost view is the fifth pane and follows the prototype's role
-  // visibility (System Admin and Executive Leadership) via `view_cost`, which
-  // `config/permissions.yaml` grants to exactly those two roles.
+  // Issue #390: Cost view follows the prototype's role visibility — only
+  // Executive Leadership gets it via `view_cost`, which `config/permissions.yaml`
+  // grants to that role alone (not System Admin).
   it('shows the Cost view pane only where the API grants view_cost', () => {
     expect(settingsSectionsFor(executive).map((section) => section.id)).toEqual([
       'profile',
@@ -120,13 +119,19 @@ describe('permissions', () => {
     ]);
     expect(settingsSectionsFor(planner)).toHaveLength(2);
     expect(settingsSectionsFor(auditor)).toHaveLength(3);
+    expect(settingsSectionsFor(systemAdmin).map((section) => section.id)).toEqual([
+      'profile',
+      'notifications',
+      'users',
+      'audit',
+    ]);
     expect(settingsSectionsFor([]).map((section) => section.id)).toEqual([
       'profile',
       'notifications',
     ]);
 
     expect(canViewCost(executive)).toBe(true);
-    expect(canViewCost(systemAdmin)).toBe(true);
+    expect(canViewCost(systemAdmin)).toBe(false);
     expect(canViewCost(planner)).toBe(false);
     expect(canViewCost(auditor)).toBe(false);
     expect(canViewCost([])).toBe(false);
