@@ -333,6 +333,14 @@ export function PaneCost({ permissions }: PaneCostProps) {
 function DailySpendChart({ data }: { data: DailyPoint[] }) {
   if (data.length === 0) return <div className="h-24 rounded-md bg-subtle" />;
 
+  const values = data.map((point) => Number(point.cost_usd || 0));
+  // If nothing was spent this month, draw nothing (no degenerate axis,
+  // no zero labels, no zero-height bars). Matches user expectation:
+  // no data → nothing, data → bars.
+  if (values.every((value) => value === 0)) {
+    return <div className="h-24 rounded-md bg-subtle" />;
+  }
+
   const width = 640;
   const height = 220;
   const L = 52;
@@ -340,8 +348,7 @@ function DailySpendChart({ data }: { data: DailyPoint[] }) {
   const T = 28;
   const B = 32;
 
-  const values = data.map((point) => Number(point.cost_usd || 0));
-  const hi = Math.max(...values) * 1.15 || 1;
+  const hi = Math.max(...values) * 1.15;
   const y = (value: number) => T + (hi - value) * ((height - T - B) / hi);
   const barWidth = Math.min(64, ((width - L - R) / values.length) * 0.55);
   // Matches prototype charts.js `num(v,d)` and `tick()`: axis labels whole
