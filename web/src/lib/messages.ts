@@ -412,6 +412,7 @@ export const messages = {
       readOnly: 'Read only. Entries can’t be edited or deleted.',
       search: 'Search actor, resource or detail',
       action: 'Action',
+      actionAll: 'All actions',
       tableActor: 'Actor',
       tableAction: 'Action',
       tableResource: 'Resource',

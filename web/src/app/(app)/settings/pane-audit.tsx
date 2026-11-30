@@ -60,10 +60,15 @@ async function fetchAuditActions(): Promise<string[]> {
 function timestamp(value: string): string {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
-  return new Intl.DateTimeFormat(undefined, {
+  // Prototype prints `18 Nov 2026, 10:42`: en-GB date, then the time, in UTC
+  // (the audit log stores instants, never local wall time).
+  return new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
     timeZone: 'UTC',
   }).format(parsed);
 }
@@ -152,8 +157,13 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
         <label className="sr-only" htmlFor="audit-search">
           {messages.settings.audit.search}
         </label>
+        {/* `input` is the prototype's own class: `.fl .input` sizes both
+            controls (36px/260px wide on desktop, full width and 44px with
+            16px text at 900px and down). Without it the shared component's
+            `w-full` stacks the row. */}
         <Input
           id="audit-search"
+          className="input"
           placeholder={messages.settings.audit.search}
           value={query}
           onChange={(e) => {
@@ -166,13 +176,14 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
         </label>
         <Select
           id="audit-action"
+          className="input"
           value={action}
           onValueChange={(value) => {
             setAction(value);
             setLoading(true);
           }}
         >
-          <option value="">{messages.settings.audit.action}</option>
+          <option value="">{messages.settings.audit.actionAll}</option>
           {actionOptions.map((option) => (
             <option key={option} value={option}>
               {option}
@@ -215,7 +226,12 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
                     {entry.detail_display_text}
                   </td>
                   <td
-                    className="whitespace-nowrap"
+                    // Prototype: `<td style="white-space:nowrap">`. An inline
+                    // style is required, not the `whitespace-nowrap` utility:
+                    // at 640px and down the unlayered `.tw.cards td` rule
+                    // outranks Tailwind's layered utility and would wrap the
+                    // date back onto a second line.
+                    style={{ whiteSpace: 'nowrap' }}
                     data-l={messages.settings.audit.tableTimestamp}
                   >
                     {timestamp(entry.created_at)}
@@ -228,8 +244,11 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
       </div>
 
       <div className="actions" style={{ justifyContent: 'center' }}>
+        {/* Prototype: `<button class="btn sm">` — 32px/13px on desktop,
+            40px at 900px and down, which is Button's `sm` size. */}
         <Button
           variant="secondary"
+          size="sm"
           onClick={() => void loadMore()}
           disabled={!nextCursor || loading}
         >

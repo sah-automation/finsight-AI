@@ -663,7 +663,15 @@
   padding: 4px;
 }
 
-/* Filter row (audit search + action filter) */
+/* Filter row (audit search + action filter).
+   Prototype/settings.html declares these inline:
+   `.fl{display:flex;gap:var(--s2);flex-wrap:wrap}` and
+   `.fl .input{width:auto;height:36px;max-width:260px}`, then at 900px and
+   down `.fl .input{width:100%!important;max-width:none!important}` with
+   `.input{height:44px!important;font-size:16px!important}`.
+   These rules stay unlayered on purpose: they outrank Tailwind's utility
+   layer, so the shared Input/Select classes (h-11, w-full, min-h-11,
+   text-sm) cannot disagree with the prototype at either breakpoint. */
 .fl {
   display: flex;
   gap: var(--s2);
@@ -671,8 +679,19 @@
 }
 .fl .input {
   width: auto;
+  min-height: 36px;
   height: 36px;
   max-width: 260px;
+  font-size: 14px;
+}
+@media (max-width: 900px) {
+  .fl .input {
+    width: 100%;
+    min-height: 44px;
+    height: 44px;
+    max-width: none;
+    font-size: 16px;
+  }
 }
 
 /* Saved indicator */
