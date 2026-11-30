@@ -47,7 +47,7 @@ const auditor = [
   'kpi_view',
   'kpi_export',
 ];
-const systemAdmin = ['manage_settings', 'manage_users', 'view_audit_log', 'view_cost'];
+const systemAdmin = ['manage_settings', 'manage_users', 'view_audit_log', 'view_cost', 'view_documents'];
 
 describe('permissions', () => {
   it('builds navigation from API capabilities, not role names', () => {
@@ -72,7 +72,10 @@ describe('permissions', () => {
       'documents',
       'settings',
     ]);
-    expect(navigationFor(systemAdmin).map((item) => item.id)).toEqual(['settings']);
+    expect(navigationFor(systemAdmin).map((item) => item.id)).toEqual([
+      'documents',
+      'settings',
+    ]);
     expect(navigationFor([])).toEqual([]);
   });
 
@@ -151,14 +154,19 @@ describe('permissions', () => {
     expect(landingPath([])).toBe('/permission-denied');
   });
 
-  // Issue #388: the Documents page guard is `requirePageAccess(user,
-  // canViewDocuments(permissions))`, so a role without `read` is redirected to
-  // /permission-denied. System Admin holds no read capability.
-  it('denies the Documents page to System Admin and capability-free users', () => {
-    expect(canViewDocuments(systemAdmin)).toBe(false);
+  // System Admin holds view_documents (prototype: docs: true for all roles
+  // including admin) but no `read`, so they see Documents read-only and
+  // cannot Ask (canAsk still keys on `read` alone).
+  it('allows the Documents page to System Admin (read-only, no Ask)', () => {
+    expect(canViewDocuments(systemAdmin)).toBe(true);
     expect(canViewDocuments([])).toBe(false);
     expect(canViewDocuments(executive)).toBe(true);
     expect(canViewDocuments(planner)).toBe(true);
     expect(canViewDocuments(auditor)).toBe(true);
+  });
+
+  it('keeps System Admin from Asking (Ask still keys on read alone)', () => {
+    expect(canAsk(systemAdmin)).toBe(false);
+    expect(canAsk(executive)).toBe(true);
   });
 });

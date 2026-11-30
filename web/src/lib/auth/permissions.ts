@@ -22,7 +22,8 @@ export type PermissionAction =
   | 'chart_export'
   | 'kpi_view'
   | 'kpi_export'
-  | 'document_purge';
+  | 'document_purge'
+  | 'view_documents';
 
 export type NavigationId =
   | 'ask'
@@ -62,7 +63,7 @@ const navigation: readonly NavigationItem[] = [
   { id: 'ask', href: '/ask', requiredAction: 'read' },
   { id: 'dashboard', href: '/dashboard', requiredAction: 'dashboard_view' },
   { id: 'charts', href: '/charts', requiredAction: 'kpi_view' },
-  { id: 'documents', href: '/documents', requiredAction: 'read' },
+  { id: 'documents', href: '/documents', requiredAction: ['read', 'view_documents'] },
   { id: 'upload', href: '/upload', requiredAction: 'upload' },
   {
     id: 'settings',
@@ -101,7 +102,7 @@ export function canAsk(permissions: readonly string[]): boolean {
 }
 
 export function canViewDocuments(permissions: readonly string[]): boolean {
-  return hasPermission(permissions, 'read');
+  return hasPermission(permissions, ['read', 'view_documents']);
 }
 
 export function canUpload(permissions: readonly string[]): boolean {
