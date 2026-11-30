@@ -45,6 +45,42 @@ interface Table {
   headers: string[];
 }
 
+/** One control of the pane's `.fl` filter row: box model plus type metrics.
+    `offsetTop` is relative to the row (the app renders inside the shared
+    Shell, so an absolute y would differ by the mobile header offset). */
+interface ControlLook {
+  offsetTop: string;
+  height: string;
+  maxWidth: string;
+  fontSize: string;
+  /** The control spans the whole filter row (prototype at 900px and down). */
+  fullWidth: boolean;
+}
+
+/** How one table cell paints its value. */
+interface CellLook {
+  background: string;
+  fontSize: string;
+  lineHeight: string;
+  fontWeight: string;
+  color: string;
+  textAlign: string;
+  whiteSpace: string;
+  padding: string;
+}
+
+/** The mono action chip in the Action column. */
+interface ActLook {
+  present: boolean;
+  fontFamily: string;
+  fontSize: string;
+  fontWeight: string;
+  background: string;
+  padding: string;
+  borderRadius: string;
+  whiteSpace: string;
+}
+
 /** How one seat tile paints its "N of M" value. */
 interface SeatValue {
   align: string;
@@ -117,8 +153,30 @@ interface Snapshot {
   tables: Table[];
   hint: { text: string; display: string };
   lock: { present: boolean; text: string; size: string; color: string };
-  fl: { inputCount: number };
+  fl: {
+    inputCount: number;
+    display: string;
+    gap: string;
+    flexWrap: string;
+    /** The unfiltered option copy ("All actions", not "Action"). */
+    firstOption: string;
+    placeholder: string;
+    controls: ControlLook[];
+    /** Both controls share one row, side by side (prototype at desktop). */
+    inline: boolean;
+    /** Every control spans the row (prototype at 900px and down). */
+    stackedFullWidth: boolean;
+  };
   actions: { button: boolean; justify: string };
+  /** Audit pane only: the table's cells, the action chip, the timestamp shape
+      and the Show more button. `null` on the other panes so their diffs stay
+      about their own content. */
+  headerCells: CellLook[] | null;
+  cells: CellLook[] | null;
+  act: ActLook | null;
+  /** `12 Oct 2026, 09:00` — date and time, as the prototype prints it. */
+  timestampShaped: boolean | null;
+  showMore: { present: boolean; height: string; fontSize: string } | null;
 }
 
 /**
@@ -231,10 +289,85 @@ function collect(paneId: string): Snapshot {
   const lockStyle = cs(lock);
 
   const fl = q(`#${paneId} .fl`);
+  const flStyle = cs(fl);
+  const flRect = fl?.getBoundingClientRect() ?? null;
   const flInputs = fl ? within(fl, 'input, select') : [];
+  const controls: ControlLook[] = flInputs.map((el) => {
+    const r = el.getBoundingClientRect();
+    const s = cs(el);
+    return {
+      // Relative to the row: the app renders inside the shared Shell, so an
+      // absolute y would differ by the mobile header offset.
+      offsetTop: flRect ? String(Math.round(r.top - flRect.top)) : 'missing',
+      height: String(Math.round(r.height)),
+      maxWidth: s?.maxWidth ?? 'missing',
+      fontSize: s?.fontSize ?? 'missing',
+      fullWidth: flRect ? r.width >= flRect.width - 1 : false,
+    };
+  });
+  const offsetTops = controls.map((control) => control.offsetTop);
+  const flSelect = fl?.querySelector('select') ?? null;
+  const flInput = fl?.querySelector('input') ?? null;
+
   const actions = q(`#${paneId} .actions`);
   const actionsStyle = cs(actions);
   const actionsButton = actions?.querySelector('button');
+
+  /* ---- Audit table: cell paint, action chip, timestamp shape, Show more ----
+     Scoped to the audit pane so the other panes' diffs stay about their own
+     content: their tables have different columns and no `.act` chip. */
+  const auditTable = paneId === 'audit' ? paneTable : null;
+  const auditRow = auditTable ? within(auditTable, 'tbody tr')[0] ?? null : null;
+  const cellLook = (el: Element | null): CellLook | null => {
+    const s = cs(el);
+    if (!el || !s) return null;
+    return {
+      background: s.backgroundColor,
+      fontSize: s.fontSize,
+      lineHeight: s.lineHeight,
+      fontWeight: s.fontWeight,
+      color: s.color,
+      textAlign: s.textAlign,
+      whiteSpace: s.whiteSpace,
+      padding: pad(el),
+    };
+  };
+  const cellLooks = (els: Element[]): CellLook[] =>
+    els.map((el) => cellLook(el)).filter((look): look is CellLook => look !== null);
+  const headerCells = auditTable ? cellLooks(within(auditTable, 'thead th')) : null;
+  const cells = auditRow ? cellLooks(Array.from(auditRow.children)) : null;
+  const actEl = auditRow?.querySelector('.act') ?? null;
+  const actStyle = cs(actEl);
+  const act: ActLook =
+    actEl && actStyle
+      ? {
+          present: true,
+          // The two documents declare the same stack with different comma
+          // spacing, so compare the families, not the punctuation.
+          fontFamily: (actStyle.fontFamily || '')
+            .split(',')
+            .map((family) => family.trim().toLowerCase())
+            .join(','),
+          fontSize: actStyle.fontSize,
+          fontWeight: actStyle.fontWeight,
+          background: actStyle.backgroundColor,
+          padding: pad(actEl),
+          borderRadius: actStyle.borderTopLeftRadius,
+          whiteSpace: actStyle.whiteSpace,
+        }
+      : {
+          present: false,
+          fontFamily: 'missing',
+          fontSize: 'missing',
+          fontWeight: 'missing',
+          background: 'missing',
+          padding: 'missing',
+          borderRadius: 'missing',
+          whiteSpace: 'missing',
+        };
+  const timestampText = auditRow?.children[4]?.textContent?.trim() ?? '';
+  const showMoreButton = actionsButton ?? null;
+  const showMoreStyle = cs(showMoreButton);
 
   const dRaw = d?.textContent?.trim() ?? '';
   // Normalise the live user count out of the description so only the static
@@ -319,11 +452,39 @@ function collect(paneId: string): Snapshot {
       size: lockStyle?.fontSize ?? 'missing',
       color: lockStyle?.color ?? 'missing',
     },
-    fl: { inputCount: flInputs.length },
+    fl: {
+      inputCount: flInputs.length,
+      display: flStyle?.display ?? 'missing',
+      gap: flStyle?.gap ?? 'missing',
+      flexWrap: flStyle?.flexWrap ?? 'missing',
+      // The unfiltered option copy ("All actions", not "Action").
+      firstOption: flSelect?.querySelector('option')?.textContent?.trim() ?? 'missing',
+      placeholder: flInput?.getAttribute('placeholder') ?? 'missing',
+      controls,
+      // Both controls share one row, side by side (prototype at desktop).
+      inline: controls.length > 1 && offsetTops.every((top) => top === offsetTops[0]),
+      // Every control spans the row (prototype at 900px and down).
+      stackedFullWidth: controls.length > 0 && controls.every((c) => c.fullWidth),
+    },
     actions: {
       button: !!actionsButton,
       justify: actionsStyle?.justifyContent ?? 'missing',
     },
+    headerCells,
+    cells,
+    act,
+    // `12 Oct 2026, 09:00` — date and time, as the prototype prints it.
+    timestampShaped: auditRow
+      ? /^\d{1,2} [A-Za-z]{3} \d{4}, \d{2}:\d{2}$/.test(timestampText)
+      : null,
+    showMore: paneId === 'audit' && showMoreButton
+      ? {
+          // The prototype hides the button once every row fits on screen.
+          present: !showMoreButton.classList.contains('hidden'),
+          height: String(Math.round(showMoreButton.getBoundingClientRect().height)),
+          fontSize: showMoreStyle?.fontSize ?? 'missing',
+        }
+      : null,
   };
 }
 
@@ -634,6 +795,75 @@ function diff<T>(proto: T, app: T): string[] {
   return mismatches;
 }
 
+/* ==========================================================================
+   Settings navigation — prototype `route()` in settings.html marks BOTH the
+   sidebar group (`.subs a`) and the sticky tab strip (`#sub a`) from
+   `location.hash`, so the selected sub-page carries `aria-current` and paints
+   `--bg-subtle`. The app renders the same two lists in different containers
+   (the sidebar `<ul>` has no `.subs` class), so anchors are keyed by their
+   hash target instead of by a shared ancestor selector.
+   ========================================================================== */
+
+interface NavLinkLook {
+  current: boolean;
+  background: string;
+  color: string;
+  weight: string;
+}
+
+interface NavLook {
+  /** Keyed `sidebar:Profile`, `tabs:Profile`, … */
+  links: Record<string, NavLinkLook>;
+}
+
+/** Self-contained: runs inside both documents (see `collect`). */
+function collectNav(): NavLook {
+  // Inlined: `page.evaluate` serialises this function's source, so it cannot
+  // close over the module scope.
+  const paneIds = ['profile', 'notifications', 'users', 'audit', 'cost'];
+  const links: Record<string, NavLinkLook> = {};
+  const anchors = Array.from(document.querySelectorAll('a[href*="#"]'));
+  for (const anchor of anchors) {
+    const href = anchor.getAttribute('href') ?? '';
+    const hash = href.slice(href.indexOf('#') + 1);
+    if (!paneIds.includes(hash)) continue;
+    const style = getComputedStyle(anchor);
+    const kind = anchor.closest('.sub') ? 'tabs' : 'sidebar';
+    links[`${kind}:${anchor.textContent?.trim() ?? ''}`] = {
+      current: anchor.hasAttribute('aria-current'),
+      background: style.backgroundColor,
+      color: style.color,
+      weight: style.fontWeight,
+    };
+  }
+  return { links };
+}
+
+/** Reads the prototype's navigation with the `id` pane selected. */
+async function readPrototypeNav(page: Page, id: string): Promise<NavLook> {
+  await page.addInitScript(() => {
+    try {
+      sessionStorage.setItem('fs_role', 'admin');
+    } catch {
+      /* file:// may block storage */
+    }
+  });
+  await page.goto(`file://${path.join(PROTO_DIR, 'settings.html')}#${id}`);
+  await expect(page.locator(`#${id}.pane`)).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(200);
+  return page.evaluate(collectNav);
+}
+
+/** Reads the app's navigation with the `id` pane selected. */
+async function readAppNav(page: Page, id: string): Promise<NavLook> {
+  await stubPane(page, id);
+  await page.goto(`${BASE_URL}/settings#${id}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  await waitPaneReady(page, id);
+  return page.evaluate(collectNav);
+}
+
 test.describe('Settings pane parity with prototype/settings.html', () => {
   for (const { id, hash } of PANES) {
     test(`${id} pane structure, styles and copy match the prototype`, async ({
@@ -686,6 +916,24 @@ test.describe('Settings pane parity with prototype/settings.html', () => {
           expect(num).toMatch(/^\d+ of \d+$/);
         }
       }
+    });
+  }
+});
+
+test.describe('Settings navigation parity with prototype/settings.html', () => {
+  for (const id of ['profile', 'users', 'audit']) {
+    test(`the sidebar group and the tab strip mark ${id} selected like the prototype`, async ({
+      page,
+    }) => {
+      await signIn(page);
+      const proto = await readPrototypeNav(page, id);
+      const app = await readAppNav(page, id);
+
+      expect(Object.keys(proto.links), 'both lists carry every section').toEqual(
+        Object.keys(app.links),
+      );
+      const mismatches = diff(proto, app);
+      expect(mismatches, mismatches.join('\n')).toEqual([]);
     });
   }
 });
@@ -1006,7 +1254,7 @@ test.describe('Settings audit log API integration', () => {
     await expect(rows.first()).toContainText('Priya Nair');
     await expect(rows.first()).toContainText('Q3 Management Report');
     await expect(rows.first()).toContainText('Uploaded version 2 (48 pages)');
-    await expect(rows.first()).toContainText('Oct 12, 2026');
+    await expect(rows.first()).toContainText('12 Oct 2026, 09:00');
 
     const actionOptions = page.locator('#audit-action option');
     await expect(actionOptions).toContainText(['document.uploaded', 'user.invited']);
