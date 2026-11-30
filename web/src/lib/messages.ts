@@ -463,6 +463,8 @@ export const messages = {
       tableUsedFor: 'Used for',
       tableCalls: 'Calls',
       tableTokens: 'Tokens in / out',
+      tableDay: 'Day',
+      tableUsd: 'USD',
     },
   },
   dashboard: {

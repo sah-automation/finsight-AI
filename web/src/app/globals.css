@@ -906,6 +906,18 @@
 .tw tr:last-child td {
   border-bottom: 0;
 }
+/* Numeric alignment inside tables: `.tw td` / `.fig td` set `text-align: left`
+   with higher specificity than the `.num` utility, so numeric cells were
+   left-aligned instead of right-aligned. Match the prototype's inline
+   `style="text-align:right"` on numeric columns. */
+.tw td.num,
+.fig td.num {
+  text-align: right;
+}
+.tw th.text-right,
+.fig th.text-right {
+  text-align: right;
+}
 td.c,
 th.c {
   text-align: center;

@@ -90,6 +90,7 @@ export function PaneCost({ permissions }: PaneCostProps) {
   const [data, setData] = useState<CostData | null>(null);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<string | null>(null);
+  const [view, setView] = useState<'chart' | 'table'>('chart');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -138,7 +139,8 @@ export function PaneCost({ permissions }: PaneCostProps) {
         </label>
         <select
           id="cost-month"
-          className="input w-auto"
+          className="input"
+          style={{ width: 'auto' }}
           value={month}
           onChange={(event) => setMonth(event.target.value)}
         >
@@ -214,9 +216,34 @@ export function PaneCost({ permissions }: PaneCostProps) {
             <b>{messages.settings.cost.spendPerDay}</b>
             <span>{messages.settings.cost.spendPerDaySub}</span>
           </div>
+          <div className="fa">
+            <div
+              className="seg2"
+              role="group"
+              aria-label={messages.charts.chartOrTable}
+            >
+              <button
+                data-v="chart"
+                aria-pressed={view === 'chart'}
+                onClick={() => setView('chart')}
+              >
+                {messages.charts.chart}
+              </button>
+              <button
+                data-v="table"
+                aria-pressed={view === 'table'}
+                onClick={() => setView('table')}
+              >
+                {messages.charts.table}
+              </button>
+            </div>
+          </div>
         </div>
-        <div className="cv">
+        <div className={`cv${view === 'table' ? ' hidden' : ''}`}>
           <DailySpendChart data={daily} />
+        </div>
+        <div className={`ct${view === 'table' ? '' : ' hidden'}`}>
+          <DailySpendTable data={daily} />
         </div>
         <figcaption>{messages.settings.cost.costsAreEstimates}</figcaption>
       </div>
@@ -388,5 +415,33 @@ function DailySpendChart({ data }: { data: DailyPoint[] }) {
         );
       })}
     </svg>
+  );
+}
+
+function DailySpendTable({ data }: { data: DailyPoint[] }) {
+  if (data.length === 0) return <div className="h-24 rounded-md bg-subtle" />;
+  return (
+    <div className="fig">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{messages.settings.cost.tableDay}</th>
+            <th scope="col" className="text-right">
+              {messages.settings.cost.tableUsd}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.map((point, index) => (
+            <tr key={point.date}>
+              <td>{String(index + 1)}</td>
+              <td className="num text-right">
+                {Number(point.cost_usd || 0).toFixed(2)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
