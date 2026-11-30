@@ -78,6 +78,14 @@ metering:
   billing_export_bucket: "finsight-dev-billing-exports"
   billing_export_prefix: "billing"
 
+access:
+  seat_limit: 20
+  role_limits:
+    executive_leadership: 5
+    corporate_finance_planners: 5
+    audit_compliance: 4
+    system_admin: 4
+
 observability:
   log_level: "DEBUG"
   trace_sample_rate: 1.0

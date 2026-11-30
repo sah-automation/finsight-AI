@@ -24,8 +24,6 @@ import path from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const PROTO_DIR = path.join(__dirname, '..', '..', 'prototype');
-// Must be `localhost`, not `127.0.0.1`: only `localhost` hydrates.
-const BASE_URL = `http://localhost:${process.env.SNAPSHOT_PORT ?? 3000}`;
 
 const PANES: { id: string; hash: string }[] = [
   { id: 'users', hash: '#users' },
@@ -510,7 +508,7 @@ async function signIn(
   password = 'YourPassword123!', // pragma: allowlist secret
 ): Promise<void> {
   await page.context().clearCookies();
-  await page.goto(`${BASE_URL}/sign-in`);
+  await page.goto('/sign-in');
   await page.getByLabel('Work email').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -760,7 +758,7 @@ async function waitPaneReady(page: Page, id: string): Promise<void> {
 /** Reads the app's own pane at the current viewport. */
 async function readApp(page: Page, id: string, hash: string): Promise<Snapshot> {
   await stubPane(page, id);
-  await page.goto(`${BASE_URL}/settings${hash}`);
+  await page.goto(`/settings${hash}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   await expect(page.locator(`#${id}.pane.on`)).toBeVisible();
   await waitPaneReady(page, id);
@@ -875,7 +873,7 @@ async function readPrototypeNav(page: Page, id: string): Promise<NavLook> {
 /** Reads the app's navigation with the `id` pane selected. */
 async function readAppNav(page: Page, id: string): Promise<NavLook> {
   await stubPane(page, id);
-  await page.goto(`${BASE_URL}/settings#${id}`);
+  await page.goto(`/settings#${id}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   await waitPaneReady(page, id);
   return page.evaluate(collectNav);
@@ -917,7 +915,7 @@ test.describe('Settings pane parity with prototype/settings.html', () => {
     test(`${id} pane behaves like the prototype`, async ({ page }) => {
       await signIn(page);
       await stubPane(page, id);
-      await page.goto(`${BASE_URL}/settings${hash}`);
+      await page.goto(`/settings${hash}`);
       await waitPaneReady(page, id);
 
       // The `.ph` header row shows the pane title and description.
@@ -1128,7 +1126,7 @@ test.describe('Settings users row menu parity', () => {
     // loses that race and the pane falls back to dev-mock rows.
     await stubPane(page, 'users');
     await signIn(page);
-    await page.goto(`${BASE_URL}/settings#users`);
+    await page.goto('/settings#users');
     await waitPaneReady(page, 'users');
     const app = await page.evaluate(collectMenu);
 
@@ -1142,7 +1140,7 @@ test.describe('Settings users row menu parity', () => {
     // loses that race and the pane falls back to dev-mock rows.
     await stubPane(page, 'users');
     await signIn(page);
-    await page.goto(`${BASE_URL}/settings#users`);
+    await page.goto('/settings#users');
     await waitPaneReady(page, 'users');
 
     await openRowMenu(page, 'alice@example.com');
@@ -1162,7 +1160,7 @@ test.describe('Settings users row menu parity', () => {
     // loses that race and the pane falls back to dev-mock rows.
     await stubPane(page, 'users');
     await signIn(page);
-    await page.goto(`${BASE_URL}/settings#users`);
+    await page.goto('/settings#users');
     await waitPaneReady(page, 'users');
 
     // carol@example.com is `required_not_setup` in the stub.
@@ -1264,7 +1262,7 @@ test.describe('Settings audit log API integration', () => {
     });
 
     await signIn(page);
-    await page.goto(`${BASE_URL}/settings#audit`);
+    await page.goto('/settings#audit');
     await expect(page.locator('#audit.pane.on')).toBeVisible();
     const rows = page.locator('#audit .tw tbody tr');
     await expect(rows).toHaveCount(2);
@@ -1311,7 +1309,7 @@ test.describe('Settings audit log API integration', () => {
 
   test('pane presence follows capabilities, not a role name in the component', async ({ page }) => {
     await signIn(page, 'auditor@testcompany.com', 'YourPassword123!'); // pragma: allowlist secret
-    await page.goto(`${BASE_URL}/settings#audit`);
+    await page.goto('/settings#audit');
     await expect(page.locator('#audit.pane')).toHaveCount(1);
     await expect(page.locator('#users')).toHaveCount(0);
     await expect(page.locator('#cost')).toHaveCount(0);
@@ -1319,7 +1317,7 @@ test.describe('Settings audit log API integration', () => {
     await expect(page.getByRole('link', { name: 'Cost view', exact: true })).toHaveCount(0);
 
     await signIn(page, 'manager@testcompany.com', 'YourPassword123!'); // pragma: allowlist secret
-    await page.goto(`${BASE_URL}/settings#users`);
+    await page.goto('/settings#users');
     await expect(page.locator('#users.pane')).toHaveCount(1);
     await expect(page.locator('#audit')).toHaveCount(0);
     await expect(page.locator('#cost')).toHaveCount(0);
@@ -1340,7 +1338,7 @@ test.describe('Settings cost view API integration', () => {
     });
 
     await signIn(page);
-    await page.goto(`${BASE_URL}/settings#cost`);
+    await page.goto('/settings#cost');
 
     const select = page.locator('#cost-month');
     await expect(select.locator('option')).toHaveCount(2);
@@ -1485,7 +1483,7 @@ test.describe('Settings users API integration', () => {
     });
 
     await signIn(page);
-    await page.goto(`${BASE_URL}/settings#users`);
+    await page.goto('/settings#users');
     await expect(page.locator('#users tbody tr')).toHaveCount(3, { timeout: 15_000 });
     await expect(page.locator('#users .ph .d')).toHaveText('3 of 10 users');
     const auditSeat = page.locator('#users .seats .seat').filter({ hasText: 'Audit & Compliance' });
@@ -1525,7 +1523,7 @@ test.describe('Settings users API integration', () => {
     });
 
     await signIn(page);
-    await page.goto(`${BASE_URL}/settings#users`);
+    await page.goto('/settings#users');
     await expect(page.locator('#users tbody tr')).toHaveCount(1, { timeout: 15_000 });
     await page.getByRole('button', { name: 'Invite user' }).click();
     const dialog = page.getByRole('dialog');
@@ -1618,7 +1616,7 @@ test.describe('Settings users API integration', () => {
     });
 
     await signIn(page);
-    await page.goto(`${BASE_URL}/settings#users`);
+    await page.goto('/settings#users');
     await expect(page.locator('#users tbody tr')).toHaveCount(3, { timeout: 15_000 });
     await expect(
       page.locator('#users p.hint').filter({ hasText: 'Role changes take effect' }),
@@ -1691,7 +1689,7 @@ test.describe('Settings users API integration', () => {
     });
 
     await signIn(page);
-    await page.goto(`${BASE_URL}/settings#users`);
+    await page.goto('/settings#users');
     await expect(page.locator('#users tbody tr')).toHaveCount(2, { timeout: 15_000 });
     await openRowMenu(page, 'carol@example.com');
     await page.getByRole('menuitem', { name: 'Resend invite' }).click();
@@ -2117,7 +2115,7 @@ interface RolePaneExpectation {
 
 async function expectRolePanes(page: Page, expectation: RolePaneExpectation): Promise<void> {
   await signIn(page, expectation.email, 'YourPassword123!'); // pragma: allowlist secret
-  await page.goto(`${BASE_URL}/settings`);
+  await page.goto('/settings');
   await expect(page.locator(`${expectation.visiblePane}.pane`)).toHaveCount(1);
   for (const pane of expectation.hiddenPanes) {
     await expect(page.locator(pane)).toHaveCount(0);
