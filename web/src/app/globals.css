@@ -438,6 +438,8 @@
   gap: 2px;
   margin-bottom: var(--s4);
   overflow: auto;
+  /* iOS Safari needs this for touch scrolling inside overflow containers */
+  -webkit-overflow-scrolling: touch;
 }
 .sub a {
   height: 36px;
