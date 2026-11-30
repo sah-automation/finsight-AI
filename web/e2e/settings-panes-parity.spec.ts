@@ -45,6 +45,49 @@ interface Table {
   headers: string[];
 }
 
+/** How one seat tile paints its "N of M" value. */
+interface SeatValue {
+  align: string;
+  weight: string;
+  size: string;
+  line: string;
+  display: string;
+}
+
+/** The MFA policy card: title weight, row/column direction and the switch. */
+interface MfaCard {
+  pad: string;
+  titleWeight: string;
+  direction: string;
+  swChecked: string;
+  swSize: string;
+}
+
+/** Phone-card collapse of a 4+ column table (UI_STANDARDS §11 ResponsiveTable). */
+interface PhoneCards {
+  table: string;
+  tbody: string;
+  thead: string;
+  row: string;
+  cell: string;
+  /** `data-l` labels on the body cells after the title cell, empty when the
+      table is not collapsed to cards at this width. */
+  labels: string[];
+}
+
+/** MFA column presentation: every cell a badge, and the distinct badge tones. */
+interface MfaColumn {
+  allBadges: boolean;
+  tones: string[];
+}
+
+/** The "You" badge on the current user's row. */
+interface YouBadge {
+  present: boolean;
+  bg: string;
+  color: string;
+}
+
 /** The measurements both documents must agree on, per pane. */
 interface Snapshot {
   pane: { box: Box | null; visibleChildren: number };
@@ -62,8 +105,12 @@ interface Snapshot {
     gap: string;
     count: number;
     labels: string[];
+    values: SeatValue[];
   };
-  mfaCard: { pad: string };
+  mfaCard: MfaCard;
+  phoneCards: PhoneCards;
+  mfaColumn: MfaColumn;
+  youBadge: YouBadge;
   budgetCard: { label: string; value: string };
   fcard: { present: boolean; pad: string; caption: string };
   h3s: string[];
@@ -114,6 +161,11 @@ function collect(paneId: string): Snapshot {
   const seatEls = all(`#${paneId} .seats .seat`);
 
   const mfaCard = q(`#${paneId} .pol`)?.closest('.card');
+  const pol = q(`#${paneId} .pol`);
+  const polStyle = cs(pol);
+  const polTitle = cs(pol?.querySelector('b') ?? null);
+  const sw = pol?.querySelector('.sw') ?? null;
+  const swRect = sw?.getBoundingClientRect();
   const budgetCard = q(`#${paneId} .card`);
   const budgetLabel = budgetCard?.querySelector('b');
   const budgetValue = budgetCard?.querySelector('.num');
@@ -127,6 +179,44 @@ function collect(paneId: string): Snapshot {
     const headers = within(t, 'thead th');
     return { cols: headers.length, headers: headers.map((th) => th.textContent?.trim() ?? '') };
   });
+
+  /* ---- Phone cards, MFA column and the You badge (users pane) ---- */
+  const paneTable = q(`#${paneId} .tw table`);
+  const headCells = paneTable ? within(paneTable, 'thead th') : [];
+  const bodyRows = paneTable ? within(paneTable, 'tbody tr') : [];
+  const mfaIndex = headCells.findIndex((th) => th.textContent?.trim() === 'MFA');
+  const mfaCells =
+    mfaIndex >= 0
+      ? bodyRows.map((row) => row.children[mfaIndex]).filter((cell): cell is Element => !!cell)
+      : [];
+  const mfaBadges = mfaCells
+    .map((cell) => cell.querySelector('.badge'))
+    .filter((badge): badge is Element => !!badge);
+  const tones = [
+    ...new Set(
+      mfaBadges.map((badge) => {
+        const style = cs(badge);
+        return style ? `${style.backgroundColor}|${style.color}` : 'missing';
+      }),
+    ),
+  ].sort();
+
+  const firstRow = bodyRows[0] ?? null;
+  const phoneCards: PhoneCards = {
+    table: cs(paneTable)?.display ?? 'missing',
+    tbody: cs(paneTable?.querySelector('tbody') ?? null)?.display ?? 'missing',
+    thead: cs(paneTable?.querySelector('thead') ?? null)?.display ?? 'missing',
+    row: cs(firstRow)?.display ?? 'missing',
+    cell: cs(firstRow?.children[0] ?? null)?.display ?? 'missing',
+    labels: firstRow
+      ? Array.from(firstRow.children)
+          .slice(1)
+          .map((cell) => cell.getAttribute('data-l') ?? '')
+      : [],
+  };
+
+  const youEl = q(`#${paneId} td.u .badge`);
+  const youStyle = cs(youEl);
 
   const hint = q(`#${paneId} p.hint`);
   const hintStyle = cs(hint);
@@ -175,8 +265,36 @@ function collect(paneId: string): Snapshot {
           .join('')
           .trim();
       }),
+      values: seatEls.map((s) => {
+        const style = cs(s.querySelector('b'));
+        return style
+          ? {
+              align: style.textAlign,
+              weight: style.fontWeight,
+              size: style.fontSize,
+              line: style.lineHeight,
+              display: style.display,
+            }
+          : { align: 'missing', weight: 'missing', size: 'missing', line: 'missing', display: 'missing' };
+      }),
     },
-    mfaCard: { pad: pad(mfaCard ?? null) },
+    mfaCard: {
+      pad: pad(mfaCard ?? null),
+      titleWeight: polTitle?.fontWeight ?? 'missing',
+      direction: polStyle?.flexDirection ?? 'missing',
+      swChecked: sw?.getAttribute('aria-checked') ?? 'missing',
+      swSize: swRect ? `${Math.round(swRect.width)}x${Math.round(swRect.height)}` : 'missing',
+    },
+    phoneCards,
+    mfaColumn: {
+      allBadges: mfaCells.length > 0 && mfaBadges.length === mfaCells.length,
+      tones,
+    },
+    youBadge: {
+      present: !!youEl,
+      bg: youStyle?.backgroundColor ?? 'missing',
+      color: youStyle?.color ?? 'missing',
+    },
     budgetCard: {
       label: budgetLabel?.textContent?.trim() ?? 'missing',
       // Normalise monetary amounts out so only the static "USD N of N" form is compared.
@@ -485,7 +603,7 @@ async function readApp(page: Page, id: string, hash: string): Promise<Snapshot> 
 }
 
 /** Diffs two snapshots and returns one line per mismatch. */
-function diff(proto: Snapshot, app: Snapshot): string[] {
+function diff<T>(proto: T, app: T): string[] {
   const mismatches: string[] = [];
   const walk = (prefix: string, p: unknown, a: unknown): void => {
     if (p === null || a === null || typeof p !== 'object' || typeof a !== 'object') {
@@ -566,6 +684,213 @@ test.describe('Settings pane parity with prototype/settings.html', () => {
       }
     });
   }
+});
+
+/* ==========================================================================
+   Row menu (the three-dot popup) — prototype `menu()` in settings.html.
+   The prototype paints ONE body-level `position: fixed` popup, 4px under the
+   trigger and anchored `left: max(8, trigger.right - 190)`, so the table's
+   `overflow: auto` can never clip it. This reads the same popup from both
+   documents, once per table row, and folds the readings into one shape — the
+   row counts differ because permanent Delete is an accepted deviation.
+   ========================================================================== */
+
+interface MenuLook {
+  present: boolean;
+  position: string;
+  minWidth: string;
+  radius: string;
+  pad: string;
+  shadow: string;
+  itemPad: string;
+  itemRadius: string;
+  itemWeight: string;
+  /** Sorted unique per-row counts of disabled items, read from the popup
+      itself (prototype paints it body-level): Reset MFA is disabled until the
+      account has MFA on (prototype `menu()`), so a document that disables
+      nothing or disables everything disagrees with the prototype. */
+  disabledCounts: number[];
+  /** Every row's popup sits exactly 4px under its trigger, left = max(8, right-190). */
+  placedAtTrigger: boolean;
+  /** True when an overflow ancestor (or the viewport) cuts the popup off. */
+  clipped: boolean;
+}
+
+/** Self-contained: runs inside both documents (see `collect`). */
+async function collectMenu(): Promise<MenuLook> {
+  const styleOf = (el: Element | null): CSSStyleDeclaration | null =>
+    el ? getComputedStyle(el) : null;
+  const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
+
+  const rows = Array.from(document.querySelectorAll('#users tbody tr'));
+  const disabledCounts = new Set<number>();
+  let present = false;
+  let menuLook: MenuLook | null = null;
+  let placedAtTrigger = true;
+  let clipped = false;
+
+  for (const row of rows) {
+    const trigger = row.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+    if (!trigger) continue;
+    trigger.click();
+    await tick();
+
+    const open = document.querySelector('[role="menu"]');
+    if (!open) continue;
+    present = true;
+
+    if (!menuLook) {
+      const menuStyle = styleOf(open);
+      const itemStyle = styleOf(open.querySelector('[role="menuitem"]'));
+      menuLook = {
+        present: true,
+        position: menuStyle?.position ?? 'missing',
+        minWidth: menuStyle?.minWidth ?? 'missing',
+        radius: menuStyle?.borderRadius ?? 'missing',
+        pad: menuStyle
+          ? `${menuStyle.paddingTop} ${menuStyle.paddingRight} ${menuStyle.paddingBottom} ${menuStyle.paddingLeft}`
+          : 'missing',
+        shadow: menuStyle?.boxShadow ?? 'missing',
+        itemPad: itemStyle
+          ? `${itemStyle.paddingTop} ${itemStyle.paddingRight} ${itemStyle.paddingBottom} ${itemStyle.paddingLeft}`
+          : 'missing',
+        itemRadius: itemStyle?.borderRadius ?? 'missing',
+        itemWeight: itemStyle?.fontWeight ?? 'missing',
+        disabledCounts: [],
+        placedAtTrigger: true,
+        clipped: false,
+      };
+    }
+
+    const menuRect = open.getBoundingClientRect();
+    const triggerRect = trigger.getBoundingClientRect();
+    const openStyle = styleOf(open);
+    disabledCounts.add(open.querySelectorAll('[role="menuitem"][disabled]').length);
+
+    if (
+      Math.round(menuRect.top - triggerRect.bottom) !== 4 ||
+      Math.round(menuRect.left) !== Math.max(8, Math.round(triggerRect.right) - 190)
+    ) {
+      placedAtTrigger = false;
+    }
+
+    if (openStyle?.position === 'fixed') {
+      if (
+        menuRect.left < 0 ||
+        menuRect.top < 0 ||
+        menuRect.right > window.innerWidth ||
+        menuRect.bottom > window.innerHeight
+      ) {
+        clipped = true;
+      }
+    } else {
+      let ancestor = open.parentElement;
+      while (ancestor) {
+        const ancestorStyle = styleOf(ancestor);
+        if (
+          ancestorStyle &&
+          (ancestorStyle.overflowX !== 'visible' || ancestorStyle.overflowY !== 'visible')
+        ) {
+          const ancestorRect = ancestor.getBoundingClientRect();
+          if (
+            menuRect.bottom > ancestorRect.bottom + 0.5 ||
+            menuRect.top < ancestorRect.top - 0.5 ||
+            menuRect.right > ancestorRect.right + 0.5 ||
+            menuRect.left < ancestorRect.left - 0.5
+          ) {
+            clipped = true;
+          }
+        }
+        ancestor = ancestor.parentElement;
+      }
+    }
+  }
+
+  return {
+    present: menuLook ? present : false,
+    position: menuLook?.position ?? 'missing',
+    minWidth: menuLook?.minWidth ?? 'missing',
+    radius: menuLook?.radius ?? 'missing',
+    pad: menuLook?.pad ?? 'missing',
+    shadow: menuLook?.shadow ?? 'missing',
+    itemPad: menuLook?.itemPad ?? 'missing',
+    itemRadius: menuLook?.itemRadius ?? 'missing',
+    itemWeight: menuLook?.itemWeight ?? 'missing',
+    disabledCounts: [...disabledCounts].sort((a, b) => a - b),
+    placedAtTrigger,
+    clipped,
+  };
+}
+
+test.describe('Settings users row menu parity', () => {
+  test('the three-dot popup matches the prototype design, placement and clipping', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      try {
+        sessionStorage.setItem('fs_role', 'admin');
+      } catch {
+        /* file:// may block storage */
+      }
+    });
+    await page.goto(`file://${path.join(PROTO_DIR, 'settings.html')}#users`);
+    await expect(page.locator('#users.pane')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(200);
+    const proto = await page.evaluate(collectMenu);
+
+    // The stub must register before sign-in: sign-in lands on /settings and
+    // the pane fetches during hydration, so a route registered afterwards
+    // loses that race and the pane falls back to dev-mock rows.
+    await stubPane(page, 'users');
+    await signIn(page);
+    await page.goto(`${BASE_URL}/settings#users`);
+    await waitPaneReady(page, 'users');
+    const app = await page.evaluate(collectMenu);
+
+    const mismatches = diff(proto, app);
+    expect(mismatches, mismatches.join('\n')).toEqual([]);
+  });
+
+  test('the popup closes on an outside click and on Escape', async ({ page }) => {
+    // The stub must register before sign-in: sign-in lands on /settings and
+    // the pane fetches during hydration, so a route registered afterwards
+    // loses that race and the pane falls back to dev-mock rows.
+    await stubPane(page, 'users');
+    await signIn(page);
+    await page.goto(`${BASE_URL}/settings#users`);
+    await waitPaneReady(page, 'users');
+
+    await openRowMenu(page, 'alice@example.com');
+    await expect(page.getByRole('menu')).toBeVisible();
+    await page.locator('#users .ph h2').click();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+
+    await openRowMenu(page, 'alice@example.com');
+    await expect(page.getByRole('menu')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+  });
+
+  test('Reset MFA is disabled until the account has MFA on', async ({ page }) => {
+    // The stub must register before sign-in: sign-in lands on /settings and
+    // the pane fetches during hydration, so a route registered afterwards
+    // loses that race and the pane falls back to dev-mock rows.
+    await stubPane(page, 'users');
+    await signIn(page);
+    await page.goto(`${BASE_URL}/settings#users`);
+    await waitPaneReady(page, 'users');
+
+    // carol@example.com is `required_not_setup` in the stub.
+    const row = page.locator('#users tbody tr').filter({ hasText: 'carol@example.com' });
+    await row.locator('button[aria-haspopup="menu"]').click();
+    await expect(page.getByRole('menuitem', { name: 'Reset MFA' })).toBeDisabled();
+
+    // bob@example.com is `enabled` in the stub.
+    const enabled = page.locator('#users tbody tr').filter({ hasText: 'bob@example.com' });
+    await enabled.locator('button[aria-haspopup="menu"]').click();
+    await expect(page.getByRole('menuitem', { name: 'Reset MFA' })).toBeEnabled();
+  });
 });
 
 /** An API row: the browser must read the display fields, not legacy aliases. */
