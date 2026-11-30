@@ -814,6 +814,8 @@ interface NavLinkLook {
 interface NavLook {
   /** Keyed `sidebar:Profile`, `tabs:Profile`, … */
   links: Record<string, NavLinkLook>;
+  /** The Settings group button, which the prototype marks too (`.gb[aria-current]`). */
+  group: NavLinkLook | null;
 }
 
 /** Self-contained: runs inside both documents (see `collect`). */
@@ -836,7 +838,22 @@ function collectNav(): NavLook {
       weight: style.fontWeight,
     };
   }
-  return { links };
+  // Prototype `.gb[aria-current]` recolours the group button; font size is
+  // excluded because it is a UA default in one document and `text-sm` in the
+  // other, unrelated to the selected state.
+  const group = document.querySelector('nav button[aria-label="Settings"]');
+  const groupStyle = group ? getComputedStyle(group) : null;
+  return {
+    links,
+    group: group && groupStyle
+      ? {
+          current: group.hasAttribute('aria-current'),
+          background: groupStyle.backgroundColor,
+          color: groupStyle.color,
+          weight: groupStyle.fontWeight,
+        }
+      : null,
+  };
 }
 
 /** Reads the prototype's navigation with the `id` pane selected. */
