@@ -344,6 +344,23 @@ function DailySpendChart({ data }: { data: DailyPoint[] }) {
   const hi = Math.max(...values) * 1.15 || 1;
   const y = (value: number) => T + (hi - value) * ((height - T - B) / hi);
   const barWidth = Math.min(64, ((width - L - R) / values.length) * 0.55);
+  // Matches prototype charts.js `num(v,d)` and `tick()`: axis labels whole
+  // numbers (0 decimals), bar values one decimal.
+  const num0 = (v: number) =>
+    new Intl.NumberFormat('en-US', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    }).format(v);
+  const num1 = (v: number) =>
+    new Intl.NumberFormat('en-US', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }).format(v);
+  // Prototype narrow(): day labels every 5th day on mobile, every 2nd on desktop.
+  const narrow =
+    typeof window !== 'undefined' && window.innerWidth <= 640;
+  const showDayLabel = (day: number) =>
+    narrow ? (day - 1) % 5 === 0 : day % 2 === 1;
 
   return (
     <svg
@@ -355,10 +372,11 @@ function DailySpendChart({ data }: { data: DailyPoint[] }) {
       fontFamily="var(--font)"
       className="w-full h-auto"
     >
-      {values.map((_, index) => {
-        const tick = hi * (index / 3);
+      {/* Prototype grid(): exactly 4 y-axis gridlines at hi*i/3 for i=0..3. */}
+      {[0, 1, 2, 3].map((i) => {
+        const tick = hi * (i / 3);
         return (
-          <React.Fragment key={`grid-${index}`}>
+          <React.Fragment key={`grid-${i}`}>
             <line
               x1={L}
               x2={width - R}
@@ -373,13 +391,14 @@ function DailySpendChart({ data }: { data: DailyPoint[] }) {
               fill="var(--text-muted)"
               fontSize="11"
             >
-              {tick.toFixed(0)}
+              {num0(tick)}
             </text>
           </React.Fragment>
         );
       })}
       {values.map((value, index) => {
         const center = L + (index + 0.5) * ((width - L - R) / values.length);
+        const day = index + 1;
         const highlighted = values.length - 1 === index;
         return (
           <React.Fragment key={`bar-${index}`}>
@@ -400,17 +419,19 @@ function DailySpendChart({ data }: { data: DailyPoint[] }) {
               fontWeight="600"
               fill="var(--text-primary)"
             >
-              {value.toFixed(2)}
+              {num1(value)}
             </text>
-            <text
-              x={center}
-              y={height - 10}
-              textAnchor="middle"
-              fontSize="11"
-              fill="var(--text-muted)"
-            >
-              {data[index]!.date.slice(8, 10)}
-            </text>
+            {showDayLabel(day) && (
+              <text
+                x={center}
+                y={height - 10}
+                textAnchor="middle"
+                fontSize="11"
+                fill="var(--text-muted)"
+              >
+                {String(day)}
+              </text>
+            )}
           </React.Fragment>
         );
       })}
