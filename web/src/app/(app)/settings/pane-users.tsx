@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { components } from '@/generated/api';
 import type { CurrentUser } from '@/lib/auth/current-user';
@@ -90,6 +90,30 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
   const [roleChangeSeconds, setRoleChangeSeconds] = useState(60);
   const [loading, setLoading] = useState(true);
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [menuPos, setMenuPos] = useState<{
+    top: number;
+    left: number;
+    triggerTop: number;
+  } | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  // The prototype always paints the popup 4px under its trigger, even when
+  // that lands below the fold — its lower-row popups are unreachable at every
+  // width. A fixed popup below the viewport can't be scrolled into view, so
+  // once the menu has rendered we measure it and flip it above the trigger
+  // (or clamp it to the viewport) whenever the prototype's own placement
+  // would overflow. Placement parity is asserted only where the prototype's
+  // rule stays on-screen (see settings-panes-parity.spec.ts).
+  useLayoutEffect(() => {
+    if (!menuFor || !menuPos || !menuRef.current) return;
+    const menu = menuRef.current;
+    const height = menu.offsetHeight;
+    if (menuPos.top + height <= window.innerHeight) return;
+    const above = menuPos.triggerTop - 4 - height;
+    const top =
+      above >= 8 ? above : Math.max(8, window.innerHeight - height);
+    if (top !== menuPos.top) setMenuPos({ ...menuPos, top });
+  }, [menuFor, menuPos]);
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [dialogEmail, setDialogEmail] = useState('');
   const [dialogRole, setDialogRole] = useState('');
@@ -130,6 +154,37 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load().finally(() => setLoading(false));
   }, [load]);
+
+  // The row menu closes the way prototype `menu()` closes: any click that is
+  // not the trigger or the popup, and Escape — Esc closes overlays per
+  // UI_STANDARDS §11. Scroll-close is deliberately not copied: at 640px the
+  // table collapses to cards, so a popup on a lower row opens below the fold
+  // and closing on scroll would make it unusable (you must scroll to reach
+  // it). The popup is `position: fixed` and rendered outside the table's
+  // overflow, so nothing but the viewport can clip it. Clicks inside the
+  // popup itself must be exempt: React attaches its listeners at the
+  // document, so `stopPropagation` in the popup's onClick cannot keep a
+  // sibling document listener from seeing the click — and the menu has to
+  // stay open (with its items disabled) while a row request is in flight.
+  useEffect(() => {
+    if (!menuFor) return;
+    const close = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (menuRef.current?.contains(target)) return;
+      if (target.closest('[aria-haspopup="menu"]')) return;
+      setMenuFor(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuFor(null);
+    };
+    document.addEventListener('click', close);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('click', close);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuFor]);
 
   const runAction = useCallback(async (action: () => Promise<void>) => {
     setSaving(true);
@@ -428,9 +483,23 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
                           aria-label={messages.settings.users.actions}
                           onClick={(event) => {
                             event.stopPropagation();
-                            setMenuFor((current) =>
-                              current === row.user_id ? null : row.user_id,
-                            );
+                            const opening = menuFor !== row.user_id;
+                            if (opening) {
+                              const rect = event.currentTarget.getBoundingClientRect();
+                              // prototype `menu()`: 4px under the trigger and
+                              // right-aligned 190px in (floor 8px), so a row
+                              // near the viewport edge never pushes it out.
+                              // `triggerTop` lets the layout effect above flip
+                              // the popup when that placement falls below the
+                              // fold (the prototype never repositions, which
+                              // leaves its lower-row popups unreachable).
+                              setMenuPos({
+                                top: rect.bottom + 4,
+                                left: Math.max(8, rect.right - 190),
+                                triggerTop: rect.top,
+                              });
+                            }
+                            setMenuFor(opening ? row.user_id : null);
                           }}
                         >
                           <svg className="i" width="16" height="16">
@@ -439,10 +508,12 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
                             <circle cx="19" cy="12" r="1" />
                           </svg>
                         </button>
-                        {menuFor === row.user_id && (
+                        {menuFor === row.user_id && menuPos && (
                           <div
+                            ref={menuRef}
                             role="menu"
-                            className="absolute right-0 top-8 z-40 w-48 rounded-md border border-border-subtle bg-surface p-1 text-sm shadow-pop"
+                            style={{ top: menuPos.top, left: menuPos.left }}
+                            className="menu text-sm"
                             onClick={(event) => event.stopPropagation()}
                           >
                             <button
@@ -457,7 +528,7 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
                             <button
                               type="button"
                               role="menuitem"
-                              disabled={saving}
+                              disabled={saving || row.mfa_status !== 'enabled'}
                               className="block w-full rounded px-3 py-2 text-left hover:bg-subtle disabled:opacity-50"
                               onClick={() => openRowAction('reset-mfa', row)}
                             >
@@ -515,7 +586,7 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
           aria-modal="true"
         >
           <div className="fixed inset-0 bg-inverse/35" onClick={closeDialog} />
-          <div className="relative bg-surface border border-border-subtle rounded-lg p-6 w-full max-w-md shadow-pop">
+          <div className="relative bg-surface border border-border-subtle rounded-lg p-6 w-full max-w-md shadow-popover">
             <h2 className="text-lg font-semibold">
               {dialog.kind === 'invite'
                 ? messages.settings.users.confirmInviteTitle

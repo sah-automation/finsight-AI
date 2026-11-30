@@ -649,6 +649,20 @@
   color: var(--text-muted);
 }
 
+/* Row menu (the three-dot popup) — prototype `.menu` in settings.html: a
+   fixed popup the table's `overflow:auto` can never clip, 4px under its
+   trigger (placement is inline, from the trigger's rect). */
+.menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 180px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  padding: 4px;
+}
+
 /* Filter row (audit search + action filter) */
 .fl {
   display: flex;

@@ -739,6 +739,11 @@ async function collectMenu(): Promise<MenuLook> {
     if (!open) continue;
     present = true;
 
+    // Clipping is read once, with the first popup: every later row would only
+    // compare sample data, because the viewport test depends on the row count
+    // and the pane's y offset — and both differ by design (the app renders
+    // inside the Shell, and permanent Delete is an accepted deviation).
+    const firstPopup = menuLook === null;
     if (!menuLook) {
       const menuStyle = styleOf(open);
       const itemStyle = styleOf(open.querySelector('[role="menuitem"]'));
@@ -767,14 +772,24 @@ async function collectMenu(): Promise<MenuLook> {
     const openStyle = styleOf(open);
     disabledCounts.add(open.querySelectorAll('[role="menuitem"][disabled]').length);
 
+    // Placement is only enforced where the prototype's own rule (4px under
+    // the trigger) keeps the popup on-screen: the prototype never
+    // repositions, so its lower-row popups fall below the fold and are
+    // unreachable — the app flips those instead of reproducing the defect,
+    // and skipping those rows keeps the comparison about design, not about
+    // which rows happen to fit the viewport.
+    const placementFits =
+      triggerRect.bottom + 4 + menuRect.height <= window.innerHeight;
     if (
-      Math.round(menuRect.top - triggerRect.bottom) !== 4 ||
-      Math.round(menuRect.left) !== Math.max(8, Math.round(triggerRect.right) - 190)
+      placementFits &&
+      (Math.round(menuRect.top - triggerRect.bottom) !== 4 ||
+        Math.round(menuRect.left) !==
+          Math.max(8, Math.round(triggerRect.right) - 190))
     ) {
       placedAtTrigger = false;
     }
 
-    if (openStyle?.position === 'fixed') {
+    if (firstPopup && openStyle?.position === 'fixed') {
       if (
         menuRect.left < 0 ||
         menuRect.top < 0 ||
@@ -783,7 +798,7 @@ async function collectMenu(): Promise<MenuLook> {
       ) {
         clipped = true;
       }
-    } else {
+    } else if (firstPopup) {
       let ancestor = open.parentElement;
       while (ancestor) {
         const ancestorStyle = styleOf(ancestor);
