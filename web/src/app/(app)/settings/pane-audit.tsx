@@ -60,9 +60,11 @@ async function fetchAuditActions(): Promise<string[]> {
 function timestamp(value: string): string {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
-  // Prototype prints `18 Nov 2026, 10:42`: en-GB date, then the time, in UTC
-  // (the audit log stores instants, never local wall time).
-  return new Intl.DateTimeFormat('en-GB', {
+  // Prototype prints `18 Nov 2026, 10:42`: en-GB date, then the time, in UTC,
+  // with a comma separating date and time. Construct explicitly so the comma
+  // separator is guaranteed in every runtime, not just ones where en-GB
+  // happens to emit one.
+  const parts = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -70,7 +72,13 @@ function timestamp(value: string): string {
     minute: '2-digit',
     hour12: false,
     timeZone: 'UTC',
-  }).format(parsed);
+  }).formatToParts(parsed);
+  const day = parts.find((p) => p.type === 'day')!.value;
+  const month = parts.find((p) => p.type === 'month')!.value;
+  const year = parts.find((p) => p.type === 'year')!.value;
+  const hour = parts.find((p) => p.type === 'hour')!.value;
+  const minute = parts.find((p) => p.type === 'minute')!.value;
+  return `${day} ${month} ${year}, ${hour}:${minute}`;
 }
 
 export function PaneAudit({ permissions }: PaneAuditProps) {
