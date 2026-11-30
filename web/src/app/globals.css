@@ -622,6 +622,10 @@
   display: block;
   font: 600 16px/24px var(--font);
   color: var(--text-primary);
+  /* The prototype never aligns `.num` (only `.fig .r`), but the shared
+     `.fig .r, .num` rule below would right-align this value — the seat's
+     "N of M" is left-aligned in prototype/settings.html. */
+  text-align: start;
 }
 
 /* Seat grid (users role tiles / cost summary tiles) — prototype .seats */
@@ -881,6 +885,68 @@ th.c {
 .tw table {
   width: 100%;
   border-collapse: collapse;
+}
+
+/* Tables with 4 or more columns become cards on phones. `.cards` is on the
+   wrapper and `data-l` / `k-t` / `k-x` are on the cells (prototype shell.js
+   `cardify()` sets them from the header row), so this mirrors
+   prototype/styles.css `.tw.cards` at the same 640px breakpoint. */
+@media (max-width: 640px) {
+  .tw.cards {
+    border: 0;
+    background: transparent;
+    overflow: visible;
+  }
+  .tw.cards table,
+  .tw.cards tbody {
+    display: block;
+    width: 100%;
+  }
+  .tw.cards thead {
+    display: none;
+  }
+  .tw.cards tr {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--s3);
+    margin-bottom: var(--s2);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--r-md);
+    background: var(--bg-surface);
+  }
+  .tw.cards td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--s3);
+    height: auto;
+    min-height: 24px;
+    padding: 1px 0;
+    border: 0;
+    white-space: normal;
+    text-align: right;
+    font-size: 13px;
+  }
+  .tw.cards td[data-l]::before {
+    content: attr(data-l);
+    flex: none;
+    color: var(--text-muted);
+    font-size: 12px;
+    text-align: left;
+  }
+  .tw.cards td.k-t {
+    display: block;
+    text-align: left;
+    font-size: 14px;
+    padding-bottom: 6px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .tw.cards td.k-x {
+    justify-content: flex-end;
+    padding-top: 6px;
+  }
 }
 
 /* ==========================================================================
@@ -1958,5 +2024,9 @@ svg.i {
 @media (max-width: 640px) {
   .two {
     grid-template-columns: 1fr;
+  }
+  /* prototype/settings.html stacks the MFA policy row on phones. */
+  .pol {
+    flex-direction: column;
   }
 }

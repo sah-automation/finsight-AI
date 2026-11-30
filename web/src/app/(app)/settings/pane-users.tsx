@@ -58,6 +58,15 @@ function mfaLabel(status: string): string {
   return messages.settings.users.mfaNotSetUp;
 }
 
+/** MFA badge tone — prototype `mfaB()`: on → ok, required → warn, otherwise
+    the plain badge (the API only reports `required_not_setup` when the policy
+    is on and the role is privileged, so no policy check is needed here). */
+function mfaTone(status: string): string {
+  if (status === 'enabled') return 'badge ok';
+  if (status === 'required_not_setup') return 'badge warn';
+  return 'badge';
+}
+
 function statusLabel(status: string): string {
   const value = status.toLowerCase();
   if (value === 'active') return messages.settings.users.statusActive;
@@ -334,7 +343,9 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
       <div className="card" style={{ padding: 'var(--s4)' }}>
         <div className="pol">
           <div>
-            <b>{messages.settings.users.mfaRequire}</b>
+            {/* prototype/settings.html paints this title at 600, not the
+                user-agent bold that a bare <b> inherits. */}
+            <b style={{ fontWeight: 600 }}>{messages.settings.users.mfaRequire}</b>
             <p className="d">{messages.settings.users.mfaDescription}</p>
           </div>
           <button
@@ -352,7 +363,7 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
         </div>
       )}
 
-      <div className="tw">
+      <div className="tw cards">
         <table>
           <thead>
             <tr>
@@ -379,19 +390,21 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
                 const status = statusLabel(row.status);
                 return (
                   <tr key={row.user_id}>
-                    <td className="u">
+                    <td className="u k-t">
                       <b>
                         {shortName(row.email)}
                         {isSelf && ' '}
-                        {isSelf && (
-                          <span className="badge ok">{messages.settings.users.you}</span>
-                        )}
+                        {isSelf && <span className="badge">{messages.settings.users.you}</span>}
                       </b>
                       <span>{row.email}</span>
                     </td>
-                    <td>{roleDisplayName(row.role_name, row.role)}</td>
-                    <td>{mfaLabel(row.mfa_status)}</td>
-                    <td>
+                    <td data-l={messages.settings.users.tableRole}>
+                      {roleDisplayName(row.role_name, row.role)}
+                    </td>
+                    <td data-l={messages.settings.users.tableMfa}>
+                      <span className={mfaTone(row.mfa_status)}>{mfaLabel(row.mfa_status)}</span>
+                    </td>
+                    <td data-l={messages.settings.users.tableStatus}>
                       <span
                         className={`badge ${
                           row.status.toLowerCase() === 'active' ? 'ok' : 'info'
@@ -400,8 +413,13 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
                         {status}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap">{lastActive(row.last_active)}</td>
-                    <td>
+                    <td
+                      className="whitespace-nowrap"
+                      data-l={messages.settings.users.tableLastActive}
+                    >
+                      {lastActive(row.last_active)}
+                    </td>
+                    <td className="k-x">
                       <div className="relative">
                         <button
                           className="ib"
