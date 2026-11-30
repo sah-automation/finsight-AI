@@ -531,9 +531,13 @@ async function stubPane(page: Page, id: string): Promise<void> {
       void route.continue();
     });
   } else if (id === 'audit') {
-    await page.route('**/api/backend/audit-logs', (route) => {
+    // routePath, not a glob: the pane requests `/audit-logs?limit=8`, and a
+    // Playwright glob anchors the whole URL, so `**/audit-logs` never matches
+    // a query string and the rows only appear if the live backend answers
+    // inside waitPaneReady's 200 ms.
+    await routePath(page, '/api/backend/audit-logs', async (route) => {
       if (route.request().method() === 'GET') {
-        void route.fulfill(
+        await route.fulfill(
           jsonBody({
             contract_version: 1,
             items: [
@@ -575,7 +579,7 @@ async function stubPane(page: Page, id: string): Promise<void> {
         );
         return;
       }
-      void route.continue();
+      await route.continue();
     });
   } else if (id === 'cost') {
     const month = utcMonth();

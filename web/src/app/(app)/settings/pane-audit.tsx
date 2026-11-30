@@ -181,7 +181,9 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
         </Select>
       </div>
 
-      <div className="tw">
+      {/* `.cards` + `data-l`/`k-t` mirror prototype cardify(): at 640px the
+          5-column table collapses to labelled cards. */}
+      <div className="tw cards">
         <table>
           <thead>
             <tr>
@@ -202,13 +204,20 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
             ) : (
               items.map((entry) => (
                 <tr key={entry.id}>
-                  <td>{entry.actor_display_name}</td>
-                  <td>
+                  <td className="k-t">{entry.actor_display_name}</td>
+                  <td data-l={messages.settings.audit.tableAction}>
                     <span className="act">{entry.action}</span>
                   </td>
-                  <td>{entry.resource_display_text}</td>
-                  <td>{entry.detail_display_text}</td>
-                  <td className="whitespace-nowrap">
+                  <td data-l={messages.settings.audit.tableResource}>
+                    {entry.resource_display_text}
+                  </td>
+                  <td data-l={messages.settings.audit.tableDetail}>
+                    {entry.detail_display_text}
+                  </td>
+                  <td
+                    className="whitespace-nowrap"
+                    data-l={messages.settings.audit.tableTimestamp}
+                  >
                     {timestamp(entry.created_at)}
                   </td>
                 </tr>

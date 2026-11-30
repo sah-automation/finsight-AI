@@ -222,7 +222,9 @@ export function PaneCost({ permissions }: PaneCostProps) {
       </div>
 
       <h3 className="text-base font-semibold">{messages.settings.cost.byService}</h3>
-      <div className="tw">
+      {/* `.cards` + `data-l`/`k-t` mirror prototype cardify(): at 640px each
+          table collapses to labelled cards. */}
+      <div className="tw cards">
         <table>
           <thead>
             <tr>
@@ -239,10 +241,16 @@ export function PaneCost({ permissions }: PaneCostProps) {
           <tbody>
             {services.map((service) => (
               <tr key={service.service}>
-                <td>{service.service}</td>
-                <td>{formatCount(service.usage)}</td>
-                <td className="num">${service.cost_usd}</td>
-                <td className="num">{service.share_pct.toFixed(1)}%</td>
+                <td className="k-t">{service.service}</td>
+                <td data-l={messages.settings.cost.tableUsage}>
+                  {formatCount(service.usage)}
+                </td>
+                <td className="num" data-l={messages.settings.cost.tableCost}>
+                  ${service.cost_usd}
+                </td>
+                <td className="num" data-l={messages.settings.cost.tableShare}>
+                  {service.share_pct.toFixed(1)}%
+                </td>
               </tr>
             ))}
           </tbody>
@@ -250,7 +258,7 @@ export function PaneCost({ permissions }: PaneCostProps) {
       </div>
 
       <h3 className="text-base font-semibold">{messages.settings.cost.modelCalls}</h3>
-      <div className="tw">
+      <div className="tw cards">
         <table>
           <thead>
             <tr>
@@ -270,13 +278,17 @@ export function PaneCost({ permissions }: PaneCostProps) {
           <tbody>
             {models.map((model) => (
               <tr key={model.model}>
-                <td>{model.model}</td>
-                <td>{model.used_for}</td>
-                <td className="num">{formatCount(model.calls)}</td>
-                <td className="num">
+                <td className="k-t">{model.model}</td>
+                <td data-l={messages.settings.cost.tableUsedFor}>{model.used_for}</td>
+                <td className="num" data-l={messages.settings.cost.tableCalls}>
+                  {formatCount(model.calls)}
+                </td>
+                <td className="num" data-l={messages.settings.cost.tableTokens}>
                   {formatCount(model.tokens_in)} / {formatCount(model.tokens_out)}
                 </td>
-                <td className="num">${model.cost_usd}</td>
+                <td className="num" data-l={messages.settings.cost.tableCost}>
+                  ${model.cost_usd}
+                </td>
               </tr>
             ))}
           </tbody>
