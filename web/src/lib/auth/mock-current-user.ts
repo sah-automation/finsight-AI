@@ -45,10 +45,11 @@ export class MockCurrentUserClient implements CurrentUserClient {
       },
     }],
     // System Admin: `config/permissions.yaml` role_actions for system_admin.
-    // Seeded so the three capability-gated Settings panes (Users, Audit log,
-    // Cost view) are reachable locally — the two identities above are both
-    // Corporate Finance & Planners and therefore only ever see Profile and
-    // Notifications, exactly as the prototype hides them.
+    // Seeded so the capability-gated Settings panes (Users, Audit log) are
+    // reachable locally — Cost view is executive-only and therefore hidden.
+    // The two identities above are Corporate Finance & Planners and therefore
+    // only ever see Profile and Notifications, exactly as the prototype hides
+    // them.
     ['sysadmin@testcompany.com', {
       company_id: 'aacd404c-30bf-49ec-8675-985b1c308a2e',
       company_name: 'Test Company',
@@ -58,7 +59,7 @@ export class MockCurrentUserClient implements CurrentUserClient {
       name: 'Priya Nair',
       email: 'sysadmin@testcompany.com',
       photo: null,
-      permissions: ['manage_users', 'manage_settings', 'view_audit_log', 'view_cost'],
+      permissions: ['manage_users', 'manage_settings', 'view_audit_log', 'view_documents'],
       category_permissions: {},
     }],
     ['restricted@testcompany.com', {
