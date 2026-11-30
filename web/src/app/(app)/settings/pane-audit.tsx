@@ -195,14 +195,30 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
       {/* `.cards` + `data-l`/`k-t` mirror prototype cardify(): at 640px the
           5-column table collapses to labelled cards. */}
       <div className="tw cards">
-        <table>
+        {/* `table-layout: fixed` pins column widths to the prototype's
+            proportions instead of letting `auto` re-distribute them based on
+            the dev-mock content (longer actor names and resource strings
+            than the prototype's fixtures steal width from the Detail column).
+            Prototype widths (of ~837px): Actor 95px/11%, Action 159px/19%,
+            Resource 156px/19%, Detail 275px/33%, Timestamp 152px/18%. */}
+        <table style={{ tableLayout: 'fixed' }}>
           <thead>
             <tr>
-              <th scope="col">{messages.settings.audit.tableActor}</th>
-              <th scope="col">{messages.settings.audit.tableAction}</th>
-              <th scope="col">{messages.settings.audit.tableResource}</th>
-              <th scope="col">{messages.settings.audit.tableDetail}</th>
-              <th scope="col">{messages.settings.audit.tableTimestamp}</th>
+              <th scope="col" style={{ width: '11%' }}>
+                {messages.settings.audit.tableActor}
+              </th>
+              <th scope="col" style={{ width: '19%' }}>
+                {messages.settings.audit.tableAction}
+              </th>
+              <th scope="col" style={{ width: '19%' }}>
+                {messages.settings.audit.tableResource}
+              </th>
+              <th scope="col" style={{ width: '33%' }}>
+                {messages.settings.audit.tableDetail}
+              </th>
+              <th scope="col" style={{ width: '18%' }}>
+                {messages.settings.audit.tableTimestamp}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -215,14 +231,25 @@ export function PaneAudit({ permissions }: PaneAuditProps) {
             ) : (
               items.map((entry) => (
                 <tr key={entry.id}>
-                  <td className="k-t">{entry.actor_display_name}</td>
-                  <td data-l={messages.settings.audit.tableAction}>
+                  <td className="k-t" style={{ overflowWrap: 'break-word' }}>
+                    {entry.actor_display_name}
+                  </td>
+                  <td
+                    data-l={messages.settings.audit.tableAction}
+                    style={{ overflowWrap: 'break-word' }}
+                  >
                     <span className="act">{entry.action}</span>
                   </td>
-                  <td data-l={messages.settings.audit.tableResource}>
+                  <td
+                    data-l={messages.settings.audit.tableResource}
+                    style={{ overflowWrap: 'break-word' }}
+                  >
                     {entry.resource_display_text}
                   </td>
-                  <td data-l={messages.settings.audit.tableDetail}>
+                  <td
+                    data-l={messages.settings.audit.tableDetail}
+                    style={{ overflowWrap: 'break-word' }}
+                  >
                     {entry.detail_display_text}
                   </td>
                   <td
