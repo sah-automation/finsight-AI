@@ -18,6 +18,9 @@ export interface ServerConfig {
   sessionTtlSeconds: number;
   sessionRefreshAheadSeconds: number;
   awsRegion: string;
+  webLogRoleArn: string | null;
+  webLogGroup: string | null;
+  webLogStream: string | null;
 }
 
 export class ServerConfigError extends Error {
@@ -133,6 +136,16 @@ export function parseServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
       ? ''
       : parseBackendUrl(required(env, 'BACKEND_API_URL'));
 
+  const webLogRoleArn = env.WEB_LOG_ROLE_ARN?.trim() || null;
+  const webLogGroup = env.WEB_LOG_GROUP?.trim() || null;
+  const webLogStream = env.WEB_LOG_STREAM?.trim() || null;
+  if (webLogRoleArn && !webLogGroup) {
+    throw new ServerConfigError('WEB_LOG_GROUP is required when WEB_LOG_ROLE_ARN is set');
+  }
+  if (webLogRoleArn && !webLogStream) {
+    throw new ServerConfigError('WEB_LOG_STREAM is required when WEB_LOG_ROLE_ARN is set');
+  }
+
   return {
     nodeEnv,
     apiTarget,
@@ -154,6 +167,9 @@ export function parseServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
     sessionTtlSeconds: refreshTokenDays * 24 * 60 * 60,
     sessionRefreshAheadSeconds: integer(env, 'SESSION_REFRESH_AHEAD_SECONDS', 60, 0, 600),
     awsRegion: env.AWS_REGION?.trim() || cognitoRegion,
+    webLogRoleArn,
+    webLogGroup,
+    webLogStream,
   };
 }
 

@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { after } from 'next/server';
+
 import { clearSessionCookie, readSessionId } from '@/lib/auth/cookies';
 import { getSessionService } from '@/lib/auth/session-factory';
 import { BackendUnavailableError, SessionExpiredError } from '@/lib/auth/types';
@@ -12,6 +14,7 @@ import {
   emitBffLog,
   newRequestId,
 } from '@/lib/logging/bff-logger';
+import { forwardBffLog, isForwardingConfigured } from '@/lib/logging/otlp-forwarder';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -40,18 +43,31 @@ async function handle(request: Request, context: RouteContext): Promise<Response
   let subject: LogSubject = {};
 
   const finish = (response: Response): Response => {
-    emitBffLog(
-      buildBffLogRecord({
-        requestId,
-        userId: subject.userId,
-        companyId: subject.companyId,
-        role: subject.role,
-        endpoint,
-        statusCode: response.status,
-        latencyMs: Date.now() - startedAt,
-        cacheHit: response.headers.get('x-cache')?.toLowerCase() === 'hit',
-      }),
-    );
+    const record = buildBffLogRecord({
+      requestId,
+      userId: subject.userId,
+      companyId: subject.companyId,
+      role: subject.role,
+      endpoint,
+      statusCode: response.status,
+      latencyMs: Date.now() - startedAt,
+      cacheHit: response.headers.get('x-cache')?.toLowerCase() === 'hit',
+    });
+    emitBffLog(record);
+    // Non-blocking OTLP forwarding to CloudWatch Logs (issue #396). Scheduled
+    // via `after()` so it never delays or fails the response.
+    const config = getServerConfig();
+    const oidcToken = request.headers.get('x-vercel-oidc-token');
+    if (oidcToken && isForwardingConfigured(config)) {
+      after(() => {
+        void forwardBffLog(record, {
+          roleArn: config.webLogRoleArn as string,
+          logGroup: config.webLogGroup as string,
+          logStream: config.webLogStream as string,
+          region: config.awsRegion,
+        }, oidcToken);
+      });
+    }
     return response;
   };
 
@@ -105,17 +121,28 @@ async function handle(request: Request, context: RouteContext): Promise<Response
       }),
     );
   } catch (error) {
-    emitBffLog(
-      buildBffLogRecord({
-        requestId,
-        userId: subject.userId,
-        companyId: subject.companyId,
-        role: subject.role,
-        endpoint,
-        statusCode: 500,
-        latencyMs: Date.now() - startedAt,
-      }),
-    );
+    const record = buildBffLogRecord({
+      requestId,
+      userId: subject.userId,
+      companyId: subject.companyId,
+      role: subject.role,
+      endpoint,
+      statusCode: 500,
+      latencyMs: Date.now() - startedAt,
+    });
+    emitBffLog(record);
+    const cfg = getServerConfig();
+    const oidcToken = request.headers.get('x-vercel-oidc-token');
+    if (oidcToken && isForwardingConfigured(cfg)) {
+      after(() => {
+        void forwardBffLog(record, {
+          roleArn: cfg.webLogRoleArn as string,
+          logGroup: cfg.webLogGroup as string,
+          logStream: cfg.webLogStream as string,
+          region: cfg.awsRegion,
+        }, oidcToken);
+      });
+    }
     throw error;
   }
 }

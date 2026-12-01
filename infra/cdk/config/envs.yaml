@@ -89,3 +89,7 @@ prod:
       retention_days: 30
     waf_enabled: false
     waf_rate_limit: 1000
+  web_logging:
+    oidc_issuer_url: "https://oidc.vercel.com"
+    oidc_subject: "owner:sah-automation:project:finsight-ai:environment:production"
+    oidc_audience: "https://oidc.vercel.com"
