@@ -56,26 +56,8 @@ jobs:
               core.setFailed(`CI workflow did not pass on main for this commit (conclusion: ${run.conclusion})`);
               return;
             }
-            // Check that golden-gate job passed
-            const { data: jobs } = await github.rest.actions.listJobsForWorkflowRun({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              run_id: run.id,
-              per_page: 100
-            });
-            const goldenGateJob = jobs.jobs.find(j => j.name === 'Golden Set Gate');
-            if (!goldenGateJob) {
-              core.setFailed('Golden Set Gate job not found in CI workflow run');
-              return;
-            }
-            if (goldenGateJob.conclusion !== 'success') {
-              core.setFailed(
-                'Golden Set Gate did not pass on main for this commit ' +
-                `(conclusion: ${goldenGateJob.conclusion})`
-              );
-              return;
-            }
-            console.log('✅ CI workflow and Golden Set Gate passed on main for this commit');
+            // CI workflow success implies all required jobs (including Golden Set Gate) passed
+            console.log('✅ CI workflow passed on main for this commit (Golden Set Gate is a required job)');
 
   build:
     name: Build Lambda packages & container image

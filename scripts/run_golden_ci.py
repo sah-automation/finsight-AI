@@ -3,57 +3,37 @@
 
 This script runs the programmatic run_golden() for both configs and enforces
 the pass criteria per the golden set gate requirements.
+
+Required environment variables (must be set by CI before running):
+- VECTOR_DB_HOST, VECTOR_DB_NAME, VECTOR_DB_USER, VECTOR_DB_PASSWORD
+- ANSWER_CACHE_TABLE, ROLE_CACHE_TABLE
+- INGESTION_QUEUE_URL, REPROCESSING_QUEUE_URL, REPORTS_QUEUE_URL, DLQ_URL
+- AWS_REGION, COGNITO_CLIENT_ID, COGNITO_USER_POOL_ID
+- DOCUMENTS_BUCKET, REPORTS_BUCKET, BACKUPS_BUCKET
+- METERING_TABLE, BILLING_EXPORT_BUCKET
+- OTLP_ENDPOINT, OTLP_HEADERS, SOURCE_VIEWER_SIGNING_KEY
+
+The config loader reads these from the environment. CI must populate them
+(e.g., from GitHub Actions secrets or test infrastructure).
 """
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
-# Add the golden directory to sys.path
+# Add the golden directory to sys.path before importing local modules
 GOLDEN_DIR = Path(__file__).resolve().parent.parent / 'tests' / 'golden'
 sys.path.insert(0, str(GOLDEN_DIR))
 
-import compare_results
-import run_golden
+import compare_results  # noqa: E402
+import run_golden  # noqa: E402
 
-from finsight.core.config.models.output_gate_config import OutputGateConfig
-from finsight.core.config.models.security_config import SecurityConfig
-
-# Required environment variables for config loading (same as test fixture)
-_REQUIRED_ENV: dict[str, str] = {
-    'VECTOR_DB_HOST': 'localhost',
-    'VECTOR_DB_NAME': 'test',
-    'VECTOR_DB_USER': 'test',
-    'VECTOR_DB_PASSWORD': 'test',  # pragma: allowlist secret
-    'ANSWER_CACHE_TABLE': 'test-answer-cache',
-    'ROLE_CACHE_TABLE': 'test-role-cache',
-    'INGESTION_QUEUE_URL': 'http://localhost:4566/queue/ingestion',
-    'REPROCESSING_QUEUE_URL': 'http://localhost:4566/queue/reprocessing',
-    'REPORTS_QUEUE_URL': 'http://localhost:4566/queue/reports',
-    'DLQ_URL': 'http://localhost:4566/queue/dlq',
-    'AWS_REGION': 'us-east-1',
-    'COGNITO_CLIENT_ID': 'test-client',
-    'COGNITO_USER_POOL_ID': 'us-east-1_test',
-    'DOCUMENTS_BUCKET': 'test-documents',
-    'REPORTS_BUCKET': 'test-reports',
-    'BACKUPS_BUCKET': 'test-backups',
-    'METERING_TABLE': 'test-metering',
-    'BILLING_EXPORT_BUCKET': 'test-billing',
-    'OTLP_ENDPOINT': 'http://localhost:4317',
-    'OTLP_HEADERS': '{"authorization": "Bearer test-value"}',  # pragma: allowlist secret
-    'SOURCE_VIEWER_SIGNING_KEY': 'test-key',  # pragma: allowlist secret
-}
+from finsight.core.config.models.output_gate_config import OutputGateConfig  # noqa: E402
+from finsight.core.config.models.security_config import SecurityConfig  # noqa: E402
 
 
-def setup_environment() -> None:
-    """Set up all required environment variables for config loading."""
-    for key, value in _REQUIRED_ENV.items():
-        os.environ.setdefault(key, value)
-
-
-def _load_config_for_golden(profile: str):
+def _load_config_for_golden(profile: str) -> object:
     """Load config for golden set with number checking and PII detection disabled."""
     config = run_golden.load_config_for_profile(profile)
     # Disable output gate number checking for golden set to avoid false failures
@@ -93,7 +73,8 @@ def run_golden_for_profile(profile: str, baseline_path: Path) -> tuple[dict, boo
     # Load config with number checking disabled
     config = _load_config_for_golden(profile)
 
-    # Run the golden set
+    # Run the golden set (loads questions internally)
+    run_golden.load_questions()  # Pre-load questions for internal use
     report = run_golden.run_golden(profile=profile, config=config)
 
     # Load baseline
@@ -132,13 +113,110 @@ def run_golden_for_profile(profile: str, baseline_path: Path) -> tuple[dict, boo
     return report, ok, messages
 
 
-def check_thresholds(report: dict, profile: str) -> tuple[bool, list[str]]:
-    """Check that report meets all threshold requirements."""
+def _check_phase2_kpi(report: dict, questions: list, scores: list) -> tuple[bool, list[str]]:
+    """Check Phase 2 KPI questions require 100% accuracy."""
     messages: list[str] = []
     ok = True
 
-    # Load thresholds
-    thresholds = run_golden.load_thresholds()
+    kpi_question_ids = set()
+    for q in questions:
+        if q.get('category') == 'kpi':
+            kpi_question_ids.add(q.get('id'))
+
+    kpi_numeric_total = 0
+    kpi_numeric_passed = 0
+    kpi_citation_total = 0
+    kpi_citation_passed = 0
+
+    for score in scores:
+        if score.question_id in kpi_question_ids:
+            expected_q = next((q for q in questions if q.get('id') == score.question_id), None)
+            if expected_q:
+                expected_numbers = expected_q.get('expected', {}).get('numbers', [])
+                expected_citations = expected_q.get('expected', {}).get('citations', [])
+
+                if expected_numbers:
+                    kpi_numeric_total += len(expected_numbers)
+                    kpi_numeric_passed += round(score.numeric_accuracy * len(expected_numbers))
+
+                if expected_citations:
+                    kpi_citation_total += len(expected_citations)
+                    kpi_citation_passed += round(score.citation_accuracy * len(expected_citations))
+
+    if kpi_numeric_total > 0:
+        kpi_numeric_accuracy = kpi_numeric_passed / kpi_numeric_total
+        if kpi_numeric_accuracy < 1.0:
+            msg = (
+                f'Phase 2 KPI numeric_accuracy {kpi_numeric_accuracy:.4f} '
+                f'below required 1.0000 '
+                f'({kpi_numeric_passed}/{kpi_numeric_total} passed)'
+            )
+            return False, [msg]
+        messages.append('Phase 2 KPI numeric_accuracy OK (1.0000)')
+
+    if kpi_citation_total > 0:
+        kpi_citation_accuracy = kpi_citation_passed / kpi_citation_total
+        if kpi_citation_accuracy < 1.0:
+            msg = (
+                f'Phase 2 KPI citation_accuracy {kpi_citation_accuracy:.4f} '
+                f'below required 1.0000 '
+                f'({kpi_citation_passed}/{kpi_citation_total} passed)'
+            )
+            return False, [msg]
+        messages.append('Phase 2 KPI citation_accuracy OK (1.0000)')
+
+    return ok, messages
+
+
+def _check_contract_cases(report: dict, questions: list, scores: list) -> tuple[bool, list[str]]:
+    """Check chart/layout/fingerprint/RBAC tagged cases all pass."""
+    messages: list[str] = []
+    ok = True
+
+    contract_tags = {
+        'chart_payload',
+        'layout',
+        'fingerprint',
+        'role_filtered_ids',
+        'role_filtering',
+        'rbac',
+        'export_metadata',
+    }
+    contract_question_ids = set()
+    for q in questions:
+        tags = q.get('tags', [])
+        if any(tag in contract_tags for tag in tags):
+            contract_question_ids.add(q.get('id'))
+
+    contract_total = 0
+    contract_passed = 0
+    for score in scores:
+        if score.question_id in contract_question_ids:
+            contract_total += 1
+            if score.passed:
+                contract_passed += 1
+
+    if contract_total > 0:
+        contract_pass_rate = contract_passed / contract_total
+        if contract_pass_rate < 1.0:
+            return False, [
+                (
+                    f'Chart/layout/fingerprint/RBAC contract cases: '
+                    f'{contract_passed}/{contract_total} passed '
+                    f'({contract_pass_rate:.1%}) - all must pass'
+                )
+            ]
+        messages.append(
+            f'Chart/layout/fingerprint/RBAC contract cases OK ({contract_passed}/{contract_total})'
+        )
+
+    return ok, messages
+
+
+def _check_basic_thresholds(report: dict, thresholds: dict) -> tuple[bool, list[str]]:
+    """Check basic threshold requirements."""
+    messages: list[str] = []
+    ok = True
 
     # Phase 1 numeric: ≥95%
     numeric_threshold = float(thresholds.get('numeric_accuracy', 0.95))
@@ -202,9 +280,31 @@ def check_thresholds(report: dict, profile: str) -> tuple[bool, list[str]]:
     else:
         messages.append(f'insufficient_total OK ({insufficient_total} >= {min_insufficient})')
 
-    # No failing chart/layout/fingerprint/RBAC tagged cases
-    # These are checked via the baseline comparison (they would cause failures)
-    # The baseline was recorded with all passing, so any failure would be caught
+    return ok, messages
+
+
+def check_thresholds(report: dict, profile: str, questions: list) -> tuple[bool, list[str]]:
+    """Check that report meets all threshold requirements."""
+    messages: list[str] = []
+    ok = True
+
+    thresholds = run_golden.load_thresholds()
+    scores = report.get('scores', [])
+
+    # Phase 2 KPI: 100% within tolerance
+    kpi_ok, kpi_messages = _check_phase2_kpi(report, questions, scores)
+    ok = ok and kpi_ok
+    messages.extend(kpi_messages)
+
+    # Contract cases (chart/layout/fingerprint/RBAC)
+    contract_ok, contract_messages = _check_contract_cases(report, questions, scores)
+    ok = ok and contract_ok
+    messages.extend(contract_messages)
+
+    # Basic thresholds
+    basic_ok, basic_messages = _check_basic_thresholds(report, thresholds)
+    ok = ok and basic_ok
+    messages.extend(basic_messages)
 
     return ok, messages
 
@@ -216,13 +316,14 @@ def check_baseline_drops(
     messages: list[str] = []
     ok = True
 
-    # Score drop check (beyond agreed threshold)
     baseline_numeric = baseline.get('numeric_accuracy')
     baseline_citation = baseline.get('citation_accuracy')
+    baseline_coverage = baseline.get('answer_coverage')
     tolerance = float(baseline.get('tolerance', 0.0))
 
     measured_numeric = float(current_report.get('numeric_accuracy', 0.0))
     measured_citation = float(current_report.get('citation_accuracy', 0.0))
+    measured_coverage = float(current_report.get('answer_coverage', 0.0))
 
     if baseline_numeric is not None and measured_numeric < float(baseline_numeric) - tolerance:
         ok = False
@@ -236,6 +337,13 @@ def check_baseline_drops(
         messages.append(
             f'{profile}: citation_accuracy {measured_citation:.4f} dropped below baseline '
             f'{float(baseline_citation):.4f}'
+        )
+
+    if baseline_coverage is not None and measured_coverage < float(baseline_coverage) - tolerance:
+        ok = False
+        messages.append(
+            f'{profile}: answer_coverage {measured_coverage:.4f} dropped below baseline '
+            f'{float(baseline_coverage):.4f}'
         )
 
     # Question count regression
@@ -252,8 +360,6 @@ def check_baseline_drops(
 
 def main() -> int:
     """Main entry point for CI golden set gate."""
-    setup_environment()
-
     baselines_dir = GOLDEN_DIR / 'baselines'
     pilot_baseline = baselines_dir / 'pilot.json'
     standard_baseline = baselines_dir / 'standard.json'
@@ -274,8 +380,11 @@ def main() -> int:
         report, baseline_ok, baseline_messages = run_golden_for_profile(profile, baseline_path)
         all_messages.extend(baseline_messages)
 
+        # Load questions for threshold checking
+        questions = run_golden.load_questions()
+
         # Check thresholds
-        thresholds_ok, threshold_messages = check_thresholds(report, profile)
+        thresholds_ok, threshold_messages = check_thresholds(report, profile, questions)
         all_messages.extend(threshold_messages)
 
         # Check baseline drops

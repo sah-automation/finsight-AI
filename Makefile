@@ -185,6 +185,9 @@ test-integration:
 	ENVIRONMENT=test uv run pytest tests/integration -v --tb=short -m "integration"
 
 test-golden:
+	uv run python scripts/run_golden_ci.py
+
+test-golden-harness:
 	uv run pytest tests/golden -v --tb=short -m "golden"
 
 test-performance:

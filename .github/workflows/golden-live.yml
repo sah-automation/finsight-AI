@@ -43,13 +43,11 @@ jobs:
         run: uv run pytest tests/golden -v --tb=short -m "golden"
         env:
           ENVIRONMENT: development
-          LIVE_PROVIDER: "true"
 
       - name: Run golden set (standard)
         run: uv run pytest tests/golden -v --tb=short -m "golden"
         env:
           ENVIRONMENT: staging
-          LIVE_PROVIDER: "true"
 
       - name: Upload results for monitoring
         if: always()

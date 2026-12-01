@@ -317,6 +317,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    env:
+      # Test infrastructure values for config loading (same as test fixture)
+      VECTOR_DB_HOST: localhost
+      VECTOR_DB_NAME: test
+      VECTOR_DB_USER: test
+      VECTOR_DB_PASSWORD: test  # pragma: allowlist secret
+      ANSWER_CACHE_TABLE: test-answer-cache
+      ROLE_CACHE_TABLE: test-role-cache
+      INGESTION_QUEUE_URL: http://localhost:4566/queue/ingestion
+      REPROCESSING_QUEUE_URL: http://localhost:4566/queue/reprocessing
+      REPORTS_QUEUE_URL: http://localhost:4566/queue/reports
+      DLQ_URL: http://localhost:4566/queue/dlq
+      AWS_REGION: us-east-1
+      COGNITO_CLIENT_ID: test-client
+      COGNITO_USER_POOL_ID: us-east-1_test
+      DOCUMENTS_BUCKET: test-documents
+      REPORTS_BUCKET: test-reports
+      BACKUPS_BUCKET: test-backups
+      METERING_TABLE: test-metering
+      BILLING_EXPORT_BUCKET: test-billing
+      OTLP_ENDPOINT: http://localhost:4317
+      OTLP_HEADERS: '{"authorization": "Bearer test-value"}'  # pragma: allowlist secret
+      SOURCE_VIEWER_SIGNING_KEY: test-key  # pragma: allowlist secret
     steps:
       - name: Checkout
         uses: actions/checkout@v7
