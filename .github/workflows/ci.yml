@@ -1,3 +1,4 @@
+---
 name: CI Pipeline
 
 "on":
@@ -311,8 +312,8 @@ jobs:
         if: always()
         run: docker compose -f docker-compose.test.yml down -v
 
-  golden-tests:
-    name: Golden Set Tests
+  golden-gate:
+    name: Golden Set Gate
     runs-on: ubuntu-latest
     timeout-minutes: 60
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
@@ -334,15 +335,8 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen --all-extras
 
-      - name: Run golden tests (pilot config)
-        run: uv run pytest tests/golden -v --tb=short -m "golden"
-        env:
-          ENVIRONMENT: development
-
-      - name: Run golden tests (standard config)
-        run: uv run pytest tests/golden -v --tb=short -m "golden"
-        env:
-          ENVIRONMENT: staging
+      - name: Run Golden Set Gate (pilot + standard)
+        run: uv run python scripts/run_golden_ci.py
 
   security-tests:
     name: Security Tests
@@ -481,7 +475,7 @@ jobs:
       - switch-tests
       - integration-tests
       - migrations
-      - golden-tests
+      - golden-gate
       - security-tests
       - dependency-audit
       - dependency-review
@@ -514,7 +508,7 @@ jobs:
           for result in \
             "${{ needs.integration-tests.result }}" \
             "${{ needs.migrations.result }}" \
-            "${{ needs.golden-tests.result }}" \
+            "${{ needs.golden-gate.result }}" \
             "${{ needs.dependency-review.result }}"; do
             if [[ "$result" != "success" && "$result" != "skipped" ]]; then
               echo "❌ A conditional job failed"

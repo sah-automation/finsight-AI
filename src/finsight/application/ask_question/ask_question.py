@@ -99,6 +99,7 @@ class AskQuestion:
         waiting_line: WaitingLine,
         tracing: TracingPort,
         signing_key: str,
+        input_gate: InputGate | None = None,
     ) -> None:
         if not signing_key:
             raise ValueError('signing_key must be configured')
@@ -113,7 +114,7 @@ class AskQuestion:
         self._tracing = tracing
         self._signing_key = signing_key
 
-        self._input_gate = InputGate(config=config)
+        self._input_gate = input_gate or InputGate(config=config)
         self._evidence_checker = EvidenceChecker(config=config)
         self._model_router = ModelRouter(config=config)
         self._calculator = Calculator()
@@ -226,6 +227,8 @@ class AskQuestion:
             if isinstance(result, Exception):
                 raise result  # noqa: TRY301
             return result
+        except PolicyBlocked:
+            raise
         except Exception:
             return await heavy()
 
@@ -330,16 +333,9 @@ class AskQuestion:
             calculated_numbers: list[Any] = []
             calc_result = None
             try:
-                calc_result = await self._calculator.calculate(
+                calc_result = self._calculator.calculate(
                     metrics=metrics_list, operation='sum', company_id=company_id
                 )
-            except TypeError:
-                try:
-                    calc_result = await self._calculator.calculate(
-                        metrics_list, operation='sum', company_id=company_id
-                    )
-                except Exception:
-                    calc_result = None
             except Exception:
                 calc_result = None
             if calc_result is not None:

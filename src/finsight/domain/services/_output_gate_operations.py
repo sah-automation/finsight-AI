@@ -33,13 +33,24 @@ class _OutputGateOperations:
 
         cfg = kwargs.get('config') or kwargs.get('settings') or kwargs.get('output_gate_config')
         if cfg is not None:
-            self.mode = getattr(cfg, 'mode', self.mode)
+            # Support both flat config and nested output_gate config
+            output_gate_cfg = getattr(cfg, 'output_gate', cfg)
+            self.mode = getattr(output_gate_cfg, 'mode', self.mode)
             if isinstance(self.mode, str):
                 self.mode = 'per_sentence' if self.mode.lower().startswith('per') else 'full_answer'
             self.number_check_enabled = getattr(
-                cfg, 'number_check_enabled', self.number_check_enabled
+                output_gate_cfg, 'number_check_enabled', self.number_check_enabled
             )
-            self.block_on_failure = getattr(cfg, 'block_on_failure', self.block_on_failure)
+            self.block_on_failure = getattr(
+                output_gate_cfg, 'block_on_failure', self.block_on_failure
+            )
+            # Also read PII detection from security config if available
+            security_cfg = getattr(cfg, 'security', None)
+            if security_cfg is not None:
+                self.pii_detection_enabled = getattr(
+                    security_cfg, 'pii_detection_enabled', self.pii_detection_enabled
+                )
+                self.pii_action = getattr(security_cfg, 'pii_action', self.pii_action)
 
     def _allowed_numbers(
         self,

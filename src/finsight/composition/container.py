@@ -670,6 +670,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             'hybrid_search',
             'metric_repository',
             'notification_preferences_repository',
+            'input_gate',
         ):
             value = getattr(container_arg, attr, None)
             if value is not None:
@@ -981,6 +982,10 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         if signing_key is None:
             raise ValueError('signing_key must be configured')
 
+        input_gate = _existing(kwargs, 'input_gate', 'input_gate_port')
+        if input_gate is None:
+            input_gate = provided_deps.get('input_gate')
+
         ask_question_use_case = AskQuestion(
             config=config,
             llm_gateway=llm_gateway,
@@ -992,6 +997,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             waiting_line=waiting_line,
             tracing=tracing,
             signing_key=signing_key,
+            input_gate=input_gate,
         )
 
     source_viewer_use_case = _existing(

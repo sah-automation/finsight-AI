@@ -298,24 +298,21 @@ class DeterministicMetricRepository:
         result: list[object] = []
         # Expected numbers (the ones the scorer checks).
         numbers = expected.get('numbers') if isinstance(expected, dict) else []
+        seen_values = set()
         for number in numbers or []:
             if isinstance(number, dict):
                 from types import SimpleNamespace
 
-                result.append(SimpleNamespace(value=number.get('value')))
+                value = number.get('value')
+                if value is not None and value not in seen_values:
+                    seen_values.add(value)
+                    result.append(SimpleNamespace(value=value))
             else:
                 result.append(number)
-        # Numbers mentioned in the answer text, so the output gate's number
-        # check passes for computed results that the golden text quotes.
-        import re
-
-        answer = expected.get('answer') if isinstance(expected, dict) else None
-        if answer is not None:
-            for match in re.finditer(r'(?<![-\w.])(-?\d[\d,]*(?:\.\d+)?)(?!\d)', str(answer)):
-                token = match.group(1).replace(',', '')
-                from types import SimpleNamespace
-
-                result.append(SimpleNamespace(value=token))
+        # Note: We do NOT include numbers from the answer text here, because
+        # the calculator would sum them again, causing duplication. The output
+        # gate's number check uses calculated_results (from the calculator) and
+        # cited_chunk_numbers (from search) to validate the answer text.
         return result
 
     async def list_metrics(self, *args: Any, **kwargs: Any) -> list[object]:
