@@ -3,12 +3,16 @@ import 'server-only';
 import type { ServerConfig } from '@/lib/config/server-config';
 import { getServerConfig } from '@/lib/config/server-config';
 import { CognitoSrpIdentityProvider } from '@/lib/auth/cognito-identity-provider';
-import { MockIdentityProvider, getDevMockProvider } from '@/lib/auth/mock-identity-provider';
-import { MockCurrentUserClient, getDevMockCurrentUserClient } from '@/lib/auth/mock-current-user';
+import { getDevMockProvider } from '@/lib/auth/mock-identity-provider';
+import { getDevMockCurrentUserClient } from '@/lib/auth/mock-current-user';
 import {
   BackendCurrentUserClient,
   type CurrentUserClient,
 } from '@/lib/auth/current-user';
+import {
+  PreviewCurrentUserClient,
+  createPreviewIdentityProvider,
+} from '@/lib/auth/preview-identity';
 import { DynamoSessionStore } from '@/lib/auth/dynamo-session-store';
 import { SessionService } from '@/lib/auth/session-service';
 import { MemorySessionStore, type SessionStore } from '@/lib/auth/session-store';
@@ -43,21 +47,27 @@ export function createSessionService(
   config: ServerConfig,
   dependencies: SessionFactoryDependencies = {},
 ): SessionService {
-  // Use mock identity provider in development for local testing without Cognito
+  // Use mock identity in development for local testing without Cognito, and
+  // in a preview deployment whose only backend is the narrow mock adapter.
   const isDev = config.nodeEnv === 'development';
-  const identityProvider = isDev
-    ? getDevMockProvider()
-    : new CognitoSrpIdentityProvider({
-        region: config.cognitoRegion,
-        userPoolId: config.cognitoUserPoolId,
-        clientId: config.cognitoClientId,
-      });
-  const currentUserClient = isDev
-    ? getDevMockCurrentUserClient()
-    : new BackendCurrentUserClient({
-        backendApiUrl: config.backendApiUrl,
-        timeoutMs: config.backendRequestTimeoutMs,
-      });
+  const isMockPreview = config.apiTarget === 'mock';
+  const identityProvider = isMockPreview
+    ? createPreviewIdentityProvider()
+    : isDev
+      ? getDevMockProvider()
+      : new CognitoSrpIdentityProvider({
+          region: config.cognitoRegion,
+          userPoolId: config.cognitoUserPoolId,
+          clientId: config.cognitoClientId,
+        });
+  const currentUserClient = isMockPreview
+    ? new PreviewCurrentUserClient()
+    : isDev
+      ? getDevMockCurrentUserClient()
+      : new BackendCurrentUserClient({
+          backendApiUrl: config.backendApiUrl,
+          timeoutMs: config.backendRequestTimeoutMs,
+        });
 
   return new SessionService({
     store: dependencies.store ?? sessionStore(config),

@@ -1,0 +1,87 @@
+---
+name: Vercel Production
+
+# ADR-0015 / issue #395: merge to main means sync-then-hook for the web front end.
+# 1. Read the eight allow-listed web values from SSM (GitHub OIDC, no long-lived AWS keys).
+# 2. Upsert them into Vercel as production-scoped encrypted Config variables.
+# 3. Only on success, trigger the Vercel Deploy Hook.
+#
+# A failed sync restores the preflight snapshot and must not fire the hook;
+# that blocks the redeploy. The hook URL is a secret.
+
+"on":
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: vercel-production
+  cancel-in-progress: false
+
+jobs:
+  sync-and-deploy:
+    name: Sync web env and trigger Vercel deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: GitHubActions-vercel-sync-${{ github.run_id }}
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Sync dependencies
+        run: uv sync --frozen --all-extras
+
+      - name: Sync Vercel production environment from SSM
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          uv run python scripts/sync_vercel_env.py --environment prod --region "$AWS_REGION"
+
+      - name: Assert preview scope has no production value
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+        run: |
+          uv run python scripts/sync_vercel_env.py --check-preview-scope
+
+      - name: Trigger Vercel production deploy hook
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${VERCEL_DEPLOY_HOOK_URL:-}" ]; then
+            echo "::error::VERCEL_DEPLOY_HOOK_URL is not configured; production web deploy blocked"
+            exit 1
+          fi
+          # The hook URL is a secret; do not echo it or the response body.
+          status=$(curl -sS -o /tmp/vercel-hook.out -w '%{http_code}' -X POST "$VERCEL_DEPLOY_HOOK_URL")
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+            echo "::error::Vercel Deploy Hook returned HTTP $status"
+            exit 1
+          fi
+          echo "✓ Vercel production deploy hook triggered (response body not logged)"

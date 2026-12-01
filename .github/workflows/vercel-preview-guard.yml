@@ -1,0 +1,48 @@
+---
+name: Vercel Preview Guard
+
+# ADR-0015 / issue #395: previews are mock-only and must never receive a
+# production value. This job reads Vercel env metadata through the API and
+# asserts the allow-list containment without printing any value.
+#
+# Fork PRs cannot read repository secrets, so they skip this check; the
+# preview build guard in `web/next.config.mjs` still fails a production build
+# that selects the mock target.
+
+"on":
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview-scope:
+    name: Assert no production value is preview-scoped
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Sync dependencies
+        run: uv sync --frozen --all-extras
+
+      - name: Assert preview scope has no production value
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+        run: |
+          uv run python scripts/sync_vercel_env.py --check-preview-scope

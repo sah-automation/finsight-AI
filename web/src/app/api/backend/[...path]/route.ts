@@ -3,14 +3,27 @@ import 'server-only';
 import { clearSessionCookie, readSessionId } from '@/lib/auth/cookies';
 import { getSessionService } from '@/lib/auth/session-factory';
 import { BackendUnavailableError, SessionExpiredError } from '@/lib/auth/types';
+import { mockBackendResponse } from '@/lib/backend/mock-adapter';
 import { proxyBackendRequest } from '@/lib/backend/proxy';
 import { getServerConfig } from '@/lib/config/server-config';
+import {
+  backendEndpoint,
+  buildBffLogRecord,
+  emitBffLog,
+  newRequestId,
+} from '@/lib/logging/bff-logger';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 interface RouteContext {
   params: Promise<{ path: string[] }>;
+}
+
+interface LogSubject {
+  userId?: string | null;
+  companyId?: string | null;
+  role?: string | null;
 }
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
@@ -20,47 +33,91 @@ function sessionError(error: string, status: number): Response {
 }
 
 async function handle(request: Request, context: RouteContext): Promise<Response> {
-  const config = getServerConfig();
-  const sessionId = await readSessionId(config);
-  if (!sessionId) {
-    return sessionError('session_expired', 401);
-  }
+  const startedAt = Date.now();
+  const requestId = newRequestId();
+  const { path } = await context.params;
+  const endpoint = backendEndpoint(path);
+  let subject: LogSubject = {};
 
-  let accessToken: string;
-  let extraHeaders: Headers | undefined;
+  const finish = (response: Response): Response => {
+    emitBffLog(
+      buildBffLogRecord({
+        requestId,
+        userId: subject.userId,
+        companyId: subject.companyId,
+        role: subject.role,
+        endpoint,
+        statusCode: response.status,
+        latencyMs: Date.now() - startedAt,
+        cacheHit: response.headers.get('x-cache')?.toLowerCase() === 'hit',
+      }),
+    );
+    return response;
+  };
+
   try {
-    const record = await getSessionService().resolve(sessionId);
-    accessToken = record.accessToken;
-    // Forward the caller's identity to the backend so authenticated endpoints
-    // can resolve company_id / user_id / role without validating the token.
-    extraHeaders = new Headers();
-    if (record.companyId) {
-      extraHeaders.set('x-company-id', record.companyId);
+    const config = getServerConfig();
+
+    if (config.apiTarget === 'mock') {
+      return finish(await mockBackendResponse(request, path));
     }
-    if (record.userId) {
-      extraHeaders.set('x-user-id', record.userId);
+
+    const sessionId = await readSessionId(config);
+    if (!sessionId) {
+      return finish(sessionError('session_expired', 401));
     }
-    if (record.role) {
-      extraHeaders.set('x-role', record.role);
+
+    let accessToken: string;
+    let extraHeaders: Headers | undefined;
+    try {
+      const record = await getSessionService().resolve(sessionId);
+      accessToken = record.accessToken;
+      subject = { userId: record.userId, companyId: record.companyId, role: record.role };
+      // Forward the caller's identity to the backend so authenticated endpoints
+      // can resolve company_id / user_id / role without validating the token.
+      extraHeaders = new Headers();
+      if (record.companyId) {
+        extraHeaders.set('x-company-id', record.companyId);
+      }
+      if (record.userId) {
+        extraHeaders.set('x-user-id', record.userId);
+      }
+      if (record.role) {
+        extraHeaders.set('x-role', record.role);
+      }
+    } catch (error) {
+      if (error instanceof SessionExpiredError) {
+        await clearSessionCookie(config);
+        return finish(sessionError('session_expired', 401));
+      }
+      if (error instanceof BackendUnavailableError) {
+        return finish(sessionError('temporarily_unavailable', 503));
+      }
+      throw error;
     }
+
+    return finish(
+      await proxyBackendRequest(request, path, {
+        backendApiUrl: config.backendApiUrl,
+        timeoutMs: config.backendRequestTimeoutMs,
+        accessToken,
+        extraHeaders,
+      }),
+    );
   } catch (error) {
-    if (error instanceof SessionExpiredError) {
-      await clearSessionCookie(config);
-      return sessionError('session_expired', 401);
-    }
-    if (error instanceof BackendUnavailableError) {
-      return sessionError('temporarily_unavailable', 503);
-    }
+    emitBffLog(
+      buildBffLogRecord({
+        requestId,
+        userId: subject.userId,
+        companyId: subject.companyId,
+        role: subject.role,
+        endpoint,
+        statusCode: 500,
+        latencyMs: Date.now() - startedAt,
+      }),
+    );
     throw error;
   }
-
-  const { path } = await context.params;
-  return proxyBackendRequest(request, path, {
-    backendApiUrl: config.backendApiUrl,
-    timeoutMs: config.backendRequestTimeoutMs,
-    accessToken,
-    extraHeaders,
-  });
 }
 
 export const GET = handle;

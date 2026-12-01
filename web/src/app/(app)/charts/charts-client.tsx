@@ -367,9 +367,9 @@ export function ChartsScreen({ user, permissions }: ChartsScreenProps) {
         }
         const body = (await response.json()) as ApiChartBody;
         setFigure(buildApiFigure(body));
-      } catch (err) {
+      } catch {
         setError(messages.charts.error);
-        console.error(err);
+        console.error('charts API request failed');
       } finally {
         setLoading(false);
       }

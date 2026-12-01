@@ -1,0 +1,28 @@
+# One shared never-log deny-list for the Python backend and the web BFF.
+#
+# Every consumer reads this file; there is no second copy. A field whose name
+# appears in `deny_fields` must never reach a structured log or span record:
+#
+#   * Python: the core logging redaction layer replaces the value with [REDACTED].
+#   * Web BFF: `web/src/lib/logging` validates every record against its eight-field
+#     allow-list and fails the build if the allow-list intersects this list.
+#
+# The list holds content and credential field names only. Raw company/user
+# identifiers are excluded by the BFF allow-list shape instead: only the hashed
+# forms `company_id_hash` and `user_id_hash` are emittable, so a field called
+# `company_id` is rejected even though it is not listed here.
+version: 1
+deny_fields:
+  - answer
+  - answer_text
+  - api_key
+  - chunk_text
+  - document_text
+  - password
+  - pii
+  - prompt
+  - question
+  - question_text
+  - raw_text
+  - secret
+  - token
