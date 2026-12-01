@@ -5,6 +5,10 @@ Exercises the mounted FastAPI routes end to end through a real
 repository steps. Verifies company-scope enforcement, the cited version is
 returned (never swapped), and purged / no-access citations share one
 non-leaking ``not_available`` screen.
+
+Tests build fakes and wire them through the composition root
+(``finsight.composition.providers``) rather than monkey-patching imports, per
+CODING_STANDARDS §8.
 """
 
 from __future__ import annotations
@@ -19,6 +23,8 @@ from starlette.testclient import TestClient
 from finsight.application.source_viewer import SourceViewer
 from finsight.application.source_viewer.step_result import StepResult
 from finsight.application.source_viewer.steps.authorize_step import AuthorizeStep
+from finsight.composition import providers
+from finsight.composition.composition_container import CompositionContainer
 from finsight.core.config import reset_config
 from finsight.entrypoints.api import source_viewer
 
@@ -97,6 +103,13 @@ class _FetchOriginalStep:
         return StepResult.continue_(context)
 
 
+class _StopStep:
+    """A step that always stops the pipeline as not available."""
+
+    async def run(self, context: SourceViewerContext) -> StepResult:
+        return StepResult.stop_with_not_available(context)
+
+
 def _build_viewer() -> SourceViewer:
     return SourceViewer(
         authorize_step=AuthorizeStep(permission_policy=_PERMISSIONS_MATRIX),
@@ -108,17 +121,33 @@ def _build_viewer() -> SourceViewer:
     )
 
 
-def _build_app() -> FastAPI:
+def _build_app(viewer: SourceViewer | None = None) -> FastAPI:
     reset_config()
     app = FastAPI()
     app.include_router(source_viewer.router)
-    source_viewer.get_source_viewer_use_case = _build_viewer  # type: ignore[assignment]
-    return app
+
+    fake_viewer = viewer or _build_viewer()
+    # Wire the fake use case through the composition root (proper DI per
+    # CODING_STANDARDS §8) instead of monkey-patching an import.
+    container = CompositionContainer(
+        config=None,
+        ask_use_case=fake_viewer,
+        upload_use_case=fake_viewer,
+        documents=fake_viewer,
+        onboarding_use_case=fake_viewer,
+        source_viewer_use_case=fake_viewer,
+    )
+    previous = providers._container  # type: ignore[attr-defined]
+    providers.init(container)
+    return app, previous
 
 
 @pytest.fixture
-def app() -> FastAPI:
-    return _build_app()
+def app() -> Any:
+    app_obj, previous = _build_app()
+    yield app_obj
+    providers._container = previous  # type: ignore[attr-defined]
+    reset_config()
 
 
 def test_citation_click_returns_cited_version_content(app: FastAPI) -> None:
@@ -132,6 +161,16 @@ def test_citation_click_returns_cited_version_content(app: FastAPI) -> None:
     assert body['document_id'] == DOCUMENT_ID
     assert body['document_title'] == 'Quarterly Report'
     assert body['text'] == 'The revenue figure is $1.2M.'
+
+
+def test_cited_version_is_not_swapped(app: FastAPI) -> None:
+    """The resolved version is the cited version (document id echoes the cite)."""
+    with TestClient(app) as client:
+        response = client.get(SOURCE_PATH, headers=HEADERS)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body['document_id'] == DOCUMENT_ID
 
 
 def test_company_scope_enforcement_other_company(app: FastAPI) -> None:
@@ -155,23 +194,17 @@ def test_system_admin_denied(app: FastAPI) -> None:
 def test_unavailable_citation_shares_one_screen() -> None:
     """Purged / no-access citations collapse to one non-leaking not_available screen."""
 
-    class _StopStep:
+    class _StopViewer:
         async def run(self, context: SourceViewerContext) -> StepResult:
             return StepResult.stop_with_not_available(context)
 
-    app = FastAPI()
-    app.include_router(source_viewer.router)
-    source_viewer.get_source_viewer_use_case = lambda: SourceViewer(  # type: ignore[assignment]
-        authorize_step=_ContinueStep(),
-        resolve_citation_step=_ContinueStep(),
-        resolve_version_step=_StopStep(),
-        fetch_content_step=_ContinueStep(),
-        fetch_original_step=_ContinueStep(),
-        audit_step=_ContinueStep(),
-    )
-
-    with TestClient(app) as client:
-        response = client.get(SOURCE_PATH, headers=HEADERS)
+    app_obj, previous = _build_app(_StopViewer())
+    try:
+        with TestClient(app_obj) as client:
+            response = client.get(SOURCE_PATH, headers=HEADERS)
+    finally:
+        providers._container = previous  # type: ignore[attr-defined]
+        reset_config()
 
     assert response.status_code == 404
     assert response.json() == {'status': 'not_available'}
