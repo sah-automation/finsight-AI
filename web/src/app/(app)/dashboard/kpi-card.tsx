@@ -48,7 +48,6 @@ export function KpiCard({ card, onOpen }: KpiCardProps) {
     <button
       type="button"
       className="kpi"
-      aria-label={`${card.label}, ${card.value}, ${card.units}, ${card.period}. Open details.`}
       onClick={() => onOpen(card)}
     >
       <div className="kl">{card.label}</div>

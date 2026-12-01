@@ -449,7 +449,7 @@ function DailySpendChart({ data }: { data: DailyPoint[] }) {
 function DailySpendTable({ data }: { data: DailyPoint[] }) {
   if (data.length === 0) return <div className="h-24 rounded-md bg-subtle" />;
   return (
-    <div className="fig">
+    <div className="fig" tabIndex={0}>
       <table>
         <thead>
           <tr>

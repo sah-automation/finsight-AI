@@ -139,7 +139,9 @@ function fillValidForm() {
 }
 
 function dropFiles(names: string[]) {
-  const zone = screen.getByRole('button', { name: messages.upload.chooseFiles });
+  const zone = screen
+    .getAllByRole('button')
+    .find((b) => (b.textContent ?? '').includes(messages.upload.dragFilesHere))!;
   const files = names.map((name) => new File(['data'], name));
   fireEvent.drop(zone, { dataTransfer: { files } });
 }

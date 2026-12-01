@@ -651,6 +651,12 @@
   color: var(--text-muted);
 }
 
+/* The “You” result badge inside a user cell keeps its own badge colour —
+   .u span’s muted colour must not override it (4.5:1 against bg-subtle). */
+.u .badge {
+  color: var(--text-secondary);
+}
+
 /* Row menu (the three-dot popup) — prototype `.menu` in settings.html: a
    fixed popup the table's `overflow:auto` can never clip, 4px under its
    trigger (placement is inline, from the trigger's rect). */

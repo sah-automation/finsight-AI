@@ -45,7 +45,7 @@ describe('Sidebar prototype chrome', () => {
 
   it('draws the bordered prototype search box with the command key hint', () => {
     renderSidebar();
-    const search = screen.getByRole('button', { name: 'Search pages and actions' });
+    const search = screen.getByRole('button', { name: 'Search Ctrl K' });
     expect(search).toHaveClass('border-line');
     expect(search).toHaveClass('h-9');
     expect(search).toHaveClass('text-muted');
@@ -60,7 +60,7 @@ describe('Sidebar prototype chrome', () => {
 
   it('keeps the prototype footer rule above the account menu', () => {
     renderSidebar();
-    const account = screen.getByLabelText('Account menu');
+    const account = screen.getByTestId('user-menu');
     expect(account.closest('div.border-t')).toHaveClass('pt-4');
   });
 

@@ -53,13 +53,14 @@ describe('UserMenu', () => {
   it('offers a close button that dismisses the popup', () => {
     render(<UserMenu user={USER as never} />);
 
-    const details = screen.getByRole('button', { name: 'Sign out' }).closest('details');
+    const details = screen.getByRole('button', { name: 'Sign out' }).closest('details') as HTMLDetailsElement;
     expect(details).not.toBeNull();
-    (details as HTMLDetailsElement).open = true;
+    details.open = true;
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
-    expect((details as HTMLDetailsElement).open).toBe(false);
-    expect(screen.getByLabelText('Account menu')).toHaveFocus();
+    expect(details.open).toBe(false);
+    const summary = details.querySelector('summary')!;
+    expect(summary).toHaveFocus();
   });
 });

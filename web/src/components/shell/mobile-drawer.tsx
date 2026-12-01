@@ -100,7 +100,9 @@ export function MobileDrawer({
         </div>
         <button
           type="button"
-          aria-label={messages.shell.searchPagesAndActions}
+          // The visible text ("Search" + command key) must be part of the
+          // accessible name (axe label-content-name-mismatch, UI_STANDARDS §14).
+          aria-label={`${messages.shell.search} ${commandKey}`}
           onClick={() => {
             onClose();
             onOpenCommand();

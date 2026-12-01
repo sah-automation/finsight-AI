@@ -199,7 +199,7 @@ export function UploadForm({
   // submit-time validation errors are written here by the hook via onValidationError.
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dragOver, setDragOver] = useState<boolean>(false);
-  const dropZoneRef = useRef<HTMLDivElement>(null);
+  const dropZoneRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pollingRef = useRef<boolean>(true);
 
@@ -637,7 +637,8 @@ export function UploadForm({
 
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-primary">{messages.upload.file}</span>
-          <div
+          <button
+            type="button"
             ref={dropZoneRef}
             onClick={handleDropZoneClick}
             onKeyDown={(event) => {
@@ -650,9 +651,6 @@ export function UploadForm({
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            role="button"
-            tabIndex={0}
-            aria-label={messages.upload.chooseFiles}
             className={`flex cursor-pointer flex-col items-center rounded-md border-[1.5px] border-dashed p-6 text-center transition-colors duration-150 hover:border-accent hover:bg-accent-subtle ${
               dragOver
                 ? 'border-accent bg-accent-subtle'
@@ -678,7 +676,7 @@ export function UploadForm({
             <p className="mt-1 text-xs text-secondary">
               {messages.upload.allowedTypes}
             </p>
-          </div>
+          </button>
           <input
             ref={fileInputRef}
             type="file"

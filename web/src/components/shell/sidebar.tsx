@@ -79,7 +79,9 @@ export function Sidebar({
       </div>
       <button
         type="button"
-        aria-label={messages.shell.searchPagesAndActions}
+        // The visible text ("Search" + command key) must be part of the
+        // accessible name (axe label-content-name-mismatch, UI_STANDARDS §14).
+        aria-label={`${messages.shell.search} ${commandKey}`}
         onClick={onOpenCommand}
         className={cn(
           'flex h-9 w-full items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm text-muted hover:bg-subtle hover:text-primary',

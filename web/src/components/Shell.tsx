@@ -107,6 +107,7 @@ export function Shell({ user, children }: ShellProps) {
           />
           <main
             id="main-content"
+            tabIndex={-1}
             className="min-w-0 flex-1 pt-12 shell:pt-0"
           >
             {children}

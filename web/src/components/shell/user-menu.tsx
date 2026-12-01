@@ -26,10 +26,12 @@ export function UserMenu({ user, collapsed = false }: UserMenuProps) {
   };
 
   return (
-    <details ref={detailsRef} className="group relative">
+    <details ref={detailsRef} className="group relative" data-testid="user-menu">
       <summary
         ref={summaryRef}
-        aria-label={messages.userMenu.label}
+        // No aria-label: the accessible name is computed from the visible
+        // name + role text, so there can be no label/content mismatch
+        // (axe label-content-name-mismatch, UI_STANDARDS §14).
         className={cn(
           'flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-md py-2 hover:bg-subtle [&::-webkit-details-marker]:hidden',
           collapsed && 'justify-center px-0',

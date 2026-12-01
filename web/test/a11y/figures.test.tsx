@@ -216,9 +216,7 @@ describe('dashboard figure furniture accessibility (vitest-axe)', () => {
     const { container } = render(<KpiCard card={CARD} onOpen={onOpen} />);
     await expectNoSeriousViolations(container);
 
-    const card = screen.getByRole('button', {
-      name: 'Revenue, 4,820.5, USD thousands, Q3 2026. Open details.',
-    });
+    const card = screen.getByRole('button', { name: /Revenue/ });
     expect(card).toBeInTheDocument();
     expect(within(card).getByText('+4.6%')).toBeInTheDocument();
   });

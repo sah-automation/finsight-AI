@@ -392,7 +392,7 @@ export interface FigTableProps {
 /** Prototype `FC.table` — the table fallback under every chart. */
 export function FigTable({ head, rows, right }: FigTableProps) {
   return (
-    <div className="fig">
+    <div className="fig" tabIndex={0}>
       <table>
         <thead>
           <tr>

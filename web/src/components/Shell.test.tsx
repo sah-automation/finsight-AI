@@ -235,7 +235,7 @@ describe('Shell command menu', () => {
     );
 
     const search = screen.getAllByRole('button', {
-      name: 'Search pages and actions',
+      name: 'Search Ctrl K',
     })[0]!;
     expect(within(search).getByText(/Ctrl K|⌘ K/)).toBeInTheDocument();
     expect(
@@ -253,8 +253,9 @@ describe('Shell command menu', () => {
 
     await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
 
-    const account = screen.getByLabelText('Account menu');
-    expect(within(account).queryByText('Northwind Traders Ltd')).toBeNull();
-    expect(within(account).queryByText('Executive Leadership')).toBeNull();
+    const details = screen.getByTestId('user-menu');
+    const summary = details.querySelector('summary')!;
+    expect(within(summary).queryByText('Northwind Traders Ltd')).toBeNull();
+    expect(within(summary).queryByText('Executive Leadership')).toBeNull();
   });
 });

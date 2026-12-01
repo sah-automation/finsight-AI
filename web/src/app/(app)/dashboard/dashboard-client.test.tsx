@@ -107,14 +107,17 @@ describe('dashboard screen — prototype/dashboard.html parity', () => {
   it('renders the ten sample KPI cards with prototype figures, deltas and sources', async () => {
     render(<DashboardScreen user={USER} permissions={PERMISSIONS} />);
 
-    const cards = await screen.findAllByRole('button', { name: /Open details\.$/ });
-    expect(cards).toHaveLength(10);
-
-    const revenue = cards[0] as HTMLElement;
-    expect(revenue).toHaveAttribute(
-      'aria-label',
-      'Revenue, 4,820.5, USD thousands, Q3 2026. Open details.',
+    // KpiCard renders as a button whose accessible name is computed from its
+    // visible content (no aria-label — see label-content-name-mismatch).
+    // findAllByRole waits for the async sample-data fallback to render.
+    const cards = await screen.findAllByRole('button');
+    const kpiCards = cards.filter((b) =>
+      /Revenue|Gross margin|Net margin|Operating expenses|Cash flow|Burn rate|Runway|DSO|DPO|Budget vs actual/.test(b.textContent ?? ''),
     );
+    expect(kpiCards).toHaveLength(10);
+
+    const revenue = kpiCards.find((c) => c.textContent?.includes('Revenue')) as HTMLElement;
+    expect(revenue).toBeInTheDocument();
     const revenueBits = within(revenue);
     expect(revenueBits.getByText('Revenue')).toBeInTheDocument();
     expect(revenueBits.getByText('Updating, figures may change')).toBeInTheDocument();
@@ -124,20 +127,20 @@ describe('dashboard screen — prototype/dashboard.html parity', () => {
     expect(revenueBits.getByText('vs Q2 2026')).toBeInTheDocument();
     expect(revenueBits.getByText('1 source')).toBeInTheDocument();
 
-    const grossMargin = cards[1] as HTMLElement;
+    const grossMargin = kpiCards.find((c) => c.textContent?.includes('Gross margin')) as HTMLElement;
     const grossMarginBits = within(grossMargin);
     expect(grossMarginBits.getByText('Gross margin')).toBeInTheDocument();
     expect(grossMarginBits.getByText('37.8%')).toBeInTheDocument();
     expect(grossMarginBits.getByText('−3.4 pts')).toBeInTheDocument();
     expect(grossMarginBits.getByText('2 sources')).toBeInTheDocument();
 
-    const dso = cards[7] as HTMLElement;
+    const dso = kpiCards.find((c) => c.textContent?.includes('DSO')) as HTMLElement;
     const dsoBits = within(dso);
     expect(dsoBits.getByText('DSO')).toBeInTheDocument();
     expect(dsoBits.getByText('44')).toBeInTheDocument();
     expect(dsoBits.getByText('+15.8%')).toBeInTheDocument();
 
-    const budgetVsActual = cards[9] as HTMLElement;
+    const budgetVsActual = kpiCards.find((c) => c.textContent?.includes('Budget vs actual')) as HTMLElement;
     expect(within(budgetVsActual).getByText('Budget vs actual')).toBeInTheDocument();
     expect(within(budgetVsActual).getByText('96.9%')).toBeInTheDocument();
   });
@@ -230,8 +233,9 @@ describe('dashboard screen — prototype/dashboard.html parity', () => {
   it('opens the 480px metric drawer from a KPI card', async () => {
     render(<DashboardScreen user={USER} permissions={PERMISSIONS} />);
 
-    const cards = await screen.findAllByRole('button', { name: /Open details\.$/ });
-    fireEvent.click(cards[1] as HTMLElement);
+    const cards = await screen.findAllByRole('button');
+    const kpiCards = cards.filter((b) => /Gross margin/.test(b.textContent ?? ''));
+    fireEvent.click(kpiCards[0] as HTMLElement);
 
     const drawer = screen.getByRole('complementary', { name: 'Metric details' });
     expect(drawer).toHaveClass('open');

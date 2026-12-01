@@ -98,7 +98,7 @@ export function MetricDrawer({ open, card, onClose }: MetricDrawerProps) {
               ariaLabel={`Line chart of ${card.label.toLowerCase()}, ${labels.map((label) => `${label} ${card.units}`).join(', ')}.`}
             />
           </figure>
-          <div className="fig">
+          <div className="fig" tabIndex={0}>
             <table>
               <thead>
                 <tr>
