@@ -64,7 +64,17 @@ export function MobileDrawer({
         role="dialog"
         aria-modal="true"
         aria-label={messages.shell.navigationMenu}
-        onKeyDown={trapFocus}
+        onKeyDown={(event) => {
+          // UI_STANDARDS §14: the nav drawer closes on Esc; the Shell's
+          // onClose returns focus to the menu button that opened it.
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            onClose();
+            return;
+          }
+          trapFocus(event);
+        }}
         className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[86vw] flex-col gap-5 overflow-y-auto border-r border-line bg-surface px-4 py-4 shadow-popover shell:hidden"
       >
         <button

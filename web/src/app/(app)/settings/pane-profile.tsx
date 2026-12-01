@@ -65,6 +65,7 @@ export function PaneProfile({ user, permissions }: PaneProfileProps) {
             type="file"
             accept="image/png,image/jpeg"
             className="sr-only"
+            aria-label={messages.settings.profile.photoFile}
             onChange={editor.handleAvatarChange}
           />
         </div>
@@ -105,16 +106,18 @@ export function PaneProfile({ user, permissions }: PaneProfileProps) {
           )}
         </div>
         <div className="field">
-          <label>{messages.settings.profile.company}</label>
+          <label htmlFor="profile-company">{messages.settings.profile.company}</label>
           <Input
+            id="profile-company"
             value={editor.profile?.company_name ?? user.company_name}
             readOnly
             aria-readonly="true"
           />
         </div>
         <div className="field">
-          <label>{messages.settings.profile.role}</label>
+          <label htmlFor="profile-role">{messages.settings.profile.role}</label>
           <Input
+            id="profile-role"
             value={editor.profile?.role_name ?? user.role_name ?? user.role}
             readOnly
             aria-readonly="true"

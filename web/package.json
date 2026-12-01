@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:snapshots": "playwright test",
+    "test:a11y": "playwright test --config playwright.a11y.config.ts",
     "test:proto-contract": "playwright test e2e/prototype-contract.spec.ts",
     "test:visual-regression": "playwright test e2e/visual-regression.spec.ts",
     "api:generate": "openapi-typescript ../docs/openapi.json -o src/generated/api.d.ts",
@@ -31,6 +32,7 @@
     "server-only": "0.0.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "4.3.3",
     "@testing-library/jest-dom": "6.9.1",

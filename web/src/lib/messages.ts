@@ -306,6 +306,8 @@ export const messages = {
       title: 'Profile',
       description: 'Your name, email and photo.',
       changePhoto: 'Change photo',
+      /** Accessible name for the visually hidden file input behind the button. */
+      photoFile: 'Photo file',
       remove: 'Remove',
       hint: 'PNG or JPG, up to 2 MB.',
       badHint: 'Use a PNG or JPG up to 2 MB.',
