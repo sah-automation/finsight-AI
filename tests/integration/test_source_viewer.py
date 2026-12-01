@@ -1,0 +1,197 @@
+"""Integration tests for the mounted source-viewer GET handlers (issue #392).
+
+Exercises the mounted FastAPI routes end to end through a real
+:class:`finsight.application.source_viewer.SourceViewer` pipeline wired to fake
+repository steps. Verifies company-scope enforcement, the cited version is
+returned (never swapped), and purged / no-access citations share one
+non-leaking ``not_available`` screen.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from fastapi import FastAPI
+from starlette.testclient import TestClient
+
+from finsight.application.source_viewer import SourceViewer
+from finsight.application.source_viewer.step_result import StepResult
+from finsight.application.source_viewer.steps.authorize_step import AuthorizeStep
+from finsight.core.config import reset_config
+from finsight.entrypoints.api import source_viewer
+
+if TYPE_CHECKING:
+    from finsight.application.source_viewer.source_viewer_context import SourceViewerContext
+
+pytestmark = pytest.mark.integration
+
+COMPANY = '7e1a0000-0000-4000-8000-000000000001'
+OTHER_COMPANY = '7e1a0000-0000-4000-8000-000000000002'
+DOCUMENT_ID = '10000000-0000-4000-8000-000000000001'
+CITATION_ID = 'citation-123'  # no dots, so the citation step continues
+
+HEADERS = {'x-company-id': COMPANY, 'x-role': 'corporate_finance_planners'}
+OTHER_HEADERS = {'x-company-id': OTHER_COMPANY, 'x-role': 'corporate_finance_planners'}
+ADMIN_HEADERS = {'x-company-id': COMPANY, 'x-role': 'system_admin'}
+
+SOURCE_PATH = f'/documents/{DOCUMENT_ID}/citations/{CITATION_ID}/source'
+ORIGINAL_PATH = f'{SOURCE_PATH}/original'
+
+# Role matrix used by the real AuthorizeStep: planners may read/view_original
+# invoices; system_admin is denied financial content by the step itself.
+_PERMISSIONS_MATRIX = {
+    'corporate_finance_planners': {
+        'categories': {'invoice': ['read', 'view_original']},
+        'role_actions': [],
+    },
+}
+
+
+class _ContinueStep:
+    """A step that always continues the pipeline."""
+
+    async def run(self, context: Any) -> StepResult:
+        return StepResult.continue_(context)
+
+
+class _ResolveVersionStep:
+    """Resolves the cited version and enforces company scope."""
+
+    def __init__(self, company_id: str) -> None:
+        self._company_id = company_id
+
+    async def run(self, context: SourceViewerContext) -> StepResult:
+        if str(context.company_id or '') != self._company_id:
+            return StepResult.stop_with_not_available(context)
+        context.version_obj = SimpleNamespace(
+            company_id=self._company_id,
+            document_id=DOCUMENT_ID,
+            category='invoice',
+            state='committed',
+        )
+        context.document_id = DOCUMENT_ID
+        context.document_title = 'Quarterly Report'
+        context.category = 'invoice'
+        context.newer_available = False
+        return StepResult.continue_(context)
+
+
+class _FetchContentStep:
+    """Returns the cited version's text content."""
+
+    async def run(self, context: SourceViewerContext) -> StepResult:
+        context.text = 'The revenue figure is $1.2M.'
+        context.content_type = 'text'
+        context.needs_review = False
+        return StepResult.continue_(context)
+
+
+class _FetchOriginalStep:
+    """Grants a link to open the full original document."""
+
+    async def run(self, context: SourceViewerContext) -> StepResult:
+        context.original_available = True
+        context.signed_original_link = 'https://example.com/original.pdf'
+        return StepResult.continue_(context)
+
+
+def _build_viewer() -> SourceViewer:
+    return SourceViewer(
+        authorize_step=AuthorizeStep(permission_policy=_PERMISSIONS_MATRIX),
+        resolve_citation_step=_ContinueStep(),
+        resolve_version_step=_ResolveVersionStep(COMPANY),
+        fetch_content_step=_FetchContentStep(),
+        fetch_original_step=_FetchOriginalStep(),
+        audit_step=_ContinueStep(),
+    )
+
+
+def _build_app() -> FastAPI:
+    reset_config()
+    app = FastAPI()
+    app.include_router(source_viewer.router)
+    source_viewer.get_source_viewer_use_case = _build_viewer  # type: ignore[assignment]
+    return app
+
+
+@pytest.fixture
+def app() -> FastAPI:
+    return _build_app()
+
+
+def test_citation_click_returns_cited_version_content(app: FastAPI) -> None:
+    """A citation click returns the cited document's content, never a swap."""
+    with TestClient(app) as client:
+        response = client.get(SOURCE_PATH, headers=HEADERS)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body['status'] == 'available'
+    assert body['document_id'] == DOCUMENT_ID
+    assert body['document_title'] == 'Quarterly Report'
+    assert body['text'] == 'The revenue figure is $1.2M.'
+
+
+def test_company_scope_enforcement_other_company(app: FastAPI) -> None:
+    """A different company cannot read another company's document version."""
+    with TestClient(app) as client:
+        response = client.get(SOURCE_PATH, headers=OTHER_HEADERS)
+
+    assert response.status_code == 404
+    assert response.json() == {'status': 'not_available'}
+
+
+def test_system_admin_denied(app: FastAPI) -> None:
+    """System admin is denied financial content (no leakage)."""
+    with TestClient(app) as client:
+        response = client.get(SOURCE_PATH, headers=ADMIN_HEADERS)
+
+    assert response.status_code == 404
+    assert response.json() == {'status': 'not_available'}
+
+
+def test_unavailable_citation_shares_one_screen() -> None:
+    """Purged / no-access citations collapse to one non-leaking not_available screen."""
+
+    class _StopStep:
+        async def run(self, context: SourceViewerContext) -> StepResult:
+            return StepResult.stop_with_not_available(context)
+
+    app = FastAPI()
+    app.include_router(source_viewer.router)
+    source_viewer.get_source_viewer_use_case = lambda: SourceViewer(  # type: ignore[assignment]
+        authorize_step=_ContinueStep(),
+        resolve_citation_step=_ContinueStep(),
+        resolve_version_step=_StopStep(),
+        fetch_content_step=_ContinueStep(),
+        fetch_original_step=_ContinueStep(),
+        audit_step=_ContinueStep(),
+    )
+
+    with TestClient(app) as client:
+        response = client.get(SOURCE_PATH, headers=HEADERS)
+
+    assert response.status_code == 404
+    assert response.json() == {'status': 'not_available'}
+
+
+def test_original_link_only_when_granted(app: FastAPI) -> None:
+    """``Open full document`` is only available when the API grants it."""
+    with TestClient(app) as client:
+        response = client.get(ORIGINAL_PATH, headers=HEADERS)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body['status'] == 'available'
+    assert body['original_available'] is True
+    assert body['original_link'] == 'https://example.com/original.pdf'
+
+
+def test_missing_identity_is_denied(app: FastAPI) -> None:
+    """Unauthenticated citation clicks are denied rather than served content."""
+    with TestClient(app) as client:
+        response = client.get(SOURCE_PATH)
+
+    assert response.status_code == 403

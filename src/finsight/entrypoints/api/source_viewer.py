@@ -29,10 +29,16 @@ from ._shared import (
 
 import contextlib
 import inspect
-from typing import Any
-from fastapi import APIRouter, HTTPException
+from typing import Any, TYPE_CHECKING
+
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
+
+from .action_permission import AuthenticatedPrincipal
 from finsight.application.source_viewer import SourceViewerResult
+
+if TYPE_CHECKING:
+    from .api_principal import ApiPrincipal
 from finsight.core.errors import AuthorizationError, ValidationError
 from finsight.core.types import Role
 
@@ -741,7 +747,77 @@ async def http_original(
         return JSONResponse(status_code=404, content={'status': 'not_available'})
 
 
-__all__ = ['handle_documents', 'handle_source_viewer', 'http_original', 'http_source']
+def _source_viewer_context(principal: ApiPrincipal) -> dict[str, Any]:
+    """Build the authenticated context handed to the source-viewer pipeline.
+
+    Carries company scope and the role's access_scope so the pipeline's
+    AuthorizeStep can enforce role-based access on the cited document's
+    category without leaking another company's content.
+    """
+    return {
+        'company_id': principal.company_id,
+        'role': principal.role_id,
+        'user_id': principal.user_id,
+        'access_scope': list(principal.access_scope),
+        'permissions': {
+            str(category): list(actions)
+            for category, actions in principal.category_permissions.items()
+        },
+    }
+
+
+@router.get(
+    '/{document_id}/citations/{citation_id}/source',
+    operation_id='get_source_viewer',
+)
+async def get_source_viewer(
+    document_id: str,
+    citation_id: str,
+    principal: ApiPrincipal = Depends(AuthenticatedPrincipal()),
+) -> Any:
+    """Return the cited source content for a document version.
+
+    Enforces company scope and the role's access_scope on the document
+    category through the source-viewer pipeline. Unavailable or unauthorized
+    citations collapse to a single non-leaking ``not_available`` response.
+    """
+    return await http_source(
+        document_id,
+        citation_id,
+        context=_source_viewer_context(principal),
+    )
+
+
+@router.get(
+    '/{document_id}/citations/{citation_id}/source/original',
+    operation_id='get_source_viewer_original',
+)
+async def get_source_viewer_original(
+    document_id: str,
+    citation_id: str,
+    principal: ApiPrincipal = Depends(AuthenticatedPrincipal()),
+) -> Any:
+    """Return a signed link to open the full original document.
+
+    Only available when the API grants ``view_original`` for the cited
+    document's category (``original_available``); otherwise the same
+    non-leaking ``not_available`` screen is returned.
+    """
+    return await http_original(
+        document_id,
+        citation_id,
+        context=_source_viewer_context(principal),
+    )
+
+
+__all__ = [
+    'get_source_viewer',
+    'get_source_viewer_original',
+    'handle_documents',
+    'handle_source_viewer',
+    'http_original',
+    'http_source',
+]
 
 
 class SourceViewer:

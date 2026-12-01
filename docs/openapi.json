@@ -8497,6 +8497,110 @@
           "current_user"
         ]
       }
+    },
+    "/documents/{document_id}/citations/{citation_id}/source": {
+      "get": {
+        "tags": [
+          "source_viewer"
+        ],
+        "summary": "Get Source Viewer",
+        "description": "Return the cited source content for a document version.\n\nEnforces company scope and the role's access_scope on the document\ncategory through the source-viewer pipeline. Unavailable or unauthorized\ncitations collapse to a single non-leaking ``not_available`` response.",
+        "operationId": "get_source_viewer",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "citation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Citation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Source Viewer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/documents/{document_id}/citations/{citation_id}/source/original": {
+      "get": {
+        "tags": [
+          "source_viewer"
+        ],
+        "summary": "Get Source Viewer Original",
+        "description": "Return a signed link to open the full original document.\n\nOnly available when the API grants ``view_original`` for the cited\ndocument's category (``original_available``); otherwise the same\nnon-leaking ``not_available`` screen is returned.",
+        "operationId": "get_source_viewer_original",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "citation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Citation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Source Viewer Original"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
