@@ -46,11 +46,13 @@ CATEGORIES = (
     'decisions',
     'documents',
     'audit',
+    'kpi',
+    'kpi_contract',
 )
 
 DIFFICULTIES = ('easy', 'medium', 'hard')
 
-UNITS = ('million', 'billion', '1', 'percent', 'count', 'ratio')
+UNITS = ('million', 'billion', '1', 'percent', 'count', 'ratio', 'months', 'days')
 
 # Group file name -> id prefix. Keeps ids and files in step.
 GROUP_PREFIXES = {
@@ -70,6 +72,7 @@ GROUP_PREFIXES = {
     'access': 'acc',
     'messy_phrasing': 'msy',
     'versioning': 'ver',
+    'phase2_kpi': 'kpi',
 }
 
 # Minimum size of the set. The release gate is a 95% numeric-accuracy rate over

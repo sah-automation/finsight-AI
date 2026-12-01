@@ -2239,7 +2239,910 @@ def build_questions(
     )
     groups['versioning'] = versioning
 
+    # --- Phase 2 KPI ----------------------------------------------------------
+    phase2_kpi = _phase2_kpi_questions(model_a, model_b)
+    groups['phase2_kpi'] = phase2_kpi
+
     return groups
+
+
+def _phase2_kpi_questions(model_a: CompanyModel, model_b: CompanyModel) -> list[dict[str, Any]]:
+    """Generate Phase 2 KPI questions covering all 10 KPI codes and 3 chart types.
+
+    Produces >=20 numeric questions plus tagged contract cases for chart payload,
+    layout, fingerprint, Updating injection, and role filtering.
+    """
+    a25, a24, a23 = model_a.annual
+    b26, b25, _ = model_b.annual
+    a = a25.income
+    a_prior = a24.income
+    a_oldest = a23.income
+    b = b26.income
+    b_prior = b25.income
+    bs = model_a.balances['2025-09-27'].lines
+    bs_q3 = model_a.balances['2026-06-27'].lines
+    cf = a25.cash_flow
+    b_cf = b26.cash_flow
+
+    if model_a.interim is None:
+        raise LookupError('Phase 2 KPI questions need interim data')
+    interim = model_a.interim
+    q3_9m = interim.current_9m
+    q3_cf = q3_9m.cash_flow
+
+    questions: list[dict[str, Any]] = []
+
+    # Helper to compute KPI values from the model
+    def revenue(company: str, period_label: str) -> float:
+        if company == 'company-a':
+            return a['revenue'] if period_label == 'FY2025' else a_prior['revenue']
+        return b['revenue'] if period_label == 'FY2026' else b_prior['revenue']
+
+    def gross_margin(company: str, period_label: str) -> float:
+        if company == 'company-a':
+            income = a if period_label == 'FY2025' else a_prior
+        else:
+            income = b if period_label == 'FY2026' else b_prior
+        return margin(income['gross_profit'], income['revenue'])
+
+    def net_margin(company: str, period_label: str) -> float:
+        if company == 'company-a':
+            income = a if period_label == 'FY2025' else a_prior
+        else:
+            income = b if period_label == 'FY2026' else b_prior
+        return margin(income['net_income'], income['revenue'])
+
+    def operating_expenses(company: str, period_label: str) -> float:
+        if company == 'company-a':
+            income = a if period_label == 'FY2025' else a_prior
+        else:
+            income = b if period_label == 'FY2026' else b_prior
+        return income['total_operating_expenses']
+
+    def cash_flow(company: str, period_label: str) -> float:
+        if company == 'company-a':
+            return (
+                cf['cash_from_operations']
+                if period_label == 'FY2025'
+                else q3_cf['cash_from_operations']
+            )
+        return b_cf['cash_from_operations']
+
+    def burn_rate(company: str, period_label: str) -> float:
+        """Monthly burn rate = (CFO - CapEx) / months in period."""
+        if company == 'company-a':
+            if period_label == 'FY2025':
+                cfo = cf['cash_from_operations']
+                capex = cf['capital_expenditures']
+                months = 12
+            else:  # 9M FY2026
+                cfo = q3_cf['cash_from_operations']
+                capex = 0  # Not separately available for interim
+                months = 9
+        else:
+            cfo = b_cf['cash_from_operations']
+            capex = b_cf['capital_expenditures']
+            months = 12
+        return (cfo - capex) / months
+
+    def runway(company: str, period_label: str) -> float:
+        """Runway in months = cash / monthly burn rate."""
+        if company == 'company-a':
+            cash = bs['cash'] if period_label == 'FY2025' else bs_q3['cash']
+        else:
+            cash = model_b.balances['2026-01-31'].lines['cash']
+        monthly_burn = burn_rate(company, period_label)
+        if monthly_burn <= 0:
+            return float('inf')
+        return cash / monthly_burn
+
+    def dso(company: str, period_label: str) -> float:
+        """Days Sales Outstanding = AR / (Revenue / 365)."""
+        if company == 'company-a':
+            ar = (
+                bs['accounts_receivable']
+                if period_label == 'FY2025'
+                else model_a.balances['2026-06-27'].lines['accounts_receivable']
+            )
+            rev = a['revenue'] if period_label == 'FY2025' else a_prior['revenue']
+        else:
+            ar = model_b.balances['2026-01-31'].lines['accounts_receivable']
+            rev = b['revenue'] if period_label == 'FY2026' else b_prior['revenue']
+        daily_revenue = rev / 365
+        return ar / daily_revenue if daily_revenue > 0 else 0
+
+    def dpo(company: str, period_label: str) -> float:
+        """Days Payable Outstanding = AP / (COGS / 365)."""
+        if company == 'company-a':
+            ap = (
+                bs['accounts_payable']
+                if period_label == 'FY2025'
+                else model_a.balances['2026-06-27'].lines['accounts_payable']
+            )
+            cogs = a['cost_of_revenue'] if period_label == 'FY2025' else a_prior['cost_of_revenue']
+        else:
+            ap = model_b.balances['2026-01-31'].lines['accounts_payable']
+            cogs = b['cost_of_revenue'] if period_label == 'FY2026' else b_prior['cost_of_revenue']
+        daily_cogs = cogs / 365
+        return ap / daily_cogs if daily_cogs > 0 else 0
+
+    def budget_vs_actual(company: str) -> float:
+        """Variance from budget for revenue (company-a only has budget data)."""
+        if company != 'company-a':
+            return 0
+        rows = docdata.budget_rows(model_a)
+        by_line = {row.line: row for row in rows}
+        return by_line['Total net revenue'].variance
+
+    # --- Numeric questions (>=20 covering all 10 KPI codes + 3 chart types) ---
+    # Chart types: trend_line, comparison_bar, breakdown_bar
+    # KPI codes: revenue, gross_margin, net_margin, operating_expenses, cash_flow,
+    #            burn_rate, runway, dso, dpo, budget_vs_actual
+
+    # 1. Revenue - trend_line (revenue_trend)
+    rev_a = revenue('company-a', 'FY2025')
+    questions.append(
+        q(
+            'kpi-001',
+            'What was total net revenue for Company A in FY2025?',
+            category='kpi',
+            difficulty='easy',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer=f'Total net revenue for Company A in FY2025 was ${rev_a:,.0f} million.',
+            numbers=[money(rev_a)],
+            citations=[cite(DOC_A, 4, T_INCOME_A)],
+            tags=['kpi', 'revenue', 'trend_line', 'chart_id:revenue_trend'],
+            notes='KPI code: revenue; chart: revenue_trend (trend_line)',
+        )
+    )
+
+    # 2. Revenue - comparison_bar (revenue_breakdown doesn't exist for company-a, use revenue_trend as comparison)
+    questions.append(
+        q(
+            'kpi-002',
+            'How much higher was Company A FY2025 revenue than Company B FY2026 revenue?',
+            category='kpi',
+            difficulty='medium',
+            role='executive_leadership',
+            company='both',
+            answer=f'Company A FY2025 revenue was ${rev_a - revenue("company-b", "FY2026"):,.0f} million higher than Company B FY2026 (${rev_a:,.0f}M vs ${revenue("company-b", "FY2026"):,.0f}M).',
+            numbers=[money(rev_a - revenue('company-b', 'FY2026'))],
+            citations=[cite(DOC_A, 4, T_INCOME_A), cite(DOC_B, 4, T_INCOME_B)],
+            tags=['kpi', 'revenue', 'comparison_bar', 'cross_company'],
+            notes='KPI code: revenue; chart type: comparison_bar',
+        )
+    )
+
+    # 3. Gross Margin - trend_line (margin_trend)
+    gm_a = gross_margin('company-a', 'FY2025')
+    questions.append(
+        q(
+            'kpi-003',
+            'What was the gross margin for Company A in FY2025?',
+            category='kpi',
+            difficulty='easy',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer=f'The gross margin for Company A in FY2025 was {gm_a:.1f}%.',
+            numbers=[pct(gm_a)],
+            citations=[cite(DOC_A, 3, T_RATIOS_A)],
+            tags=['kpi', 'gross_margin', 'trend_line', 'chart_id:margin_trend'],
+            notes='KPI code: gross_margin; chart: margin_trend (trend_line)',
+        )
+    )
+
+    # 4. Gross Margin - comparison_bar
+    gm_b = gross_margin('company-b', 'FY2026')
+    questions.append(
+        q(
+            'kpi-004',
+            'Which company had the higher gross margin, Company A in FY2025 or Company B in FY2026?',
+            category='kpi',
+            difficulty='medium',
+            role='executive_leadership',
+            company='both',
+            answer=f'Company B had the higher gross margin at {gm_b:.1f}%, compared with {gm_a:.1f}% for Company A.',
+            numbers=[pct(gm_b)],
+            citations=[cite(DOC_A, 3, T_RATIOS_A), cite(DOC_B, 3, T_MDA_B)],
+            tags=['kpi', 'gross_margin', 'comparison_bar', 'cross_company'],
+            notes='KPI code: gross_margin; chart type: comparison_bar',
+        )
+    )
+
+    # 5. Net Margin - trend_line (margin_trend)
+    nm_a = net_margin('company-a', 'FY2025')
+    questions.append(
+        q(
+            'kpi-005',
+            'What was the net margin for Company A in FY2025?',
+            category='kpi',
+            difficulty='easy',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer=f'The net margin for Company A in FY2025 was {nm_a:.1f}%.',
+            numbers=[pct(nm_a)],
+            citations=[cite(DOC_A, 3, T_RATIOS_A)],
+            tags=['kpi', 'net_margin', 'trend_line', 'chart_id:margin_trend'],
+            notes='KPI code: net_margin; chart: margin_trend (trend_line)',
+        )
+    )
+
+    # 6. Net Margin - comparison_bar
+    nm_b = net_margin('company-b', 'FY2026')
+    questions.append(
+        q(
+            'kpi-006',
+            'What is the difference in net margin between Company A FY2025 and Company B FY2026?',
+            category='kpi',
+            difficulty='medium',
+            role='corporate_finance_planners',
+            company='both',
+            answer=f'The net margin difference is {abs(nm_a - nm_b):.1f} percentage points ({nm_a:.1f}% vs {nm_b:.1f}%).',
+            numbers=[pct(abs(nm_a - nm_b))],
+            citations=[cite(DOC_A, 3, T_RATIOS_A), cite(DOC_B, 3, T_MDA_B)],
+            tags=['kpi', 'net_margin', 'comparison_bar', 'cross_company'],
+            notes='KPI code: net_margin; chart type: comparison_bar',
+        )
+    )
+
+    # 7. Operating Expenses - comparison_bar (expense_comparison)
+    opex_a = operating_expenses('company-a', 'FY2025')
+    questions.append(
+        q(
+            'kpi-007',
+            'What were total operating expenses for Company A in FY2025?',
+            category='kpi',
+            difficulty='easy',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer=f'Total operating expenses for Company A in FY2025 were ${opex_a:,.0f} million.',
+            numbers=[money(opex_a)],
+            citations=[cite(DOC_A, 4, T_INCOME_A)],
+            tags=['kpi', 'operating_expenses', 'comparison_bar', 'chart_id:expense_comparison'],
+            notes='KPI code: operating_expenses; chart: expense_comparison (comparison_bar)',
+        )
+    )
+
+    # 8. Operating Expenses - comparison_bar cross-company
+    opex_b = operating_expenses('company-b', 'FY2026')
+    questions.append(
+        q(
+            'kpi-008',
+            'How much higher were Company A operating expenses than Company B in their respective fiscal years?',
+            category='kpi',
+            difficulty='medium',
+            role='corporate_finance_planners',
+            company='both',
+            answer=f'Company A operating expenses were ${opex_a - opex_b:,.0f} million higher than Company B (${opex_a:,.0f}M vs ${opex_b:,.0f}M).',
+            numbers=[money(opex_a - opex_b)],
+            citations=[cite(DOC_A, 4, T_INCOME_A), cite(DOC_B, 4, T_INCOME_B)],
+            tags=['kpi', 'operating_expenses', 'comparison_bar', 'cross_company'],
+            notes='KPI code: operating_expenses; chart type: comparison_bar',
+        )
+    )
+
+    # 9. Cash Flow - trend_line (cash_flow_comparison)
+    cfo_a = cash_flow('company-a', 'FY2025')
+    questions.append(
+        q(
+            'kpi-009',
+            'What was net cash provided by operating activities for Company A in FY2025?',
+            category='kpi',
+            difficulty='easy',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer=f'Net cash provided by operating activities for Company A in FY2025 was ${cfo_a:,.0f} million.',
+            numbers=[money(cfo_a)],
+            citations=[cite(DOC_A, 6, T_CF_A)],
+            tags=['kpi', 'cash_flow', 'trend_line', 'chart_id:cash_flow_comparison'],
+            notes='KPI code: cash_flow; chart: cash_flow_comparison (comparison_bar)',
+        )
+    )
+
+    # 10. Cash Flow - comparison_bar
+    cfo_b = cash_flow('company-b', 'FY2026')
+    questions.append(
+        q(
+            'kpi-010',
+            'Which company generated more operating cash flow in their latest fiscal year?',
+            category='kpi',
+            difficulty='medium',
+            role='executive_leadership',
+            company='both',
+            answer=f'Company A generated more operating cash flow at ${cfo_a:,.0f} million vs ${cfo_b:,.0f} million for Company B.',
+            numbers=[money(cfo_a)],
+            citations=[cite(DOC_A, 6, T_CF_A), cite(DOC_B, 6, T_CF_B)],
+            tags=['kpi', 'cash_flow', 'comparison_bar', 'cross_company'],
+            notes='KPI code: cash_flow; chart type: comparison_bar',
+        )
+    )
+
+    # 11. Burn Rate - comparison_bar (burn_comparison)
+    burn_a = burn_rate('company-a', 'FY2025')
+    questions.append(
+        q(
+            'kpi-011',
+            'What was the monthly burn rate for Company A in FY2025?',
+            category='kpi',
+            difficulty='medium',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer=f'The monthly burn rate for Company A in FY2025 was ${burn_a:,.0f} million (operating cash flow less capex, divided by 12).',
+            numbers=[money(burn_a)],
+            citations=[cite(DOC_A, 6, T_CF_A)],
+            tags=['kpi', 'burn_rate', 'comparison_bar', 'chart_id:burn_comparison'],
+            notes='KPI code: burn_rate; chart: burn_comparison (comparison_bar)',
+        )
+    )
+
+    # 12. Burn Rate - comparison_bar cross-company
+    burn_b = burn_rate('company-b', 'FY2026')
+    questions.append(
+        q(
+            'kpi-012',
+            'Which company had the lower monthly burn rate in their latest fiscal year?',
+            category='kpi',
+            difficulty='medium',
+            role='executive_leadership',
+            company='both',
+            answer=f'Company B had the lower monthly burn rate at ${burn_b:,.0f} million vs ${burn_a:,.0f} million for Company A.',
+            numbers=[money(burn_b)],
+            citations=[cite(DOC_A, 6, T_CF_A), cite(DOC_B, 6, T_CF_B)],
+            tags=['kpi', 'burn_rate', 'comparison_bar', 'cross_company'],
+            notes='KPI code: burn_rate; chart type: comparison_bar',
+        )
+    )
+
+    # 13. Runway - comparison_bar (runway_comparison)
+    rw_a = runway('company-a', 'FY2025')
+    questions.append(
+        q(
+            'kpi-013',
+            'What was the cash runway in months for Company A at end of FY2025?',
+            category='kpi',
+            difficulty='medium',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer=f'The cash runway for Company A at end of FY2025 was {rw_a:.1f} months (cash ${bs["cash"]:,.0f}M / monthly burn ${burn_a:,.0f}M).',
+            numbers=[{'value': f'{rw_a:.1f}', 'currency': None, 'unit': 'months'}],
+            citations=[cite(DOC_A, 5, T_BS_A), cite(DOC_A, 6, T_CF_A)],
+            tags=['kpi', 'runway', 'comparison_bar', 'chart_id:runway_comparison'],
+            notes='KPI code: runway; chart: runway_comparison (comparison_bar)',
+        )
+    )
+
+    # 14. Runway - comparison_bar cross-company
+    rw_b = runway('company-b', 'FY2026')
+    questions.append(
+        q(
+            'kpi-014',
+            'Which company had the longer cash runway at their latest balance sheet date?',
+            category='kpi',
+            difficulty='medium',
+            role='executive_leadership',
+            company='both',
+            answer=f'Company B had the longer cash runway at {rw_b:.1f} months vs {rw_a:.1f} months for Company A.',
+            numbers=[{'value': f'{rw_b:.1f}', 'currency': None, 'unit': 'months'}],
+            citations=[
+                cite(DOC_A, 5, T_BS_A),
+                cite(DOC_B, 5, T_BS_B),
+                cite(DOC_A, 6, T_CF_A),
+                cite(DOC_B, 6, T_CF_B),
+            ],
+            tags=['kpi', 'runway', 'comparison_bar', 'cross_company'],
+            notes='KPI code: runway; chart type: comparison_bar',
+        )
+    )
+
+    # 15. DSO - comparison_bar (collection_periods)
+    dso_a = dso('company-a', 'FY2025')
+    questions.append(
+        q(
+            'kpi-015',
+            'What was the Days Sales Outstanding (DSO) for Company A in FY2025?',
+            category='kpi',
+            difficulty='medium',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer=f'The DSO for Company A in FY2025 was {dso_a:.0f} days (AR ${bs["accounts_receivable"]:,.0f}M / daily revenue ${a["revenue"] / 365:,.0f}M).',
+            numbers=[{'value': f'{dso_a:.0f}', 'currency': None, 'unit': 'days'}],
+            citations=[cite(DOC_A, 5, T_BS_A), cite(DOC_A, 4, T_INCOME_A)],
+            tags=['kpi', 'dso', 'comparison_bar', 'chart_id:collection_periods'],
+            notes='KPI code: dso; chart: collection_periods (comparison_bar)',
+        )
+    )
+
+    # 16. DPO - comparison_bar (collection_periods)
+    dpo_a = dpo('company-a', 'FY2025')
+    questions.append(
+        q(
+            'kpi-016',
+            'What was the Days Payable Outstanding (DPO) for Company A in FY2025?',
+            category='kpi',
+            difficulty='medium',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer=f'The DPO for Company A in FY2025 was {dpo_a:.0f} days (AP ${bs["accounts_payable"]:,.0f}M / daily COGS ${a["cost_of_revenue"] / 365:,.0f}M).',
+            numbers=[{'value': f'{dpo_a:.0f}', 'currency': None, 'unit': 'days'}],
+            citations=[cite(DOC_A, 5, T_BS_A), cite(DOC_A, 4, T_INCOME_A)],
+            tags=['kpi', 'dpo', 'comparison_bar', 'chart_id:collection_periods'],
+            notes='KPI code: dpo; chart: collection_periods (comparison_bar)',
+        )
+    )
+
+    # 17. DSO cross-company
+    dso_b = dso('company-b', 'FY2026')
+    questions.append(
+        q(
+            'kpi-017',
+            'Which company had the higher DSO in their latest fiscal year?',
+            category='kpi',
+            difficulty='medium',
+            role='executive_leadership',
+            company='both',
+            answer=f'Company A had the higher DSO at {dso_a:.0f} days vs {dso_b:.0f} days for Company B.',
+            numbers=[{'value': f'{dso_a:.0f}', 'currency': None, 'unit': 'days'}],
+            citations=[
+                cite(DOC_A, 5, T_BS_A),
+                cite(DOC_B, 5, T_BS_B),
+                cite(DOC_A, 4, T_INCOME_A),
+                cite(DOC_B, 4, T_INCOME_B),
+            ],
+            tags=['kpi', 'dso', 'comparison_bar', 'cross_company'],
+            notes='KPI code: dso; chart type: comparison_bar',
+        )
+    )
+
+    # 18. DPO cross-company
+    dpo_b = dpo('company-b', 'FY2026')
+    questions.append(
+        q(
+            'kpi-018',
+            'What is the difference in DPO between Company A FY2025 and Company B FY2026?',
+            category='kpi',
+            difficulty='medium',
+            role='corporate_finance_planners',
+            company='both',
+            answer=f'The DPO difference is {abs(dpo_a - dpo_b):.0f} days ({dpo_a:.0f} vs {dpo_b:.0f}).',
+            numbers=[{'value': f'{abs(dpo_a - dpo_b):.0f}', 'currency': None, 'unit': 'days'}],
+            citations=[
+                cite(DOC_A, 5, T_BS_A),
+                cite(DOC_B, 5, T_BS_B),
+                cite(DOC_A, 4, T_INCOME_A),
+                cite(DOC_B, 4, T_INCOME_B),
+            ],
+            tags=['kpi', 'dpo', 'comparison_bar', 'cross_company'],
+            notes='KPI code: dpo; chart type: comparison_bar',
+        )
+    )
+
+    # 19. Budget vs Actual - comparison_bar (budget_variance)
+    bva = budget_vs_actual('company-a')
+    questions.append(
+        q(
+            'kpi-019',
+            'What was the revenue variance against budget for Company A in FY2025?',
+            category='kpi',
+            difficulty='easy',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer=f'The revenue variance against budget for Company A in FY2025 was ${bva:,.0f} million.',
+            numbers=[money(bva)],
+            citations=[cite(DOC_BUDGET, 1, T_BUDGET)],
+            tags=['kpi', 'budget_vs_actual', 'comparison_bar', 'chart_id:budget_variance'],
+            notes='KPI code: budget_vs_actual; chart: budget_variance (comparison_bar)',
+        )
+    )
+
+    # 20. Budget vs Actual - percentage variance
+    bva_pct = docdata.budget_rows(model_a)[0].variance_pct
+    questions.append(
+        q(
+            'kpi-020',
+            'What was the revenue variance against budget in percentage terms for Company A in FY2025?',
+            category='kpi',
+            difficulty='easy',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer=f'The revenue variance against budget in percentage terms was {bva_pct:.1f}%.',
+            numbers=[pct(bva_pct)],
+            citations=[cite(DOC_BUDGET, 1, T_BUDGET)],
+            tags=['kpi', 'budget_vs_actual', 'comparison_bar', 'chart_id:budget_variance'],
+            notes='KPI code: budget_vs_actual; chart: budget_variance (comparison_bar)',
+        )
+    )
+
+    # 21. Revenue breakdown - breakdown_bar (revenue_breakdown) - Company B regional
+    questions.append(
+        q(
+            'kpi-021',
+            'What was Company B revenue from Europe in FY2026?',
+            category='kpi',
+            difficulty='medium',
+            role='corporate_finance_planners',
+            company='company-b',
+            answer=f'Company B revenue from Europe in FY2026 was ${docdata.region_value("Europe", "fy2026"):,.0f} million.',
+            numbers=[money(docdata.region_value('Europe', 'fy2026'))],
+            citations=[cite(DOC_REGIONS, 1, T_REGIONS)],
+            tags=[
+                'kpi',
+                'revenue',
+                'breakdown_bar',
+                'chart_id:revenue_breakdown',
+                'breakdown:region',
+            ],
+            notes='KPI code: revenue; chart: revenue_breakdown (breakdown_bar); breakdown by region',
+        )
+    )
+
+    # 22. Revenue breakdown - breakdown_bar - Company B Asia Pacific
+    questions.append(
+        q(
+            'kpi-022',
+            'What share of Company B FY2026 revenue came from Asia Pacific?',
+            category='kpi',
+            difficulty='medium',
+            role='executive_leadership',
+            company='company-b',
+            answer=f'Asia Pacific contributed {margin(docdata.region_value("Asia Pacific", "fy2026"), b["revenue"]):.1f}% of Company B FY2026 revenue (${docdata.region_value("Asia Pacific", "fy2026"):,.0f}M of ${b["revenue"]:,.0f}M).',
+            numbers=[pct(margin(docdata.region_value('Asia Pacific', 'fy2026'), b['revenue']))],
+            citations=[cite(DOC_REGIONS, 1, T_REGIONS), cite(DOC_B, 4, T_INCOME_B)],
+            tags=[
+                'kpi',
+                'revenue',
+                'breakdown_bar',
+                'chart_id:revenue_breakdown',
+                'breakdown:region',
+            ],
+            notes='KPI code: revenue; chart: revenue_breakdown (breakdown_bar); breakdown by region',
+        )
+    )
+
+    # 23. Revenue breakdown - breakdown_bar - Company B Americas
+    questions.append(
+        q(
+            'kpi-023',
+            'How much did Company B Americas revenue grow from FY2024 to FY2026?',
+            category='kpi',
+            difficulty='medium',
+            role='corporate_finance_planners',
+            company='company-b',
+            answer=f'Company B Americas revenue grew by ${docdata.region_value("Americas", "fy2026") - docdata.region_value("Americas", "fy2024"):,.0f} million, from ${docdata.region_value("Americas", "fy2024"):,.0f}M to ${docdata.region_value("Americas", "fy2026"):,.0f}M.',
+            numbers=[
+                money(
+                    docdata.region_value('Americas', 'fy2026')
+                    - docdata.region_value('Americas', 'fy2024')
+                )
+            ],
+            citations=[cite(DOC_REGIONS, 1, T_REGIONS)],
+            tags=[
+                'kpi',
+                'revenue',
+                'breakdown_bar',
+                'chart_id:revenue_breakdown',
+                'breakdown:region',
+                'growth',
+            ],
+            notes='KPI code: revenue; chart: revenue_breakdown (breakdown_bar); breakdown by region',
+        )
+    )
+
+    # --- Tagged contract cases (not counted in the 20+) ---
+
+    # Chart payload + export metadata (kpi-024)
+    questions.append(
+        q(
+            'kpi-024',
+            'What chart payload fields are expected for revenue_trend chart?',
+            category='kpi_contract',
+            difficulty='hard',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer='The revenue_trend chart payload includes series points with period, value, computation_status, and display_label; export metadata includes generated_at (UTC), company, period_range, currency (USD), units (millions), source_documents, and opaque filenames.',
+            numbers=[],
+            citations=[cite(DOC_A, 2, T_SELECTED_A)],
+            tags=[
+                'kpi_contract',
+                'chart_payload',
+                'export_metadata',
+                'chart_id:revenue_trend',
+                'chart_type:trend_line',
+            ],
+            notes='Contract test: verifies chart payload structure and export metadata fields',
+        )
+    )
+
+    # Layout default-on-miss / no-write (kpi-025)
+    questions.append(
+        q(
+            'kpi-025',
+            'What layout is returned when a user has no saved layout for the dashboard?',
+            category='kpi_contract',
+            difficulty='medium',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer='The default layout is returned with kpi_codes [revenue, gross_margin, net_margin, operating_expenses, cash_flow, burn_rate] and charts [revenue_trend (full), margin_trend (half)]; no write occurs.',
+            numbers=[],
+            citations=[cite(DOC_BOARD, 1, T_CAPITAL)],
+            tags=['kpi_contract', 'layout', 'default_on_miss', 'no_write'],
+            notes='Contract test: default layout returned without persistence',
+        )
+    )
+
+    # Layout first save (kpi-026)
+    questions.append(
+        q(
+            'kpi-026',
+            'What happens when a user saves a dashboard layout for the first time?',
+            category='kpi_contract',
+            difficulty='medium',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer="The layout is persisted with the user's kpi_codes and chart selections; fingerprint is computed from the saved configuration.",
+            numbers=[],
+            citations=[cite(DOC_BOARD, 1, T_CAPITAL)],
+            tags=['kpi_contract', 'layout', 'first_save'],
+            notes='Contract test: first save persists layout and computes fingerprint',
+        )
+    )
+
+    # Layout stale-save 409 with current layout (kpi-027)
+    questions.append(
+        q(
+            'kpi-027',
+            'What error is returned when saving a layout with a stale fingerprint?',
+            category='kpi_contract',
+            difficulty='hard',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer='A 409 Conflict is returned with the current layout and its fingerprint, requiring the client to fetch latest and retry.',
+            numbers=[],
+            citations=[cite(DOC_BOARD, 1, T_ACTIONS)],
+            tags=['kpi_contract', 'layout', 'stale_save_409', 'conflict'],
+            notes='Contract test: stale fingerprint triggers 409 with current layout',
+        )
+    )
+
+    # Layout role-filtered ids (kpi-028)
+    questions.append(
+        q(
+            'kpi-028',
+            'Which KPI codes and chart IDs are visible to the audit_compliance role?',
+            category='kpi_contract',
+            difficulty='medium',
+            role='audit_compliance',
+            company='company-a',
+            answer='audit_compliance sees kpi_codes [revenue, net_margin, cash_flow, dso, dpo] and chart IDs [revenue_trend, cash_flow_comparison, collection_periods]; operating_expenses, gross_margin, burn_rate, runway and their charts are filtered out.',
+            numbers=[],
+            citations=[cite(DOC_BOARD, 1, T_ATTENDANCE)],
+            tags=['kpi_contract', 'layout', 'role_filtered_ids', 'role:audit_compliance'],
+            notes='Contract test: role filtering of layout KPI codes and chart IDs',
+        )
+    )
+
+    # Fingerprint stability (identical recompute) (kpi-029)
+    questions.append(
+        q(
+            'kpi-029',
+            'Does the dashboard fingerprint remain stable across identical recomputes?',
+            category='kpi_contract',
+            difficulty='hard',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer='Yes, the fingerprint is deterministic and remains identical when the same layout configuration, document versions, and rule version are used.',
+            numbers=[],
+            citations=[cite(DOC_A_DRAFT, 2, T_DRAFT_REVISIONS)],
+            tags=['kpi_contract', 'fingerprint', 'stability', 'identical_recompute'],
+            notes='Contract test: fingerprint stability on identical recompute',
+        )
+    )
+
+    # Fingerprint change - document version (kpi-030)
+    questions.append(
+        q(
+            'kpi-030',
+            'What causes the dashboard fingerprint to change when a new document version is ingested?',
+            category='kpi_contract',
+            difficulty='hard',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer='A new document version ID in the cited sources changes the fingerprint, as the fingerprint incorporates the document version hash.',
+            numbers=[],
+            citations=[cite(DOC_A_DRAFT, 2, T_DRAFT_REVISIONS)],
+            tags=['kpi_contract', 'fingerprint', 'change', 'document_version'],
+            notes='Contract test: fingerprint changes on document version change',
+        )
+    )
+
+    # Fingerprint change - rule version (kpi-031)
+    questions.append(
+        q(
+            'kpi-031',
+            'What causes the dashboard fingerprint to change when the computation rule version is updated?',
+            category='kpi_contract',
+            difficulty='hard',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer='An updated computation_rule_version in the KPI rows changes the fingerprint, as the rule version is part of the fingerprint input.',
+            numbers=[],
+            citations=[cite(DOC_A_DRAFT, 2, T_DRAFT_REVISIONS)],
+            tags=['kpi_contract', 'fingerprint', 'change', 'rule_version'],
+            notes='Contract test: fingerprint changes on rule version change',
+        )
+    )
+
+    # Fingerprint change - value (kpi-032)
+    questions.append(
+        q(
+            'kpi-032',
+            'What causes the dashboard fingerprint to change when a KPI value changes?',
+            category='kpi_contract',
+            difficulty='hard',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer='A change in any KPI row value changes the fingerprint, as the fingerprint is derived from the complete set of KPI values.',
+            numbers=[],
+            citations=[cite(DOC_A, 2, T_SELECTED_A)],
+            tags=['kpi_contract', 'fingerprint', 'change', 'value'],
+            notes='Contract test: fingerprint changes on KPI value change',
+        )
+    )
+
+    # Fingerprint change - status (kpi-033)
+    questions.append(
+        q(
+            'kpi-033',
+            'What causes the dashboard fingerprint to change when a KPI computation status changes?',
+            category='kpi_contract',
+            difficulty='hard',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer='A change in computation_status (e.g., from ok to needs_review) for any KPI row changes the fingerprint.',
+            numbers=[],
+            citations=[cite(DOC_A, 2, T_SELECTED_A)],
+            tags=['kpi_contract', 'fingerprint', 'change', 'status'],
+            notes='Contract test: fingerprint changes on computation status change',
+        )
+    )
+
+    # Fingerprint change - citation (kpi-034)
+    questions.append(
+        q(
+            'kpi-034',
+            'What causes the dashboard fingerprint to change when a KPI citation changes?',
+            category='kpi_contract',
+            difficulty='hard',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer='A change in the cited document, page, or table for any KPI row changes the fingerprint.',
+            numbers=[],
+            citations=[cite(DOC_A, 4, T_INCOME_A)],
+            tags=['kpi_contract', 'fingerprint', 'change', 'citation'],
+            notes='Contract test: fingerprint changes on citation change',
+        )
+    )
+
+    # Fingerprint change - conflict (kpi-035)
+    questions.append(
+        q(
+            'kpi-035',
+            'What causes the dashboard fingerprint to change when a KPI conflict is detected?',
+            category='kpi_contract',
+            difficulty='hard',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer='The presence of a conflict flag (superseded document cited alongside latest) in any KPI row changes the fingerprint.',
+            numbers=[],
+            citations=[cite(DOC_A_DRAFT, 2, T_DRAFT_REVISIONS)],
+            tags=['kpi_contract', 'fingerprint', 'change', 'conflict'],
+            notes='Contract test: fingerprint changes on conflict detection',
+        )
+    )
+
+    # Updating injection + precedence (kpi-036)
+    questions.append(
+        q(
+            'kpi-036',
+            'How is the Updating status injected and what is its precedence over computation status?',
+            category='kpi_contract',
+            difficulty='hard',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer='When a document version is being recomputed, affected KPI rows receive computation_status=updating with display_label "Updating…"; this takes precedence over the previous ok/needs_review status until recompute completes.',
+            numbers=[],
+            citations=[cite(DOC_A_Q3, 6, T_Q3_OUTLOOK)],
+            tags=['kpi_contract', 'updating', 'injection', 'precedence'],
+            notes='Contract test: Updating injection and precedence over computation status',
+        )
+    )
+
+    # Role filtering - rows (kpi-037)
+    questions.append(
+        q(
+            'kpi-037',
+            'Which KPI rows are visible to the corporate_finance_planners role?',
+            category='kpi_contract',
+            difficulty='medium',
+            role='corporate_finance_planners',
+            company='company-a',
+            answer='corporate_finance_planners sees all 10 KPI rows: revenue, gross_margin, net_margin, operating_expenses, cash_flow, burn_rate, runway, dso, dpo, budget_vs_actual.',
+            numbers=[],
+            citations=[cite(DOC_BOARD, 1, T_ATTENDANCE)],
+            tags=['kpi_contract', 'role_filtering', 'rows', 'role:corporate_finance_planners'],
+            notes='Contract test: role filtering of KPI rows',
+        )
+    )
+
+    # Role filtering - points (kpi-038)
+    questions.append(
+        q(
+            'kpi-038',
+            'Which chart data points are visible to the audit_compliance role?',
+            category='kpi_contract',
+            difficulty='medium',
+            role='audit_compliance',
+            company='company-a',
+            answer='audit_compliance sees data points only for allowed KPI codes: revenue, net_margin, cash_flow, dso, dpo; points for gross_margin, operating_expenses, burn_rate, runway, budget_vs_actual are filtered out.',
+            numbers=[],
+            citations=[cite(DOC_BOARD, 1, T_ATTENDANCE)],
+            tags=['kpi_contract', 'role_filtering', 'points', 'role:audit_compliance'],
+            notes='Contract test: role filtering of chart data points',
+        )
+    )
+
+    # Role filtering - citations (kpi-039)
+    questions.append(
+        q(
+            'kpi-039',
+            'Which citations are included in the response for the system_admin role?',
+            category='kpi_contract',
+            difficulty='easy',
+            role='system_admin',
+            company='company-a',
+            answer='system_admin receives access_denied for all financial KPI queries; no citations are returned.',
+            numbers=[],
+            citations=[cite(DOC_BOARD, 1, T_ATTENDANCE)],
+            tags=['kpi_contract', 'role_filtering', 'citations', 'role:system_admin'],
+            notes='Contract test: role filtering of citations (system_admin denied)',
+        )
+    )
+
+    # Role filtering - layouts (kpi-040)
+    questions.append(
+        q(
+            'kpi-040',
+            'Which layout configuration is returned for the executive_leadership role?',
+            category='kpi_contract',
+            difficulty='medium',
+            role='executive_leadership',
+            company='company-a',
+            answer='executive_leadership sees the full layout with all 10 KPI codes and all 9 chart IDs (revenue_trend, margin_trend, cash_flow_comparison, expense_comparison, burn_comparison, runway_comparison, collection_periods, budget_variance, revenue_breakdown).',
+            numbers=[],
+            citations=[cite(DOC_BOARD, 1, T_CAPITAL)],
+            tags=['kpi_contract', 'role_filtering', 'layouts', 'role:executive_leadership'],
+            notes='Contract test: role filtering of layout configurations',
+        )
+    )
+
+    # Role filtering - fingerprint entries (kpi-041)
+    questions.append(
+        q(
+            'kpi-041',
+            'How are fingerprint entries filtered for the audit_compliance role?',
+            category='kpi_contract',
+            difficulty='hard',
+            role='audit_compliance',
+            company='company-a',
+            answer='The fingerprint for audit_compliance excludes entries for filtered-out KPI codes (gross_margin, operating_expenses, burn_rate, runway, budget_vs_actual) and their associated chart IDs; only allowed codes contribute to the fingerprint hash.',
+            numbers=[],
+            citations=[cite(DOC_BOARD, 1, T_ATTENDANCE)],
+            tags=['kpi_contract', 'role_filtering', 'fingerprint_entries', 'role:audit_compliance'],
+            notes='Contract test: role filtering of fingerprint entries',
+        )
+    )
+
+    return questions
 
 
 FILE_HEADER = """# Generated by `uv run python scripts/fixture_builder`. Do not edit by hand.
