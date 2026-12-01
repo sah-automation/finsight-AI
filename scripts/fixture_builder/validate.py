@@ -241,7 +241,10 @@ def _check_labels(question: dict[str, Any], where: str, report: Report, errors: 
     """Check the descriptive fields and record them for coverage."""
     category = question.get('category')
     if category not in CATEGORIES:
-        _fail(errors, f'{where}: category {category!r} is not in permissions.yaml')
+        _fail(
+            errors,
+            f'{where}: category {category!r} is not a valid question category (valid: {", ".join(CATEGORIES)})',
+        )
     else:
         report.categories.add(str(category))
     difficulty = question.get('difficulty')
