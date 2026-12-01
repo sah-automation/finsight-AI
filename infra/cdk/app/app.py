@@ -118,7 +118,7 @@ def main() -> None:
     observability = ObservabilityStack(
         app, f'FinSight-{env_name}-Observability', env=env, env_name=env_name
     )
-    if env_name == 'prod':
+    if isinstance(env_config, dict) and isinstance(env_config.get('web_logging'), dict):
         WebLoggingStack(
             app,
             f'FinSight-{env_name}-WebLogging',

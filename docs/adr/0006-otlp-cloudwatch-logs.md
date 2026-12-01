@@ -85,7 +85,7 @@ Mechanism:
   credentials via `sts:AssumeRoleWithWebIdentity` **inside** the request
   handler, then SigV4-signs the OTLP POST to
   `https://logs.{region}.amazonaws.com/v1/logs` with the
-  `x-amzn-Logs-Group` / `x-amzn-Logs-Stream` routing headers.
+  `x-aws-log-group` / `x-aws-log-stream` routing headers.
 - No long-lived AWS keys are stored in Vercel; the IAM role is scoped to
   `logs:PutLogEvents` and `logs:CreateLogStream` on `/aws/finsight/web-prod`
   only.
@@ -95,6 +95,10 @@ Mechanism:
   written to the same log group and surfaced by the
   `finsight-{env}-web-log-delivery-failures` CloudWatch alarm on the
   `web_log_delivery_failures` metric filter.
+
+Retry bound (3 attempts, 200ms base backoff) and the STS session length
+(900s) are fixed operational bounds, not config switches, and are not part of
+`web.vercel.*`.
 
 Owner gates: the OIDC role ARN and the log group name are configured as
 Vercel project environment variables (`WEB_LOG_ROLE_ARN`, `WEB_LOG_GROUP`)

@@ -66,7 +66,6 @@ def _load_web_logging_config(env_name: str) -> dict[str, Any]:
 
     candidates = [
         Path(__file__).resolve().parents[3] / 'config' / f'{env_name}.yaml',
-        Path.cwd().parents[1] / 'config' / f'{env_name}.yaml',
     ]
     for candidate in candidates:
         if not candidate.is_file():
@@ -130,9 +129,9 @@ class WebLoggingStack(Stack):
 
         # Vercel OIDC provider (issuer https://oidc.vercel.com). The issuer URL
         # is configurable per environment to support team-scoped issuers.
-        issuer_url = web_logging_cfg.get('oidc_issuer_url') or 'https://oidc.vercel.com'
+        issuer_url = web_logging_cfg.get('oidc_issuer_url')
         if not isinstance(issuer_url, str) or not issuer_url.strip():
-            raise ValueError('web_logging.oidc_issuer_url must be a non-empty string')
+            raise ValueError('web_logging.oidc_issuer_url is required')
         issuer_url = issuer_url.strip().rstrip('/')
         self.oidc_provider = iam.OpenIdConnectProvider(
             self,
@@ -151,9 +150,9 @@ class WebLoggingStack(Stack):
             )
         subject = subject.strip()
 
-        audience = web_logging_cfg.get('oidc_audience') or issuer_url
+        audience = web_logging_cfg.get('oidc_audience')
         if not isinstance(audience, str) or not audience.strip():
-            raise ValueError('web_logging.oidc_audience must be a non-empty string')
+            raise ValueError('web_logging.oidc_audience is required')
         audience = audience.strip()
 
         self.role = iam.Role(

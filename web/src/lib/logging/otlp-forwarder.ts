@@ -1,7 +1,7 @@
+import 'server-only';
+
 import { SignatureV4 } from '@smithy/signature-v4';
 import { Sha256 } from '@smithy/core/checksum';
-
-import 'server-only';
 
 import type { BffLogRecord } from './bff-logger';
 
@@ -36,7 +36,7 @@ export function isForwardingConfigured(config: {
   webLogStream: string | null;
   awsRegion: string;
 }): config is { webLogRoleArn: string; webLogGroup: string; webLogStream: string; awsRegion: string } {
-  return Boolean(config.webLogRoleArn && config.webLogGroup && config.webLogStream);
+  return Boolean(config.webLogRoleArn && config.webLogGroup);
 }
 
 /** Build the OTLP/HTTP JSON body from one or more allow-listed records. */
@@ -136,8 +136,8 @@ export async function postOtlp(
     headers: {
       host,
       'content-type': 'application/json',
-      'x-aws-logs-group': logGroup,
-      'x-aws-logs-stream': logStream,
+      'x-aws-log-group': logGroup,
+      'x-aws-log-stream': logStream,
     },
     body,
   };
@@ -150,6 +150,89 @@ export async function postOtlp(
     body,
   });
   return { ok: response.ok, status: response.status };
+}
+
+/** Write a delivery-failure marker via the CloudWatch Logs API (best effort). */
+async function writeFailureMarker(
+  config: OtlpForwardingConfig,
+  creds: OtlpCredentials,
+  requestId: string,
+): Promise<void> {
+  const host = `logs.${config.region}.amazonaws.com`;
+  const marker = {
+    request_id: requestId,
+    endpoint: 'log-delivery',
+    status_code: 503,
+    latency_ms: 0,
+    cache_hit: false,
+  };
+  const body = JSON.stringify({
+    logGroupName: config.logGroup,
+    logStreamName: `${config.logGroup}-delivery-errors`,
+    logEvents: [{ timestamp: Date.now(), message: JSON.stringify(marker) }],
+  });
+
+  const ensureStream = async () => {
+    const signer = new SignatureV4({
+      service: 'logs',
+      region: config.region,
+      credentials: {
+        accessKeyId: creds.accessKeyId,
+        secretAccessKey: creds.secretAccessKey,
+        sessionToken: creds.sessionToken,
+      },
+      sha256: Sha256,
+    });
+    const req = {
+      method: 'POST',
+      hostname: host,
+      path: '/',
+      protocol: 'https:',
+      headers: {
+        host,
+        'content-type': 'application/x-amz-json-1.1',
+        'x-amz-target': 'Logs_20140328.CreateLogStream',
+      },
+      body: JSON.stringify({ logGroupName: config.logGroup, logStreamName: `${config.logGroup}-delivery-errors` }),
+    };
+    const signed = await signer.sign(req);
+    await fetch(`https://${host}/`, {
+      method: 'POST',
+      headers: signed.headers as Record<string, string>,
+      body: req.body,
+    });
+  };
+
+  await ensureStream();
+
+  const signer = new SignatureV4({
+    service: 'logs',
+    region: config.region,
+    credentials: {
+      accessKeyId: creds.accessKeyId,
+      secretAccessKey: creds.secretAccessKey,
+      sessionToken: creds.sessionToken,
+    },
+    sha256: Sha256,
+  });
+  const req = {
+    method: 'POST',
+    hostname: host,
+    path: '/',
+    protocol: 'https:',
+    headers: {
+      host,
+      'content-type': 'application/x-amz-json-1.1',
+      'x-amz-target': 'Logs_20140328.PutLogEvents',
+    },
+    body,
+  };
+  const signed = await signer.sign(req);
+  await fetch(`https://${host}/`, {
+    method: 'POST',
+    headers: signed.headers as Record<string, string>,
+    body,
+  });
 }
 
 /** Deliver a single record (or batch) with bounded retries; never throws. */
@@ -182,6 +265,14 @@ export async function forwardBffLog(
     if (attempt < MAX_ATTEMPTS) {
       await new Promise((resolve) => setTimeout(resolve, BASE_BACKOFF_MS * attempt));
     }
+  }
+  // Best-effort failure marker for the CloudWatch alarm (issue #396): written
+  // via the CloudWatch Logs API (a separate transport from the OTLP endpoint)
+  // so it can land even when the OTLP POST itself is what failed.
+  try {
+    await writeFailureMarker(config, creds, record.request_id);
+  } catch {
+    // ignore - best effort
   }
   return { ok: false, attempts: MAX_ATTEMPTS, statusCode: lastStatus, error: lastError };
 }

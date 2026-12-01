@@ -19,7 +19,7 @@ describe('otlp-forwarder', () => {
     vi.restoreAllMocks();
   });
 
-  it('isForwardingConfigured requires role, group, and stream', () => {
+  it('isForwardingConfigured requires role and group', () => {
     expect(
       isForwardingConfigured({ webLogRoleArn: null, webLogGroup: '/g', webLogStream: 's', awsRegion: 'us-east-1' }),
     ).toBe(false);
@@ -28,7 +28,7 @@ describe('otlp-forwarder', () => {
     ).toBe(false);
     expect(
       isForwardingConfigured({ webLogRoleArn: 'arn:aws:iam::1:role/r', webLogGroup: '/g', webLogStream: null, awsRegion: 'us-east-1' }),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       isForwardingConfigured({ webLogRoleArn: 'arn:aws:iam::1:role/r', webLogGroup: '/g', webLogStream: 's', awsRegion: 'us-east-1' }),
     ).toBe(true);
@@ -101,6 +101,6 @@ describe('otlp-forwarder', () => {
 
     expect(result.ok).toBe(false);
     expect(result.attempts).toBe(3);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 });

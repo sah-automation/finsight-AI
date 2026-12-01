@@ -35,6 +35,26 @@ function sessionError(error: string, status: number): Response {
   return Response.json({ error }, { status, headers: NO_STORE });
 }
 
+function scheduleForwarding(
+  request: Request,
+  record: ReturnType<typeof buildBffLogRecord>,
+): void {
+  const config = getServerConfig();
+  const oidcToken = request.headers.get('x-vercel-oidc-token');
+  if (!oidcToken || !isForwardingConfigured(config)) {
+    return;
+  }
+  const logStream = config.webLogStream ?? `${config.webLogGroup}-bff`;
+  after(() => {
+    void forwardBffLog(record, {
+      roleArn: config.webLogRoleArn,
+      logGroup: config.webLogGroup,
+      logStream,
+      region: config.awsRegion,
+    }, oidcToken);
+  });
+}
+
 async function handle(request: Request, context: RouteContext): Promise<Response> {
   const startedAt = Date.now();
   const requestId = newRequestId();
@@ -56,18 +76,7 @@ async function handle(request: Request, context: RouteContext): Promise<Response
     emitBffLog(record);
     // Non-blocking OTLP forwarding to CloudWatch Logs (issue #396). Scheduled
     // via `after()` so it never delays or fails the response.
-    const config = getServerConfig();
-    const oidcToken = request.headers.get('x-vercel-oidc-token');
-    if (oidcToken && isForwardingConfigured(config)) {
-      after(() => {
-        void forwardBffLog(record, {
-          roleArn: config.webLogRoleArn as string,
-          logGroup: config.webLogGroup as string,
-          logStream: config.webLogStream as string,
-          region: config.awsRegion,
-        }, oidcToken);
-      });
-    }
+    scheduleForwarding(request, record);
     return response;
   };
 
@@ -131,18 +140,7 @@ async function handle(request: Request, context: RouteContext): Promise<Response
       latencyMs: Date.now() - startedAt,
     });
     emitBffLog(record);
-    const cfg = getServerConfig();
-    const oidcToken = request.headers.get('x-vercel-oidc-token');
-    if (oidcToken && isForwardingConfigured(cfg)) {
-      after(() => {
-        void forwardBffLog(record, {
-          roleArn: cfg.webLogRoleArn as string,
-          logGroup: cfg.webLogGroup as string,
-          logStream: cfg.webLogStream as string,
-          region: cfg.awsRegion,
-        }, oidcToken);
-      });
-    }
+    scheduleForwarding(request, record);
     throw error;
   }
 }

@@ -138,12 +138,9 @@ export function parseServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
 
   const webLogRoleArn = env.WEB_LOG_ROLE_ARN?.trim() || null;
   const webLogGroup = env.WEB_LOG_GROUP?.trim() || null;
-  const webLogStream = env.WEB_LOG_STREAM?.trim() || null;
+  const webLogStream = env.WEB_LOG_STREAM?.trim() || (webLogGroup ? `${webLogGroup}-bff` : null);
   if (webLogRoleArn && !webLogGroup) {
     throw new ServerConfigError('WEB_LOG_GROUP is required when WEB_LOG_ROLE_ARN is set');
-  }
-  if (webLogRoleArn && !webLogStream) {
-    throw new ServerConfigError('WEB_LOG_STREAM is required when WEB_LOG_ROLE_ARN is set');
   }
 
   return {
