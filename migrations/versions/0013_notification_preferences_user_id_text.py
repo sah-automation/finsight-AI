@@ -82,6 +82,10 @@ def upgrade() -> None:
     )
 
     # Recreate the update function with p_user_id as TEXT.
+    # Must drop first because return type differs from 0010 (event_type vs out_event_type).
+    op.execute(
+        'DROP FUNCTION IF EXISTS notification_preference_update(uuid, text, text, boolean, boolean)'
+    )
     op.execute(
         """
         CREATE OR REPLACE FUNCTION notification_preference_update(
@@ -91,7 +95,7 @@ def upgrade() -> None:
             p_email_enabled BOOLEAN DEFAULT NULL,
             p_push_enabled BOOLEAN DEFAULT NULL
         ) RETURNS TABLE (
-            event_type TEXT,
+            out_event_type TEXT,
             email_enabled BOOLEAN,
             push_enabled BOOLEAN,
             updated_at TIMESTAMPTZ
@@ -208,7 +212,7 @@ def downgrade() -> None:
             p_email_enabled BOOLEAN DEFAULT NULL,
             p_push_enabled BOOLEAN DEFAULT NULL
         ) RETURNS TABLE (
-            event_type TEXT,
+            out_event_type TEXT,
             email_enabled BOOLEAN,
             push_enabled BOOLEAN,
             updated_at TIMESTAMPTZ
@@ -247,13 +251,13 @@ def downgrade() -> None:
                 updated_at = now();
 
             SELECT np.event_type, np.email_enabled, np.push_enabled, np.updated_at
-            INTO v_event_type, v_email, v_push, v_updated
+            INTO out_event_type, v_email, v_push, v_updated
             FROM notification_preferences AS np
             WHERE np.company_id = p_company_id
               AND np.user_id = p_user_id
               AND np.event_type = p_event_type;
 
-            RETURN QUERY SELECT v_event_type, v_email, v_push, v_updated;
+            RETURN QUERY SELECT out_event_type, v_email, v_push, v_updated;
         END
         $function$
         """
