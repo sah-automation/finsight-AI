@@ -429,7 +429,10 @@ jobs:
           # python-jose 3.5.0 has CVE GHSA-3qf3-8w2g-rqmx (algorithm confusion)
           # No fixed version available yet on PyPI (3.5.0 is latest).
           # Track upstream fix at https://github.com/mpdavis/python-jose/issues/603
-          allow-ghsas: GHSA-3qf3-8w2g-rqmx
+          # ecdsa 0.19.2 has CVE GHSA-wj6h-64fc-37mp (Minerva timing attack on P-256)
+          # No fixed version available yet on PyPI (0.19.2 is latest).
+          # Track upstream fix at https://github.com/tlsfuzzer/python-ecdsa/issues/183
+          allow-ghsas: GHSA-3qf3-8w2g-rqmx,GHSA-wj6h-64fc-37mp
 
   build-check:
     name: Build Check
