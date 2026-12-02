@@ -102,7 +102,8 @@ export function MobileDrawer({
           type="button"
           // The visible text ("Search" + command key) must be part of the
           // accessible name (axe label-content-name-mismatch, UI_STANDARDS §14).
-          aria-label={`${messages.shell.search} ${commandKey}`}
+          // On mobile, the command key is hidden, so we add a visually hidden
+          // span with the full label to provide the accessible name.
           onClick={() => {
             onClose();
             onOpenCommand();
@@ -114,6 +115,8 @@ export function MobileDrawer({
           <kbd className="rounded border border-b-2 border-line-strong bg-subtle px-[5px] font-mono text-[11px] leading-4 font-medium text-secondary max-sm:hidden">
             {commandKey}
           </kbd>
+          {/* Visually hidden label for mobile (command key hidden) and screen readers */}
+          <span className="sr-only">{messages.shell.search} {commandKey}</span>
         </button>
         <div className="flex-none">
           <NavLinks permissions={permissions} onNavigate={onClose} />

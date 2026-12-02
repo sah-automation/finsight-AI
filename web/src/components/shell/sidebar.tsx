@@ -81,9 +81,8 @@ export function Sidebar({
         type="button"
         // The visible text ("Search" + command key) must be part of the
         // accessible name (axe label-content-name-mismatch, UI_STANDARDS §14).
-        // When collapsed, only the icon is visible, so aria-label should only
-        // contain the command key. When expanded, the full label is visible.
-        aria-label={collapsed ? commandKey : `${messages.shell.search} ${commandKey}`}
+        // When collapsed, only the icon is visible, so we add a visually hidden
+        // span with the full label to provide the accessible name.
         onClick={onOpenCommand}
         className={cn(
           'flex h-9 w-full items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm text-muted hover:bg-subtle hover:text-primary',
@@ -93,6 +92,8 @@ export function Sidebar({
         <SearchIcon className="size-4 shrink-0" />
         {!collapsed ? <span className="flex-1 text-left">{messages.shell.search}</span> : null}
         {!collapsed ? <kbd className={KEY_CHIP_CLASS}>{commandKey}</kbd> : null}
+        {/* Visually hidden label for when collapsed (icon only) or for screen readers */}
+        <span className="sr-only">{messages.shell.search} {commandKey}</span>
       </button>
       <div className="flex min-h-0 flex-1 flex-col gap-0.5">
         <NavLinks permissions={permissions} collapsed={collapsed} />
