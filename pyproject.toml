@@ -25,7 +25,8 @@ dependencies = [
     "pytesseract>=0.3.10,<1",
     "pdf2image>=1.17.0,<2",
     "Pillow>=13.0.0,<14",
-    "boto3>=1.35.0,<2",
+    "boto3>=1.35.0,<1.44",
+    "python-jose[cryptography]>=3.3.0,<5",
     "aiobotocore>=2.18.0,<4",
     "redis>=5.1.0,<9",
     "python-json-logger>=3.0.0,<5",
@@ -528,7 +529,24 @@ forbidden_modules = [
 name = "Adapters must be independent"
 type = "independence"
 ignore_imports = [
-    "finsight.adapters.audit.postgres_audit_log -> finsight.adapters.repositories.base_repository",
+    # Base repository is shared across all adapters
+    "finsight.adapters.audit.postgres_audit_log -> finsight.adapters.base",
+    "finsight.adapters.audit.postgres_audit_log_read -> finsight.adapters.base",
+    "finsight.adapters.repositories.dashboard_layout_repository -> finsight.adapters.base",
+    "finsight.adapters.repositories._postgres_unit_of_work_shared -> finsight.adapters.base",
+    "finsight.adapters.repositories.postgres_notification_preferences -> finsight.adapters.base",
+    "finsight.adapters.repositories.kpi_rebuild_state_repository -> finsight.adapters.base",
+    "finsight.adapters.repositories.kpi_repository -> finsight.adapters.base",
+    "finsight.adapters.repositories.postgres_document_table_repository -> finsight.adapters.base",
+    "finsight.adapters.repositories.user_repository -> finsight.adapters.base",
+    "finsight.adapters.repositories.postgres_metric_repository -> finsight.adapters.base",
+    "finsight.adapters.repositories -> finsight.adapters.base",
+    "finsight.adapters.repositories.job_repository -> finsight.adapters.base",
+    "finsight.adapters.repositories.postgres_chunk_repository -> finsight.adapters.base",
+    "finsight.adapters.repositories.partition_metadata_repository -> finsight.adapters.base",
+    "finsight.adapters.repositories.postgres_document_repository -> finsight.adapters.base",
+    "finsight.adapters.repositories.company_repository -> finsight.adapters.base",
+    "finsight.adapters.repositories._postgres_unit_of_work__set_company_context -> finsight.adapters.base",
     # tracing_adapter uses observability exporters to emit spans
     "finsight.adapters.tracing.tracing_adapter -> finsight.adapters.observability",
     # tracing_adapter uses shared telemetry utilities
@@ -545,6 +563,7 @@ modules = [
     "finsight.adapters.rerank",
     "finsight.adapters.readers",
     "finsight.adapters.repositories",
+    "finsight.adapters.identity",
     "finsight.adapters.partitions",
     "finsight.adapters.storage",
     "finsight.adapters.queue",
@@ -560,6 +579,7 @@ modules = [
     "finsight.adapters.secrets",
     "finsight.adapters.observability",
     "finsight.adapters.telemetry",
+    "finsight.adapters.base",
 ]
 
 [[tool.importlinter.contracts]]
