@@ -207,13 +207,13 @@ def test_list_users_returns_empty_when_no_users(monkeypatch: pytest.MonkeyPatch)
     assert body['contract_version'] == 1
     assert body['role_change_propagation_seconds'] == 60
     assert body['items'] == []
-    assert body['seat_limit'] == 10
+    assert body['seat_limit'] == 20
     assert body['seat_usage'] == 0
     assert body['role_limits'] == {
-        'executive_leadership': 3,
-        'corporate_finance_planners': 3,
-        'audit_compliance': 2,
-        'system_admin': 2,
+        'executive_leadership': 5,
+        'corporate_finance_planners': 5,
+        'audit_compliance': 4,
+        'system_admin': 4,
     }
     reset_config()
 
@@ -291,10 +291,10 @@ def test_invite_user_returns_201_and_user(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_invite_user_at_seat_limit_returns_409(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Create 10 users (seat limit)
+    # Create 20 users (seat limit in test config)
     users_list = [
         _make_user(f'user-{i}', email=f'user{i}@example.com', role='executive_leadership')
-        for i in range(10)
+        for i in range(20)
     ]
     repo = _FakeUserRepository(users_list)
     client = _client(monkeypatch, repo)
@@ -312,10 +312,10 @@ def test_invite_user_at_seat_limit_returns_409(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_invite_user_at_role_limit_returns_409(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Create 3 executive_leadership users (role limit is 3)
+    # Create 5 executive_leadership users (role limit is 5 in test config)
     users_list = [
         _make_user(f'user-{i}', email=f'exec{i}@example.com', role='executive_leadership')
-        for i in range(3)
+        for i in range(5)
     ]
     repo = _FakeUserRepository(users_list)
     client = _client(monkeypatch, repo)
@@ -436,18 +436,18 @@ def test_update_user_email_conflict_returns_409(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_update_user_role_limit_returns_409(monkeypatch: pytest.MonkeyPatch) -> None:
-    # 3 executive_leadership users already (limit is 3)
+    # 5 executive_leadership users already (limit is 5 in test config)
     users_list = [
         _make_user(f'user-{i}', email=f'exec{i}@example.com', role='executive_leadership')
-        for i in range(3)
+        for i in range(5)
     ]
     # Add one system_admin user to promote
-    users_list.append(_make_user('user-3', email='admin@example.com', role='system_admin'))
+    users_list.append(_make_user('user-5', email='admin@example.com', role='system_admin'))
     repo = _FakeUserRepository(users_list)
     client = _client(monkeypatch, repo)
 
     response = client.patch(
-        '/users/user-3',
+        '/users/user-5',
         json={'role': 'executive_leadership'},
         headers=HEADERS_ADMIN,
     )

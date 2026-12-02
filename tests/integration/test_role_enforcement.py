@@ -30,6 +30,7 @@ EXPECTED_ROLE_ACTIONS: dict[str, set[str]] = {
         'chart_export',
         'kpi_view',
         'kpi_export',
+        'view_cost',
     },
     'corporate_finance_planners': {
         'dashboard_view',
@@ -50,6 +51,7 @@ EXPECTED_ROLE_ACTIONS: dict[str, set[str]] = {
         'manage_users',
         'manage_settings',
         'view_audit_log',
+        'view_documents',
     },
 }
 
