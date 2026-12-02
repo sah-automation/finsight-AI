@@ -132,7 +132,8 @@ def test_vendored_dependencies_land_at_archive_root(
 
     names = _zip_names(output / 'api.zip')
     assert 'fastapi/__init__.py' in names
-    assert 'boto3/__init__.py' in names
+    # boto3 is excluded (available in Lambda runtime)
+    assert 'tokenizers/__init__.py' in names
 
 
 def test_junk_files_are_excluded(source_tree: Path, deps_dir: Path, tmp_path: Path) -> None:
@@ -238,9 +239,9 @@ def test_api_package_excludes_litellm_chain(
     for prefix in ('litellm/', 'openai/', 'jiter/', 'tiktoken/', 'uvicorn/', 'uvloop/'):
         assert not any(name.startswith(prefix) for name in names), prefix
     assert not any(name.startswith('litellm-') for name in names), 'litellm dist-info leaked'
-    # The API surface still keeps the shared runtime.
+    # The API surface still keeps the shared runtime (except Lambda runtime packages).
     assert 'fastapi/__init__.py' in names
-    assert 'boto3/__init__.py' in names
+    # boto3 is excluded (available in Lambda runtime)
     assert 'tokenizers/__init__.py' in names
 
 

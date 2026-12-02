@@ -59,6 +59,7 @@ LAMBDA_UNZIPPED_LIMIT_MB = 250
 
 # Top-level vendored packages excluded from both archives: never imported by
 # either runtime (the OTLP path is HTTP/protobuf, not gRPC — issue #276).
+# Also excludes packages bundled in the AWS Lambda Python 3.12 runtime.
 SHARED_TRIMMED_DEPS: frozenset[str] = frozenset(
     {
         'aiobotocore',
@@ -69,6 +70,22 @@ SHARED_TRIMMED_DEPS: frozenset[str] = frozenset(
         'google',
         'googleapis_common_protos',
         'opentelemetry_exporter_otlp_proto_grpc',
+        # AWS Lambda Python 3.12 runtime packages (https://docs.aws.amazon.com/lambda/latest/dg/lambda-python.html)
+        'boto3',
+        'botocore',
+        's3transfer',
+        'jmespath',
+        'dateutil',  # python-dateutil
+        'six',
+        'urllib3',
+        'certifi',
+        'charset_normalizer',  # charset-normalizer
+        'idna',
+        'requests',
+        'pip',
+        'setuptools',
+        'wheel',
+        'packaging',  # dependency of setuptools, in runtime
     }
 )
 
