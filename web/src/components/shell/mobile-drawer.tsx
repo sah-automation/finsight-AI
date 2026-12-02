@@ -111,10 +111,13 @@ export function MobileDrawer({
           className="flex h-11 w-full items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm text-muted hover:bg-subtle hover:text-primary sm:h-9"
         >
           <SearchIcon className="size-4 shrink-0" />
-          <span className="flex-1 text-left">{messages.shell.search}</span>
-          <kbd className="rounded border border-b-2 border-line-strong bg-subtle px-[5px] font-mono text-[11px] leading-4 font-medium text-secondary max-sm:hidden">
-            {commandKey}
-          </kbd>
+          <>
+            <span className="flex-1 text-left">{messages.shell.search}</span>
+            {' '}
+            <kbd className="rounded border border-b-2 border-line-strong bg-subtle px-[5px] font-mono text-[11px] leading-4 font-medium text-secondary max-sm:hidden">
+              {commandKey}
+            </kbd>
+          </>
           {/* Visually hidden label for mobile (command key hidden) and screen readers */}
           <span className="sr-only">{messages.shell.search} {commandKey}</span>
         </button>

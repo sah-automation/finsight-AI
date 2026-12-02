@@ -92,11 +92,14 @@ export function Sidebar({
         )}
       >
         <SearchIcon className="size-4 shrink-0" />
-        {!collapsed ? <span className="flex-1 text-left">{messages.shell.search}</span> : null}
         {!collapsed ? (
-          <span className={KEY_CHIP_CLASS} aria-hidden="false">
-            {commandKey}
-          </span>
+          <>
+            <span className="flex-1 text-left">{messages.shell.search}</span>
+            {' '}
+            <span className={KEY_CHIP_CLASS} aria-hidden="false">
+              {commandKey}
+            </span>
+          </>
         ) : null}
         {/* Visually hidden label for when collapsed (icon only) */}
         {collapsed && <span className="sr-only">{messages.shell.search} {commandKey}</span>}
