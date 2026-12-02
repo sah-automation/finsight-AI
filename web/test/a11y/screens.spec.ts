@@ -56,7 +56,11 @@ test('sign-in error state has no serious violations', async ({ page }) => {
   await page.getByLabel('Work email').fill('someone@testcompany.com');
   await page.getByLabel('Password', { exact: true }).fill('wrong-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('alert')).toBeVisible();
+  // Use getByText with the exact error message to avoid matching the Next.js route announcer (also role="alert")
+  // Uses findByText to wait for the async error message to appear
+  await expect(
+    page.getByText('That email or password doesn\u2019t match. Check both and try again.')
+  ).toBeVisible();
   await settle(page);
   await expectNoSeriousViolations(page);
 });
