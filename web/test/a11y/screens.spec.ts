@@ -38,7 +38,7 @@ async function signIn(page: Page, email: string, password: string): Promise<void
 /** Waits for fonts and hydration so axe scans a settled document. */
 async function settle(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(500);
 }
 
 const ADMIN = ['admin@testcompany.com', 'YourPassword123!'] as const;
