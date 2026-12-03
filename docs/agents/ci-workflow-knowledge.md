@@ -86,6 +86,34 @@ SESSION_COOKIE_SECURE=true
 
 ---
 
+### 5. Deploy: Smoke Gate 500 — `email-validator is not installed`
+
+**Symptom:** `Deploy` "Smoke Tests (Deploy Gate)" fails with
+`GET /health` → 500. CloudWatch `/aws/lambda/finsight-prod-api` shows:
+```
+Runtime.ImportModuleError: Unable to import module 'finsight.entrypoints.api.main':
+email-validator is not installed, run `pip install 'pydantic[email]'`
+```
+
+**Root Cause:** The Lambda packaging trim list assumed too many packages were
+provided by the managed Python 3.12 runtime. Verified against
+`public.ecr.aws/lambda/python:3.12`: only **boto3, botocore, s3transfer,
+jmespath, python-dateutil, six, urllib3 and pip** are pre-installed.
+`certifi`, `charset-normalizer`, `idna`, `requests`, `setuptools`, `wheel` and
+`packaging` are **not** — and `email_validator.syntax` imports `idna` at module
+load, which pydantic reports as "email-validator is not installed".
+
+**Fix Applied:** `scripts/build_lambda.py` now defines `LAMBDA_RUNTIME_DEPS`
+with the verified list and only unions those into `SHARED_TRIMMED_DEPS`.
+`tests/unit/scripts/test_build_lambda.py` pins the verified set and asserts the
+vendored packages (idna, requests chain) reach `api.zip`.
+
+**Verification:** `uv run pytest tests/unit/scripts/test_build_lambda.py -q`
+plus an import check inside the runtime image:
+`docker run --rm -v <unzipped-api>:/var/task public.ecr.aws/lambda/python:3.12 python -c "import finsight.entrypoints.api.main"`.
+
+---
+
 ## Pre-Flight Checklist (Run Before Pushing)
 
 ```bash
