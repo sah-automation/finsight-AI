@@ -114,6 +114,26 @@ plus an import check inside the runtime image:
 
 ---
 
+### 6. Deploy: Smoke Gate 401 — smoke job sent a Cognito **ID** token
+
+**Symptom:** `Deploy` "Smoke Tests (Deploy Gate)" fails with
+`GET /health` → 401 `{"detail":"Authentication failed."}` while an unauthenticated
+`curl https://<domain>/health` returns 200. CloudWatch shows no Lambda error.
+
+**Root Cause:** `AuthMiddleware` verifies Cognito **access** tokens
+(`token_use="access"`); the deploy workflow's `admin-initiate-auth` step
+requested `AuthenticationResult.IdToken`. The verifier also relied on `aud`
+for client binding, but Cognito access tokens carry `client_id` and no `aud`.
+
+**Fix Applied:** `.github/workflows/deploy.yml` requests
+`AuthenticationResult.AccessToken`; `jwt_verifier` rejects tokens whose
+`client_id` does not match the configured app client.
+`tests/unit/scripts/test_smoke_test.py` pins the workflow token type and
+`tests/unit/core/security/test_jwt_verifier.py` covers the real access-token
+claim shape (no `aud`), ID-token rejection and cross-client rejection.
+
+---
+
 ## Pre-Flight Checklist (Run Before Pushing)
 
 ```bash

@@ -7,8 +7,9 @@ authenticated dependency) can read it.
 Two verification paths:
 
 * **Production/staging** — verifies the Cognito access token's RS256 signature
-  against the user pool JWKS endpoint, then validates ``exp``, ``iss`` and
-  ``aud``. Claims are mapped to ``company_id`` / ``user_id`` / ``role``.
+  against the user pool JWKS endpoint, then validates ``exp``, ``iss``,
+  ``token_use`` and ``client_id``. Claims are mapped to ``company_id`` /
+  ``user_id`` / ``role``.
 * **Development/test** — mock tokens (``mock-access-token-<email>-<ts>``) are
   not cryptographically verifiable. Identity is instead supplied by the BFF via
   ``x-company-id`` / ``x-user-id`` / ``x-role`` headers, which ``extract_identity``

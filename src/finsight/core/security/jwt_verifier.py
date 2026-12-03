@@ -78,7 +78,12 @@ def _resolve_signing_key(auth: Any, kid: str) -> dict[str, Any]:
 def _decode_and_validate_token(
     token: str, signing_key: dict[str, Any], auth: Any
 ) -> dict[str, Any]:
-    """Decode and verify a Cognito access token, returning its claims."""
+    """Decode and verify a Cognito access token, returning its claims.
+
+    Cognito access tokens carry ``client_id`` and ``token_use="access"`` but
+    have **no** ``aud`` claim, so the client binding is checked explicitly
+    rather than relying on audience validation alone.
+    """
     client_id = str(auth.client_id)
     region = str(auth.region)
     user_pool_id = str(auth.user_pool_id)
@@ -110,6 +115,10 @@ def _decode_and_validate_token(
 
     if claims.get('token_use') != 'access':
         raise ValueError('Token is not an access token.')
+
+    # Access tokens identify the app client with ``client_id`` (not ``aud``).
+    if str(claims.get('client_id') or '') != client_id:
+        raise ValueError('Token was not issued for this client.')
 
     return cast('dict[str, Any]', claims)
 

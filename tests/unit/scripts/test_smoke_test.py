@@ -19,6 +19,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 SCRIPT_PATH = Path(__file__).resolve().parents[3] / 'scripts' / 'smoke_test.py'
+DEPLOY_WORKFLOW_PATH = Path(__file__).resolve().parents[3] / '.github' / 'workflows' / 'deploy.yml'
 
 
 def _load_script() -> Any:
@@ -458,3 +459,17 @@ class TestSmokeTestScript:
             with pytest.raises(smoke_test_module.SmokeTestError) as exc_info:
                 smoke_test_module._build_config_from_env_and_args(args)
             assert 'SMOKE_TEST_BASE_URL not set' in str(exc_info.value)
+
+
+def test_deploy_workflow_smoke_jwt_is_a_cognito_access_token() -> None:
+    """The API verifies Cognito *access* tokens, not ID tokens.
+
+    ``jwt_verifier`` rejects any token whose ``token_use`` is not ``access``
+    (401 "Authentication failed."), so the deploy gate must request
+    ``AuthenticationResult.AccessToken``. Requesting the ID token made the
+    post-merge deploy fail its health check even though the API was healthy.
+    """
+    workflow = DEPLOY_WORKFLOW_PATH.read_text(encoding='utf-8')
+
+    assert 'AuthenticationResult.AccessToken' in workflow
+    assert 'AuthenticationResult.IdToken' not in workflow
