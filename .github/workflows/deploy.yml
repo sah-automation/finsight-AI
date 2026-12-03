@@ -353,6 +353,10 @@ jobs:
           fi
           echo "SMOKE_TEST_BASE_URL=$BASE_URL" >> $GITHUB_ENV
 
+      - name: Set static JWT token for smoke tests
+        if: env.SMOKE_TEST_STATIC_JWT != ''
+        run: echo "SMOKE_TEST_JWT_TOKEN=${{ env.SMOKE_TEST_STATIC_JWT }}" >> $GITHUB_ENV
+
       - name: Configure AWS credentials
         if: env.SMOKE_TEST_STATIC_JWT == ''
         uses: aws-actions/configure-aws-credentials@v4
