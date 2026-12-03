@@ -57,20 +57,13 @@ LAMBDA_PYTHON_VERSION = '3.12'
 # Hard Lambda deployment-package quota, checked on the *unzipped* contents.
 LAMBDA_UNZIPPED_LIMIT_MB = 250
 
-# Top-level vendored packages excluded from both archives: never imported by
-# either runtime (the OTLP path is HTTP/protobuf, not gRPC — issue #276).
-# Also excludes packages bundled in the AWS Lambda Python 3.12 runtime.
-SHARED_TRIMMED_DEPS: frozenset[str] = frozenset(
+# Packages provided by the AWS Lambda Python 3.12 managed runtime. Verified
+# against ``public.ecr.aws/lambda/python:3.12``: boto3, botocore, s3transfer,
+# jmespath, python-dateutil, six, urllib3 and pip. Everything else must stay
+# vendored — idna is imported by email-validator at module load, and the OTLP
+# HTTP exporter needs the requests/certifi/charset-normalizer chain.
+LAMBDA_RUNTIME_DEPS: frozenset[str] = frozenset(
     {
-        'aiobotocore',
-        'fastavro',
-        'grpc',
-        'grpcio',
-        'grpcio_status',
-        'google',
-        'googleapis_common_protos',
-        'opentelemetry_exporter_otlp_proto_grpc',
-        # AWS Lambda Python 3.12 runtime packages (https://docs.aws.amazon.com/lambda/latest/dg/lambda-python.html)
         'boto3',
         'botocore',
         's3transfer',
@@ -78,15 +71,27 @@ SHARED_TRIMMED_DEPS: frozenset[str] = frozenset(
         'dateutil',  # python-dateutil
         'six',
         'urllib3',
-        'certifi',
-        'charset_normalizer',  # charset-normalizer
-        'idna',
-        'requests',
         'pip',
-        'setuptools',
-        'wheel',
-        'packaging',  # dependency of setuptools, in runtime
     }
+)
+
+# Top-level vendored packages excluded from both archives: never imported by
+# either runtime (the OTLP path is HTTP/protobuf, not gRPC — issue #276) plus
+# the packages the Lambda runtime already provides.
+SHARED_TRIMMED_DEPS: frozenset[str] = (
+    frozenset(
+        {
+            'aiobotocore',
+            'fastavro',
+            'grpc',
+            'grpcio',
+            'grpcio_status',
+            'google',
+            'googleapis_common_protos',
+            'opentelemetry_exporter_otlp_proto_grpc',
+        }
+    )
+    | LAMBDA_RUNTIME_DEPS
 )
 
 # api.zip drops the litellm chain (remote_gateway transport), the ASGI server

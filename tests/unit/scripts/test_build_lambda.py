@@ -64,6 +64,13 @@ def deps_dir(tmp_path: Path) -> Path:
         'fastapi',
         'boto3',
         'tokenizers',
+        # API-only dependencies the Lambda runtime does not provide
+        'idna',
+        'email_validator',
+        'requests',
+        'certifi',
+        'charset_normalizer',
+        'packaging',
         # litellm chain (gateway only)
         'litellm',
         'openai',
@@ -134,6 +141,68 @@ def test_vendored_dependencies_land_at_archive_root(
     assert 'fastapi/__init__.py' in names
     # boto3 is excluded (available in Lambda runtime)
     assert 'tokenizers/__init__.py' in names
+
+
+def test_only_runtime_provided_packages_are_trimmed() -> None:
+    """Trim only what the managed runtime actually ships.
+
+    The Python 3.12 image provides boto3, botocore, s3transfer, jmespath,
+    python-dateutil, six, urllib3 and pip. It does *not* provide idna or the
+    requests chain. Trimming idna broke the production health check (500)
+    after the Phase 2 deploy because ``email_validator`` imports it at module
+    load. This test encodes the verified image contents so that assumption
+    cannot silently regress.
+    """
+    runtime_provided = {
+        'boto3',
+        'botocore',
+        's3transfer',
+        'jmespath',
+        'dateutil',
+        'six',
+        'urllib3',
+        'pip',
+    }
+    assert runtime_provided == build_lambda_module.LAMBDA_RUNTIME_DEPS
+    for vendored in (
+        'idna',
+        'email_validator',
+        'requests',
+        'certifi',
+        'charset_normalizer',
+        'packaging',
+        'setuptools',
+        'wheel',
+    ):
+        assert vendored not in build_lambda_module.SHARED_TRIMMED_DEPS
+
+
+def test_api_package_vendors_email_validation_dependencies(
+    source_tree: Path, deps_dir: Path, tmp_path: Path
+) -> None:
+    """email-validator imports idna at import time, so both must travel."""
+    output = tmp_path / 'out'
+    build_lambda_module.build_lambda(
+        output, source_root=source_tree, deps_dir=deps_dir, package='api'
+    )
+
+    names = _zip_names(output / 'api.zip')
+    assert 'email_validator/__init__.py' in names
+    assert 'idna/__init__.py' in names
+
+
+def test_api_package_keeps_the_http_telemetry_chain(
+    source_tree: Path, deps_dir: Path, tmp_path: Path
+) -> None:
+    """The OTLP HTTP exporter imports requests and its transport deps lazily."""
+    output = tmp_path / 'out'
+    build_lambda_module.build_lambda(
+        output, source_root=source_tree, deps_dir=deps_dir, package='api'
+    )
+
+    names = _zip_names(output / 'api.zip')
+    for prefix in ('requests/', 'certifi/', 'charset_normalizer/', 'packaging/'):
+        assert any(name.startswith(prefix) for name in names), prefix
 
 
 def test_junk_files_are_excluded(source_tree: Path, deps_dir: Path, tmp_path: Path) -> None:
