@@ -294,7 +294,9 @@ always `prod`; manual dispatch maps the chosen environment name to the CDK env
    deploy, so this step runs after every deploy.
 6. **Smoke tests (deploy gate)** — the smoke job resolves the custom domain
    (falling back to the raw execute-api endpoint while DNS is not resolving),
-   obtains a JWT for the smoke-test user via `admin-initiate-auth`, and runs
+   obtains a Cognito **access token** for the smoke-test user via
+   `admin-initiate-auth` (the API verifies `token_use=access`; an ID token is
+   rejected with 401), and runs
    `scripts/smoke_test.py`: `GET /health` must return 200
    `{"status": "ok"}` and `POST /ask` must stream a complete SSE envelope. A
    failure fails the deploy loudly (unless `force` was set).
@@ -403,6 +405,28 @@ owner:
      --role-name finsight-deploy-role \
      --policy-arn "arn:aws:iam::069632763967:policy/finsight-deploy-policy"
    ```
+
+   The policy must include `ssm:GetParametersByPath` on
+   `arn:aws:ssm:<region>:<account>:parameter/finsight/*`; the Vercel
+   production sync (`scripts/sync_vercel_env.py`) lists
+   `/finsight/prod/web/` with that action. The deployed role currently uses
+   the size-split `finsight-deploy-policy-core` / `-data` policies, so apply
+   the grant to the data policy:
+
+   ```bash
+   POLICY_ARN="arn:aws:iam::069632763967:policy/finsight-deploy-policy-data"
+   VERSION=$(aws iam get-policy --policy-arn "$POLICY_ARN" \
+     --query 'Policy.DefaultVersionId' --output text)
+   aws iam get-policy-version --policy-arn "$POLICY_ARN" --version-id "$VERSION" \
+     --query 'PolicyVersion.Document' --output json \
+     | jq '(.Statement[] | select(.Sid == "SsmFinSight") | .Action) |= (. + ["ssm:GetParametersByPath"] | unique)' \
+     > /tmp/finsight-deploy-policy-data.json
+   aws iam create-policy-version --policy-arn "$POLICY_ARN" \
+     --policy-document file:///tmp/finsight-deploy-policy-data.json --set-as-default
+   ```
+
+   IAM keeps at most five policy versions; delete the oldest first if the
+   create call fails with `LimitExceeded`.
 
 2. **DNS for the custom domain.** The ACM certificate for
    `api.finsight.sahcreatives.com` is validated, but the DNS zone is managed

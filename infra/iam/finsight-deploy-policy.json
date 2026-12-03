@@ -231,6 +231,7 @@
       "Action": [
         "ssm:GetParameter",
         "ssm:GetParameters",
+        "ssm:GetParametersByPath",
         "ssm:PutParameter",
         "ssm:DeleteParameter",
         "ssm:DescribeParameters",

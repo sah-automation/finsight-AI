@@ -387,7 +387,7 @@ jobs:
             --client-id "$CLIENT" \
             --auth-flow ADMIN_USER_PASSWORD_AUTH \
             --auth-parameters "USERNAME=$USER_EMAIL,PASSWORD=$USER_PASSWORD" \
-            --query 'AuthenticationResult.IdToken' \
+            --query 'AuthenticationResult.AccessToken' \
             --output text \
             --region ${{ env.AWS_REGION }})
           if [ -z "$TOKEN" ] || [ "$TOKEN" = "None" ]; then
