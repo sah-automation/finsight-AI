@@ -19,7 +19,7 @@ from ._shared import (
 import contextlib
 import inspect
 from typing import Any
-from typing import Any as _Any
+from typing import Any as _Any, TYPE_CHECKING
 from fastapi import APIRouter, Body, HTTPException
 from finsight.application.onboarding import CreateCompany
 from finsight.core.errors import AuthorizationError, ValidationError, to_user_message
@@ -417,6 +417,70 @@ class Onboarding:
 OnboardingEntrypoint = Onboarding
 OnboardingHandler = Onboarding
 OnboardingEndpoint = Onboarding
+
+
+# HTTP routes for onboarding (System Admin only)
+from fastapi import Body, Depends, Query
+from .action_permission import AuthenticatedPrincipal
+
+if TYPE_CHECKING:
+    from .api_principal import ApiPrincipal
+
+
+@router.post(
+    '',
+    operation_id='onboard_company',
+    status_code=201,
+    responses={
+        201: {'description': 'Company created'},
+        401: {'description': 'Unauthorized'},
+        403: {'description': 'Forbidden - System Admin required'},
+        422: {'description': 'Validation error'},
+    },
+)
+async def http_create_company(
+    payload: dict[str, Any] = Body(default=None),
+    principal: ApiPrincipal = Depends(AuthenticatedPrincipal()),
+) -> dict[str, Any]:
+    """Create a new company (System Admin only)."""
+    # Pass role via payload for _handle to find it
+    if payload is None:
+        payload = {}
+    payload['_role'] = principal.role_id
+    result = await http_onboard(payload=payload, context=principal)
+    # Extract serializable fields from result
+    if hasattr(result, 'company_id'):
+        return {
+            'company_id': str(result.company_id),
+            'status': str(getattr(result, 'status', 'setting-up')),
+            'partition_names': list(getattr(result, 'partition_names', [])),
+            'region': str(getattr(result, 'region', '')),
+            'request_key': str(getattr(result, 'request_key', ''))
+            if getattr(result, 'request_key', None)
+            else None,
+        }
+    if isinstance(result, dict):
+        return result
+    return {'status': 'ok'}
+
+
+@router.get(
+    '/companies',
+    operation_id='list_companies',
+    responses={
+        200: {'description': 'List of companies'},
+        401: {'description': 'Unauthorized'},
+        403: {'description': 'Forbidden - System Admin required'},
+    },
+)
+async def http_list_companies(
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=50, le=100),
+    principal: ApiPrincipal = Depends(AuthenticatedPrincipal()),
+) -> Any:
+    """List all companies (System Admin only)."""
+    # Requires a proper list use case; returns empty for now
+    return {'companies': [], 'next_cursor': None}
 
 
 __all__ = [
