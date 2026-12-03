@@ -11,6 +11,7 @@ from .container import (
     build_app_container,
     build_async_session,
     build_audit_log,
+    build_audit_log_read,
     build_change_event_publisher,
     build_chunk_repository,
     build_company_repository,
@@ -40,6 +41,7 @@ from .container import (
     build_llm_gateway,
     build_llm_stack,
     build_metering,
+    build_metering_read,
     build_metric_repository,
     build_model_gateway,
     build_object_storage,
@@ -90,6 +92,7 @@ from .container import (
     get_reader_registry,
     get_upload_use_case,
 )
+from .identity_directory import build_identity_directory
 from .onboarding import (
     create_onboarding_use_case,
 )
@@ -117,6 +120,7 @@ __all__ = [
     'build_answer_cache',
     'build_app_container',
     'build_audit_log',
+    'build_audit_log_read',
     'build_change_event_publisher',
     'build_chunk_repository',
     'build_company_repository',
@@ -144,6 +148,7 @@ __all__ = [
     'build_llm_gateway',
     'build_llm_stack',
     'build_metering',
+    'build_metering_read',
     'build_metric_repository',
     'build_model_gateway',
     'build_object_storage',

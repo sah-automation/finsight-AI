@@ -34,6 +34,8 @@ tests/contract/
 | `HybridSearch` | `finsight.adapters.vector_store.aurora_pg_vector_search.AuroraPgVectorSearch` | `tests/contract/test_hybrid_search_contract.py` |
 | `Reranker` | `finsight.adapters.rerank.cohere_reranker.CohereReranker` | `tests/contract/test_reranker_contract.py` |
 | `MetricRepository` | `finsight.adapters.repositories.postgres_metric_repository.PostgresMetricRepository` | `tests/contract/test_metric_repository_contract.py` |
+| `KpiRepository` | `finsight.adapters.repositories.kpi_repository.KpiRepository` | `tests/contract/test_kpi_repository.py` |
+| `DashboardLayoutRepository` | `finsight.adapters.repositories.dashboard_layout_repository.DashboardLayoutRepository` (SQL path via recording session) | `tests/contract/test_dashboard_layout_repository.py` |
 | `WaitingLine` | `finsight.adapters.waiting_line.waiting_line_adapter.WaitingLineAdapter` | `tests/contract/test_waiting_line_contract.py` |
 | `MeteringPort` | `finsight.adapters.metering.dynamo_metering.DynamoMetering` | `tests/contract/test_metering_port_contract.py` |
 | `LLMGateway` | `finsight.adapters.llm.lite_llm_gateway.LiteLLMGateway` | `tests/contract/test_llm_gateway_contract.py` |
@@ -47,6 +49,8 @@ tests/contract/
 | `JobRepository` | `finsight.adapters.repositories.job_repository.JobRepository` | `tests/contract/test_job_repository_contract.py` |
 | `DocumentTableRepository` | `finsight.adapters.repositories.postgres_document_table_repository.PostgresDocumentTableRepository` | `tests/contract/test_document_table_repository_contract.py` |
 | `AuditLog` | `finsight.adapters.audit.postgres_audit_log.PostgresAuditLog` | `tests/contract/test_audit_log_contract.py` |
+| `IdentityDirectory` | `finsight.adapters.identity.cognito_identity_directory.CognitoIdentityDirectory` | `tests/contract/test_identity_directory_contract.py` |
+| `VerificationCodeSender` | `finsight.adapters.identity.ses_verification_code_sender.SesVerificationCodeSender` | `tests/contract/test_verification_code_sender_contract.py` |
 
 **Integration-only contract coverage:** ports whose adapters require a database,
 AWS, or another external service do not have an in-memory unit path. Their

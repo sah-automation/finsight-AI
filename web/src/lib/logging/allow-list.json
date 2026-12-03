@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "fields": [
+    "request_id",
+    "user_id_hash",
+    "company_id_hash",
+    "role",
+    "endpoint",
+    "status_code",
+    "latency_ms",
+    "cache_hit"
+  ]
+}

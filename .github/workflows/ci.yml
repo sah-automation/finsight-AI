@@ -1,3 +1,4 @@
+---
 name: CI Pipeline
 
 "on":
@@ -311,11 +312,34 @@ jobs:
         if: always()
         run: docker compose -f docker-compose.test.yml down -v
 
-  golden-tests:
-    name: Golden Set Tests
+  golden-gate:
+    name: Golden Set Gate
     runs-on: ubuntu-latest
     timeout-minutes: 60
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    env:
+      # Test infrastructure values for config loading (same as test fixture)
+      VECTOR_DB_HOST: localhost
+      VECTOR_DB_NAME: test
+      VECTOR_DB_USER: test
+      VECTOR_DB_PASSWORD: test  # pragma: allowlist secret
+      ANSWER_CACHE_TABLE: test-answer-cache
+      ROLE_CACHE_TABLE: test-role-cache
+      INGESTION_QUEUE_URL: http://localhost:4566/queue/ingestion
+      REPROCESSING_QUEUE_URL: http://localhost:4566/queue/reprocessing
+      REPORTS_QUEUE_URL: http://localhost:4566/queue/reports
+      DLQ_URL: http://localhost:4566/queue/dlq
+      AWS_REGION: us-east-1
+      COGNITO_CLIENT_ID: test-client
+      COGNITO_USER_POOL_ID: us-east-1_test
+      DOCUMENTS_BUCKET: test-documents
+      REPORTS_BUCKET: test-reports
+      BACKUPS_BUCKET: test-backups
+      METERING_TABLE: test-metering
+      BILLING_EXPORT_BUCKET: test-billing
+      OTLP_ENDPOINT: http://localhost:4317
+      OTLP_HEADERS: '{"authorization": "Bearer test-value"}'  # pragma: allowlist secret
+      SOURCE_VIEWER_SIGNING_KEY: test-key  # pragma: allowlist secret
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -334,15 +358,8 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen --all-extras
 
-      - name: Run golden tests (pilot config)
-        run: uv run pytest tests/golden -v --tb=short -m "golden"
-        env:
-          ENVIRONMENT: development
-
-      - name: Run golden tests (standard config)
-        run: uv run pytest tests/golden -v --tb=short -m "golden"
-        env:
-          ENVIRONMENT: staging
+      - name: Run Golden Set Gate (pilot + standard)
+        run: uv run python scripts/run_golden_ci.py
 
   security-tests:
     name: Security Tests
@@ -409,6 +426,13 @@ jobs:
         uses: actions/dependency-review-action@v5
         with:
           fail-on-severity: high
+          # python-jose 3.5.0 has CVE GHSA-3qf3-8w2g-rqmx (algorithm confusion)
+          # No fixed version available yet on PyPI (3.5.0 is latest).
+          # Track upstream fix at https://github.com/mpdavis/python-jose/issues/603
+          # ecdsa 0.19.2 has CVE GHSA-wj6h-64fc-37mp (Minerva timing attack on P-256)
+          # No fixed version available yet on PyPI (0.19.2 is latest).
+          # Track upstream fix at https://github.com/tlsfuzzer/python-ecdsa/issues/183
+          allow-ghsas: GHSA-3qf3-8w2g-rqmx,GHSA-wj6h-64fc-37mp
 
   build-check:
     name: Build Check
@@ -481,7 +505,7 @@ jobs:
       - switch-tests
       - integration-tests
       - migrations
-      - golden-tests
+      - golden-gate
       - security-tests
       - dependency-audit
       - dependency-review
@@ -514,7 +538,7 @@ jobs:
           for result in \
             "${{ needs.integration-tests.result }}" \
             "${{ needs.migrations.result }}" \
-            "${{ needs.golden-tests.result }}" \
+            "${{ needs.golden-gate.result }}" \
             "${{ needs.dependency-review.result }}"; do
             if [[ "$result" != "success" && "$result" != "skipped" ]]; then
               echo "❌ A conditional job failed"

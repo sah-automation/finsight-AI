@@ -5,23 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-SENSITIVE_FIELD_NAMES: frozenset[str] = frozenset(
-    {
-        'answer',
-        'answer_text',
-        'api_key',
-        'chunk_text',
-        'document_text',
-        'password',
-        'pii',
-        'prompt',
-        'question',
-        'question_text',
-        'raw_text',
-        'secret',
-        'token',
-    }
-)
+from finsight.core.logging.never_log import load_never_log_deny_fields
+
+# The deny-list is shared with the web BFF (config/never_log.yaml); there is no
+# second copy to drift. The loader fails loudly if the file is missing or
+# malformed, so logging never silently runs without content redaction.
+SENSITIVE_FIELD_NAMES: frozenset[str] = load_never_log_deny_fields()
 
 REDACTED = '[REDACTED]'
 

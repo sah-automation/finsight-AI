@@ -13,6 +13,8 @@ class CompositionContainer:
         session: Any = None,
         company_repository: Any = None,
         user_repository: Any = None,
+        identity_directory: Any = None,
+        verification_code_sender: Any = None,
         partition_manager: Any = None,
         partition_metadata_repository: Any = None,
         job_repository: Any = None,
@@ -55,6 +57,9 @@ class CompositionContainer:
         vector_write: Any = None,
         change_event_publisher: Any = None,
         audit_log: Any = None,
+        audit_log_read: Any = None,
+        metering_read: Any = None,
+        notification_preferences_repository: Any = None,
         event_publisher: Any = None,
         object_storage: Any = None,
         unit_of_work: Any = None,
@@ -88,6 +93,14 @@ class CompositionContainer:
         self.mode = mode
         self.company_repository = company_repository
         self.user_repository = user_repository
+        self.identity_directory = (
+            identity_directory if identity_directory is not None else deps.get('identity_directory')
+        )
+        self.verification_code_sender = (
+            verification_code_sender
+            if verification_code_sender is not None
+            else deps.get('verification_code_sender')
+        )
         self.partition_manager = partition_manager
         self.partition_gateway = partition_manager
         self.partition_metadata_repository = partition_metadata_repository
@@ -389,6 +402,13 @@ class CompositionContainer:
         self.vector_store_write = vector_write
         self.change_event_publisher = change_event_publisher
         self.audit_log = audit_log
+        self.audit_log_read = (
+            audit_log_read if audit_log_read is not None else deps.get('audit_log_read')
+        )
+        self.metering_read = (
+            metering_read if metering_read is not None else deps.get('metering_read')
+        )
+        self.notification_preferences_repository = notification_preferences_repository
         self.event_publisher = change_event_publisher
         self.publisher = change_event_publisher
 
@@ -456,6 +476,7 @@ class CompositionContainer:
         self.adapters = {
             'company_repository': company_repository,
             'user_repository': user_repository,
+            'identity_directory': self.identity_directory,
             'partition_manager': partition_manager,
             'partition_metadata_repository': partition_metadata_repository,
             'job_repository': self.job_repository,
@@ -477,6 +498,9 @@ class CompositionContainer:
             'change_event_publisher': self.change_event_publisher,
             'event_publisher': self.event_publisher,
             'publisher': self.publisher,
+            'audit_log': self.audit_log,
+            'audit_log_read': self.audit_log_read,
+            'metering_read': self.metering_read,
             'answer_cache': self.answer_cache,
             'queue': self.queue,
             'waiting_line': self.waiting_line,
@@ -506,6 +530,8 @@ class CompositionContainer:
             'document_table': self.document_table_repository,
             'document_tables': self.document_table_repository,
             'chunk': self.chunk_repository,
+            'audit_log_read': self.audit_log_read,
+            'metering_read': self.metering_read,
             'metric': self.metric_repository,
             'metrics': self.metric_repository,
             'metric_repository': self.metric_repository,
@@ -513,6 +539,7 @@ class CompositionContainer:
             'uow': self.unit_of_work,
             'vector_store': self.vector_store,
             'vector_write': self.vector_write,
+            'notification_preferences': notification_preferences_repository,
         }
 
     def __getitem__(self, key: str) -> Any:
@@ -523,6 +550,8 @@ class CompositionContainer:
             'company_repo': self.company_repository,
             'user_repository': self.user_repository,
             'user_repo': self.user_repository,
+            'identity_directory': self.identity_directory,
+            'identity_dir': self.identity_directory,
             'partition_manager': self.partition_manager,
             'partition_gateway': self.partition_manager,
             'partition_metadata_repository': self.partition_metadata_repository,
@@ -557,6 +586,9 @@ class CompositionContainer:
             'change_event_publisher': self.change_event_publisher,
             'event_publisher': self.event_publisher,
             'publisher': self.publisher,
+            'audit_log': self.audit_log,
+            'audit_log_read': self.audit_log_read,
+            'metering_read': self.metering_read,
             'object_storage': self.object_storage,
             'unit_of_work': self.unit_of_work,
             'uow': self.unit_of_work,
@@ -578,6 +610,8 @@ class CompositionContainer:
             'meter': self.metering,
             'metering_port': self.metering,
             'usage_metering': self.metering,
+            'notification_preferences_repository': self.notification_preferences_repository,
+            'notification_preferences': self.notification_preferences_repository,
             'tracing': self.tracing,
             'tracer': self.tracing,
             'tracing_port': self.tracing,

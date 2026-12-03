@@ -6,7 +6,7 @@ import inspect
 from typing import Any
 
 try:
-    from finsight.adapters.repositories.base_repository import set_rls_context as _set_rls_context
+    from finsight.adapters.base import set_rls_context as _set_rls_context
 except ImportError:  # pragma: no cover
     _set_rls_context = None  # type: ignore[assignment]
 

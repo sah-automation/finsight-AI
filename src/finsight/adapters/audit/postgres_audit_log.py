@@ -8,7 +8,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from finsight.adapters.repositories.base_repository import BaseRepository
+from finsight.adapters.base import BaseRepository
 from finsight.domain.ports.audit_log import AuditLog as AuditLogPort
 
 
@@ -64,6 +64,9 @@ class PostgresAuditLog(BaseRepository, AuditLogPort):
         resource_id: Any = None,
         details: dict[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
+        actor_display_name: str | None = None,
+        resource_display_text: str | None = None,
+        detail_display_text: str | None = None,
         **kwargs: Any,
     ) -> Any:
         if company_id is None and 'company_id' in kwargs:
@@ -89,6 +92,12 @@ class PostgresAuditLog(BaseRepository, AuditLogPort):
         effective_details = {**event_data, **effective_details}
         if kwargs:
             effective_details = {**kwargs, **effective_details}
+        display_fields = {
+            'actor_display_name': actor_display_name,
+            'resource_display_text': resource_display_text,
+            'detail_display_text': detail_display_text,
+        }
+        effective_details.update({key: value for key, value in display_fields.items() if value})
 
         company_key = _company_key(company_id)
         now = datetime.now(UTC)
@@ -116,6 +125,9 @@ class PostgresAuditLog(BaseRepository, AuditLogPort):
                 'resource_id': resource_id,
                 'details': effective_details,
                 'metadata': effective_details,
+                'actor_display_name': actor_display_name,
+                'resource_display_text': resource_display_text,
+                'detail_display_text': detail_display_text,
                 'created_at': now,
             }
         )

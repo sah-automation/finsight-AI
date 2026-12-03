@@ -20,10 +20,16 @@ export interface InlineNoticeProps {
   tone?: NoticeTone;
   children: React.ReactNode;
   className?: string;
+  role?: 'alert' | 'status';
 }
 
 /** Status always carries an icon and text, never colour alone. */
-export function InlineNotice({ tone = 'info', children, className }: InlineNoticeProps) {
+export function InlineNotice({
+  tone = 'info',
+  children,
+  className,
+  role,
+}: InlineNoticeProps) {
   const Icon = toneIcon[tone];
   return (
     <div
@@ -32,7 +38,7 @@ export function InlineNotice({ tone = 'info', children, className }: InlineNotic
         toneClasses[tone],
         className,
       )}
-      role={tone === 'error' ? 'alert' : 'status'}
+      role={role ?? (tone === 'error' ? 'alert' : 'status')}
     >
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" strokeWidth={1.5} />
       <div className="min-w-0">{children}</div>

@@ -25,6 +25,8 @@ PORT_CONTRACT_FILES = {
     'HybridSearch': 'test_hybrid_search_contract.py',
     'Reranker': 'test_reranker_contract.py',
     'MetricRepository': 'test_metric_repository_contract.py',
+    'KpiRepository': 'test_kpi_repository.py',
+    'DashboardLayoutRepository': 'test_dashboard_layout_repository.py',
     'WaitingLine': 'test_waiting_line_contract.py',
     'MeteringPort': 'test_metering_port_contract.py',
     'LLMGateway': 'test_llm_gateway_contract.py',
@@ -38,6 +40,8 @@ PORT_CONTRACT_FILES = {
     'JobRepository': 'test_job_repository_contract.py',
     'DocumentTableRepository': 'test_document_table_repository_contract.py',
     'AuditLog': 'test_audit_log_contract.py',
+    'IdentityDirectory': 'test_identity_directory_contract.py',
+    'VerificationCodeSender': 'test_verification_code_sender_contract.py',
 }
 
 # Primary adapter exercised by each shared suite.
@@ -53,6 +57,8 @@ PORT_ADAPTER_CLASSES = {
     'HybridSearch': 'AuroraPgVectorSearch',
     'Reranker': 'CohereReranker',
     'MetricRepository': 'PostgresMetricRepository',
+    'KpiRepository': 'KpiRepository',
+    'DashboardLayoutRepository': 'DashboardLayoutRepository',
     'WaitingLine': 'WaitingLineAdapter',
     'MeteringPort': 'DynamoMetering',
     'LLMGateway': 'LiteLLMGateway',
@@ -66,6 +72,8 @@ PORT_ADAPTER_CLASSES = {
     'JobRepository': 'JobRepository',
     'DocumentTableRepository': 'PostgresDocumentTableRepository',
     'AuditLog': 'PostgresAuditLog',
+    'IdentityDirectory': 'CognitoIdentityDirectory',
+    'VerificationCodeSender': 'SesVerificationCodeSender',
 }
 
 

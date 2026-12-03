@@ -46,11 +46,13 @@ CATEGORIES = (
     'decisions',
     'documents',
     'audit',
+    'kpi',
+    'kpi_contract',
 )
 
 DIFFICULTIES = ('easy', 'medium', 'hard')
 
-UNITS = ('million', 'billion', '1', 'percent', 'count', 'ratio')
+UNITS = ('million', 'billion', '1', 'percent', 'count', 'ratio', 'months', 'days')
 
 # Group file name -> id prefix. Keeps ids and files in step.
 GROUP_PREFIXES = {
@@ -70,6 +72,7 @@ GROUP_PREFIXES = {
     'access': 'acc',
     'messy_phrasing': 'msy',
     'versioning': 'ver',
+    'phase2_kpi': 'kpi',
 }
 
 # Minimum size of the set. The release gate is a 95% numeric-accuracy rate over
@@ -238,7 +241,10 @@ def _check_labels(question: dict[str, Any], where: str, report: Report, errors: 
     """Check the descriptive fields and record them for coverage."""
     category = question.get('category')
     if category not in CATEGORIES:
-        _fail(errors, f'{where}: category {category!r} is not in permissions.yaml')
+        _fail(
+            errors,
+            f'{where}: category {category!r} is not a valid question category (valid: {", ".join(CATEGORIES)})',
+        )
     else:
         report.categories.add(str(category))
     difficulty = question.get('difficulty')

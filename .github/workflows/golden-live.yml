@@ -1,4 +1,9 @@
-name: Golden Live Provider (Nightly)
+---
+name: Golden Live Provider (Informational)
+
+# This workflow runs the golden set with live providers for monitoring purposes only.
+# It does NOT gate releases or PRs. The LIVE_PROVIDER flag is inert in the golden gate.
+# Results are for observability and regression detection only.
 
 "on":
   schedule:
@@ -9,10 +14,13 @@ name: Golden Live Provider (Nightly)
 
 jobs:
   golden-live:
-    name: Golden set with live providers
+    name: Golden set with live providers (informational)
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.label.name, 'live-provider')
+    if: >
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.label.name, 'live-provider')
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -35,10 +43,17 @@ jobs:
         run: uv run pytest tests/golden -v --tb=short -m "golden"
         env:
           ENVIRONMENT: development
-          LIVE_PROVIDER: "true"
 
       - name: Run golden set (standard)
         run: uv run pytest tests/golden -v --tb=short -m "golden"
         env:
           ENVIRONMENT: staging
-          LIVE_PROVIDER: "true"
+
+      - name: Upload results for monitoring
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-live-results
+          path: |
+            tests/golden/*.json
+          retention-days: 7

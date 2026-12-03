@@ -3,9 +3,11 @@ import type { ComponentProps } from 'react';
 import { cn } from '@/lib/cn';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive';
+type ButtonSize = 'default' | 'sm';
 
 export interface ButtonProps extends ComponentProps<'button'> {
   variant?: ButtonVariant;
+  size?: ButtonSize;
 }
 
 const variantClasses: Record<ButtonVariant, string> = {
@@ -15,9 +17,22 @@ const variantClasses: Record<ButtonVariant, string> = {
   destructive: 'bg-negative text-inverse-text hover:opacity-90',
 };
 
+/**
+ * UI_STANDARDS §11 sizes (desktop / 900px and down): Button 36 / 44,
+ * Small button 32 / 40 (13px text, 12px side padding), matching the
+ * prototype's `.btn` and `.btn.sm`. The sizes are mutually exclusive class
+ * sets because `cn` joins rather than merges: appending both heights would
+ * leave the winner to stylesheet order.
+ */
+const sizeClasses: Record<ButtonSize, string> = {
+  default: 'min-h-11 px-4 text-sm shell:min-h-9',
+  sm: 'min-h-10 px-3 text-[13px] shell:min-h-8',
+};
+
 export function Button({
   type = 'button',
   variant = 'primary',
+  size = 'default',
   className,
   ...props
 }: ButtonProps) {
@@ -25,10 +40,11 @@ export function Button({
     <button
       type={type}
       className={cn(
-        'inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition-colors duration-150',
+        'inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors duration-150',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
         'disabled:cursor-not-allowed disabled:opacity-60',
         variantClasses[variant],
+        sizeClasses[size],
         className,
       )}
       {...props}

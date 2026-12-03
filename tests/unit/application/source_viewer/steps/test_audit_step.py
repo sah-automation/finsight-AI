@@ -58,6 +58,9 @@ def test_audit_written_for_success() -> None:
     assert record['details']['document_id'] == 'd1'
     assert record['details']['chunk_id'] == 'ch1'
     assert record['details']['page'] == 2
+    assert record['actor_display_name'] == 'User u1'
+    assert record['resource_display_text'] == 'd1'
+    assert record['detail_display_text'] == 'Source viewed.'
 
 
 def test_audit_written_for_denial() -> None:

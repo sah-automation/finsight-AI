@@ -65,3 +65,42 @@ Spans are exported with **OTLP to the CloudWatch Logs OTLP endpoint**:
   compared with a dedicated trace viewer. That is acceptable while the primary
   need is alarms; if a viewer is added later, it slots in behind `TracingPort`
   and only the endpoint changes.
+
+---
+
+## Extension: Web BFF OTLP log forwarding (issue #396)
+
+ADR-0015 reuses the OTLP-to-CloudWatch pattern defined here for the web BFF
+running on Vercel. The web BFF forwards the eight allow-listed fields
+(`request_id`, `user_id_hash`, `company_id_hash`, `role`, `endpoint`,
+`status_code`, `latency_ms`, `cache_hit`) to a separate log group
+`/aws/finsight/web-prod` (group name and retention from
+`web.vercel.otlp_log_group` / `web.vercel.log_retention_days`, default 30
+days) rather than relying on Hobby's one-hour runtime log retention.
+
+Mechanism:
+
+- Vercel injects the OIDC token into each function request as the
+  `x-vercel-oidc-token` header. The BFF exchanges it for short-lived
+  credentials via `sts:AssumeRoleWithWebIdentity` **inside** the request
+  handler, then SigV4-signs the OTLP POST to
+  `https://logs.{region}.amazonaws.com/v1/logs` with the
+  `x-aws-log-group` / `x-aws-log-stream` routing headers.
+- No long-lived AWS keys are stored in Vercel; the IAM role is scoped to
+  `logs:PutLogEvents` and `logs:CreateLogStream` on `/aws/finsight/web-prod`
+  only.
+- Delivery is non-blocking (scheduled via Next.js `after()` so it never
+  fails the request) with bounded retries (3 attempts with backoff).
+- Repeated delivery failures are reported through a failure-marker record
+  written to the same log group and surfaced by the
+  `finsight-{env}-web-log-delivery-failures` CloudWatch alarm on the
+  `web_log_delivery_failures` metric filter.
+
+Retry bound (3 attempts, 200ms base backoff) and the STS session length
+(900s) are fixed operational bounds, not config switches, and are not part of
+`web.vercel.*`.
+
+Owner gates: the OIDC role ARN and the log group name are configured as
+Vercel project environment variables (`WEB_LOG_ROLE_ARN`, `WEB_LOG_GROUP`)
+set from the CDK stack output once, since the SSM sync contract in
+ADR-0015 is closed at exactly eight values.

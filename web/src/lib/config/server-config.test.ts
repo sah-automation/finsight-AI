@@ -56,5 +56,38 @@ describe('server config', () => {
     expect(() => parseServerConfig(env({ COGNITO_CLIENT_ID: '' }))).toThrow(
       /COGNITO_CLIENT_ID/,
     );
+    expect(() => parseServerConfig(env({ PREVIEW_API_TARGET: 'staging' }))).toThrow(
+      /backend or mock/,
+    );
+  });
+
+  it('defaults to the real backend target', () => {
+    expect(parseServerConfig(env()).apiTarget).toBe('backend');
+  });
+
+  it('allows a mock preview without backend or Cognito configuration', () => {
+    const config = parseServerConfig({
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'preview',
+      PREVIEW_API_TARGET: 'mock',
+      SESSION_STORE: 'memory',
+    } as unknown as NodeJS.ProcessEnv);
+
+    expect(config.apiTarget).toBe('mock');
+    expect(config.backendApiUrl).toBe('');
+    expect(config.cognitoRegion).toBe('');
+    expect(config.cognitoClientId).toBe('');
+  });
+
+  it('defaults a Vercel preview to the mock target', () => {
+    const config = parseServerConfig({
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'preview',
+      SESSION_STORE: 'memory',
+      SESSION_COOKIE_SECURE: 'true',
+    } as unknown as NodeJS.ProcessEnv);
+
+    expect(config.apiTarget).toBe('mock');
+    expect(config.backendApiUrl).toBe('');
   });
 });

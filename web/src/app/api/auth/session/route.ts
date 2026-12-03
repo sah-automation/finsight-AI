@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { clearSessionCookie } from '@/lib/auth/cookies';
+import { capabilitiesFor } from '@/lib/auth/permissions';
 import { getServerSession } from '@/lib/auth/server-session';
 import { getServerConfig } from '@/lib/config/server-config';
 
@@ -20,7 +21,7 @@ export async function GET(): Promise<Response> {
         companyName: state.user.company_name,
         roleId: state.user.role_id,
         roleName: state.user.role_name ?? null,
-        permissions: state.user.permissions ?? [],
+        permissions: capabilitiesFor(state.user),
       },
     },
     { status: 200, headers: NO_STORE },

@@ -3,6 +3,9 @@ import { randomBytes } from 'node:crypto';
 export interface SessionRecord {
   id: string;
   username: string;
+  companyId?: string;
+  role?: string;
+  userId?: string;
   accessToken: string;
   idToken: string;
   refreshToken: string;

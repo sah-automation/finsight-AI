@@ -5,13 +5,12 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from finsight.adapters.base import BaseRepository
 from finsight.core.types import CompanyId, PartitionStatus
 from finsight.domain.entities.partition_metadata import PartitionMetadata
 from finsight.domain.ports.partition_metadata_repository import (
     PartitionMetadataRepository as PartitionMetadataRepositoryPort,
 )
-
-from .base_repository import BaseRepository
 
 _TABLE = 'partition_metadata'
 

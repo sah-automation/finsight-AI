@@ -36,6 +36,8 @@ SWITCH_TO_TEST_FILE = {
     'secrets_provider': 'test_secrets_provider_switch.py',  # pragma: allowlist secret
     'observability_backend': 'test_observability_backend_switch.py',
     'llm_transport': 'test_llm_transport_switch.py',
+    'identity_directory': 'test_identity_directory_switch.py',
+    'token_verification': 'test_token_verification_switch.py',
 }
 
 

@@ -2,55 +2,143 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
+from finsight.adapters.base import BaseRepository
 from finsight.core.types import CompanyId, Role, UserId
-from finsight.domain.entities.user import User
+from finsight.domain.entities.user import MfaStatus, User, UserStatus
 from finsight.domain.ports.user_repository import UserRepository as UserRepositoryPort
-
-from .base_repository import BaseRepository
 
 _TABLE = 'users'
 
+_SELECT_COLUMNS = (
+    'id, company_id, email, role, mfa_status, status, '
+    'last_active, created_at, updated_at, identity_id, name, photo_key'
+)
+_RETURNING = f'RETURNING {_SELECT_COLUMNS}'
+
 _INSERT_USER = f"""
-INSERT INTO {_TABLE} (id, company_id, email, role)
-VALUES (:id, :company_id, :email, :role)
+INSERT INTO {_TABLE} (id, company_id, email, role, mfa_status, status)
+VALUES (:id, :company_id, :email, :role, :mfa_status, :status)
 ON CONFLICT (company_id, email) DO UPDATE
     SET role = EXCLUDED.role, updated_at = now()
-RETURNING id, company_id, email, role, created_at, updated_at
+{_RETURNING}
 """
 
 _UPDATE_USER = f"""
 UPDATE {_TABLE}
 SET email = COALESCE(:email, email),
     role = COALESCE(:role, role),
+    status = COALESCE(:status, status),
     updated_at = now()
 WHERE company_id = :company_id AND id = :id
-RETURNING id, company_id, email, role, created_at, updated_at
+{_RETURNING}
 """
+
+_DEACTIVATE_USER = f"""
+UPDATE {_TABLE}
+SET status = 'inactive', updated_at = now()
+WHERE company_id = :company_id AND id = :id AND status <> 'inactive'
+{_RETURNING}
+"""
+
+_RESET_MFA = f"""
+UPDATE {_TABLE}
+SET mfa_status = 'required_not_setup',
+    updated_at = now()
+WHERE company_id = :company_id AND id = :id
+{_RETURNING}
+"""
+
+_UPDATE_LAST_ACTIVE = f"""
+UPDATE {_TABLE}
+SET last_active = now(),
+    updated_at = now()
+WHERE company_id = :company_id AND id = :id
+{_RETURNING}
+"""
+
+_UPDATE_PROFILE_FIELD = f"""
+UPDATE {_TABLE}
+SET {{column}} = :value,
+    updated_at = now()
+WHERE company_id = :company_id AND id = :id
+{_RETURNING}
+"""
+
+_LINK_IDENTITY = f"""
+UPDATE {_TABLE}
+SET identity_id = :value,
+    updated_at = now()
+WHERE company_id = :company_id AND id = :id AND identity_id IS NULL
+{_RETURNING}
+"""
+
+
+_ROW_KEYS = (
+    'id',
+    'company_id',
+    'email',
+    'role',
+    'mfa_status',
+    'status',
+    'last_active',
+    'created_at',
+    'updated_at',
+    'identity_id',
+    'name',
+    'photo_key',
+)
+
+
+def _as_mapping(row: Any) -> dict[str, Any]:
+    mapping = getattr(row, '_mapping', None)
+    if mapping is not None:
+        return dict(mapping)
+    return {key: row[index] if len(row) > index else None for index, key in enumerate(_ROW_KEYS)}
 
 
 def _row_to_user(row: Any) -> User | None:
     if row is None:
         return None
-    mapping = getattr(row, '_mapping', None)
-    if mapping is not None:
-        user_id = mapping['id']
-        company_id = mapping['company_id']
-        email = mapping['email']
-        role = mapping['role']
-        created_at = mapping.get('created_at') if hasattr(mapping, 'get') else mapping['created_at']
-        updated_at = mapping.get('updated_at') if hasattr(mapping, 'get') else mapping['updated_at']
-    else:
-        user_id, company_id, email, role, created_at, updated_at = row[:6]
+    values = _as_mapping(row)
+    mfa_raw = values.get('mfa_status')
+    status_raw = values.get('status')
+    mfa_status = (
+        mfa_raw
+        if isinstance(mfa_raw, MfaStatus)
+        else MfaStatus(str(mfa_raw))
+        if mfa_raw
+        else MfaStatus.NOT_SET_UP
+    )
+    status = (
+        status_raw
+        if isinstance(status_raw, UserStatus)
+        else UserStatus(str(status_raw))
+        if status_raw
+        else UserStatus.INVITED
+    )
     return User(
-        id=UserId(str(user_id)),
-        company_id=CompanyId(str(company_id)),
-        email=str(email),
-        role=Role(str(role)),
-        created_at=created_at if isinstance(created_at, (datetime, type(None))) else None,
-        updated_at=updated_at if isinstance(updated_at, (datetime, type(None))) else None,
+        id=UserId(str(values['id'])),
+        company_id=CompanyId(str(values['company_id'])),
+        email=str(values['email']),
+        role=Role(str(values['role'])),
+        mfa_status=mfa_status,
+        status=status,
+        identity_id=str(values['identity_id']) if values.get('identity_id') else None,
+        name=str(values.get('name') or ''),
+        photo_key=str(values['photo_key']) if values.get('photo_key') else None,
+        last_active=values.get('last_active')
+        if isinstance(values.get('last_active'), (datetime, type(None)))
+        else None,
+        created_at=values.get('created_at')
+        if isinstance(values.get('created_at'), (datetime, type(None)))
+        else None,
+        updated_at=values.get('updated_at')
+        if isinstance(values.get('updated_at'), (datetime, type(None)))
+        else None,
     )
 
 
@@ -71,6 +159,11 @@ def _create_user_memory(
         company_id=company_id,
         email=email,
         role=role,
+        mfa_status=MfaStatus.NOT_SET_UP,
+        status=UserStatus.INVITED,
+        identity_id=prior.identity_id if prior is not None else None,
+        name=prior.name if prior is not None else '',
+        photo_key=prior.photo_key if prior is not None else None,
         created_at=prior.created_at if prior is not None else now,
         updated_at=now,
     )
@@ -83,6 +176,35 @@ def _update_user_memory(
     user_id: UserId,
     email: str | None,
     role: Role | None,
+    status: UserStatus | None,
+) -> User | None:
+    existing = store.get(str(user_id))
+    if existing is None:
+        return None
+    updated = replace(
+        existing,
+        email=email if email is not None else existing.email,
+        role=role if role is not None else existing.role,
+        status=status if status is not None else existing.status,
+        updated_at=datetime.now(UTC),
+    )
+    store[str(user_id)] = updated
+    return updated
+
+
+def _deactivate_user_memory(store: dict[str, User], user_id: UserId) -> bool:
+    existing = store.get(str(user_id))
+    if existing is None or existing.status == UserStatus.INACTIVE:
+        return False
+    store[str(user_id)] = replace(
+        existing, status=UserStatus.INACTIVE, updated_at=datetime.now(UTC)
+    )
+    return True
+
+
+def _reset_mfa_memory(
+    store: dict[str, User],
+    user_id: UserId,
 ) -> User | None:
     existing = store.get(str(user_id))
     if existing is None:
@@ -90,11 +212,47 @@ def _update_user_memory(
     updated = User(
         id=existing.id,
         company_id=existing.company_id,
-        email=email if email is not None else existing.email,
-        role=role if role is not None else existing.role,
+        email=existing.email,
+        role=existing.role,
+        mfa_status=MfaStatus.REQUIRED_NOT_SETUP,
+        status=existing.status,
+        identity_id=existing.identity_id,
+        name=existing.name,
+        photo_key=existing.photo_key,
+        last_active=existing.last_active,
         created_at=existing.created_at,
         updated_at=datetime.now(UTC),
     )
+    store[str(user_id)] = updated
+    return updated
+
+
+def _resend_invite_memory(
+    store: dict[str, User],
+    user_id: UserId,
+) -> bool:
+    existing = store.get(str(user_id))
+    return not (existing is None or existing.status != UserStatus.INVITED)
+
+
+def _update_profile_memory(
+    store: dict[str, User],
+    user_id: UserId,
+    column: str,
+    value: object,
+) -> User | None:
+    existing = store.get(str(user_id))
+    if existing is None:
+        return None
+    now = datetime.now(UTC)
+    if column == 'identity_id':
+        updated = replace(existing, identity_id=str(value) if value else None, updated_at=now)
+    elif column == 'name':
+        updated = replace(existing, name=str(value or ''), updated_at=now)
+    elif column == 'photo_key':
+        updated = replace(existing, photo_key=str(value) if value else None, updated_at=now)
+    else:
+        updated = replace(existing, email=str(value), updated_at=now)
     store[str(user_id)] = updated
     return updated
 
@@ -124,11 +282,20 @@ class UserRepository(UserRepositoryPort, BaseRepository):
                 'company_id': str(company_id),
                 'email': email,
                 'role': str(role),
+                'mfa_status': str(MfaStatus.NOT_SET_UP),
+                'status': str(UserStatus.INVITED),
             },
         )
         user_row = _row_to_user(await self._fetchone(result))
         if user_row is None:
-            return User(id=user_id, company_id=company_id, email=email, role=role)
+            return User(
+                id=user_id,
+                company_id=company_id,
+                email=email,
+                role=role,
+                mfa_status=MfaStatus.NOT_SET_UP,
+                status=UserStatus.INVITED,
+            )
         return user_row
 
     async def get_user(
@@ -139,12 +306,13 @@ class UserRepository(UserRepositoryPort, BaseRepository):
         if self._session is None:
             return self._memory.get(str(company_id), {}).get(str(user_id))
         await self._set_rls_context(company_id)
+        query = (
+            f'SELECT id, company_id, email, role, mfa_status, status, '
+            f'last_active, created_at, updated_at '
+            f'FROM {_TABLE} WHERE company_id = :company_id AND id = :id'
+        )
         result = await self._execute(
-            f"""
-            SELECT id, company_id, email, role, created_at, updated_at
-            FROM {_TABLE}
-            WHERE company_id = :company_id AND id = :id
-            """,
+            query,
             {'company_id': str(company_id), 'id': str(user_id)},
         )
         row = await self._fetchone(result)
@@ -161,12 +329,13 @@ class UserRepository(UserRepositoryPort, BaseRepository):
                     return user
             return None
         await self._set_rls_context(company_id)
+        query = (
+            f'SELECT id, company_id, email, role, mfa_status, status, '
+            f'last_active, created_at, updated_at '
+            f'FROM {_TABLE} WHERE company_id = :company_id AND email = :email'
+        )
         result = await self._execute(
-            f"""
-            SELECT id, company_id, email, role, created_at, updated_at
-            FROM {_TABLE}
-            WHERE company_id = :company_id AND email = :email
-            """,
+            query,
             {'company_id': str(company_id), 'email': email},
         )
         row = await self._fetchone(result)
@@ -179,13 +348,13 @@ class UserRepository(UserRepositoryPort, BaseRepository):
         if self._session is None:
             return list(self._memory.get(str(company_id), {}).values())
         await self._set_rls_context(company_id)
+        query = (
+            f'SELECT id, company_id, email, role, mfa_status, status, '
+            f'last_active, created_at, updated_at '
+            f'FROM {_TABLE} WHERE company_id = :company_id ORDER BY created_at DESC'
+        )
         result = await self._execute(
-            f"""
-            SELECT id, company_id, email, role, created_at, updated_at
-            FROM {_TABLE}
-            WHERE company_id = :company_id
-            ORDER BY created_at DESC
-            """,
+            query,
             {'company_id': str(company_id)},
         )
         rows = (
@@ -208,10 +377,11 @@ class UserRepository(UserRepositoryPort, BaseRepository):
         user_id: UserId,
         email: str | None = None,
         role: Role | None = None,
+        status: UserStatus | None = None,
     ) -> User | None:
         if self._session is None:
             store = self._memory.get(str(company_id), {})
-            return _update_user_memory(store, user_id, email, role)
+            return _update_user_memory(store, user_id, email, role, status)
         await self._set_rls_context(company_id)
         result = await self._execute(
             _UPDATE_USER,
@@ -220,6 +390,7 @@ class UserRepository(UserRepositoryPort, BaseRepository):
                 'id': str(user_id),
                 'email': email,
                 'role': (str(role) if role is not None else None),
+                'status': (str(status) if status is not None else None),
             },
         )
         return _row_to_user(await self._fetchone(result))
@@ -230,19 +401,187 @@ class UserRepository(UserRepositoryPort, BaseRepository):
         user_id: UserId,
     ) -> bool:
         if self._session is None:
-            store = self._memory.get(str(company_id), {})
-            existed = str(user_id) in store
-            store.pop(str(user_id), None)
-            return existed
+            return _deactivate_user_memory(self._memory.get(str(company_id), {}), user_id)
         await self._set_rls_context(company_id)
         result = await self._execute(
-            f'DELETE FROM {_TABLE} WHERE company_id = :company_id AND id = :id',
+            _DEACTIVATE_USER,
             {'company_id': str(company_id), 'id': str(user_id)},
         )
-        rowcount = getattr(result, 'rowcount', None)
-        if rowcount is None:
-            return True
-        return bool(rowcount)
+        return await self._fetchone(result) is not None
+
+    async def reset_mfa(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+    ) -> User | None:
+        if self._session is None:
+            store = self._memory.get(str(company_id), {})
+            return _reset_mfa_memory(store, user_id)
+        await self._set_rls_context(company_id)
+        result = await self._execute(
+            _RESET_MFA,
+            {'company_id': str(company_id), 'id': str(user_id)},
+        )
+        return _row_to_user(await self._fetchone(result))
+
+    async def resend_invite(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+    ) -> bool:
+        if self._session is None:
+            store = self._memory.get(str(company_id), {})
+            return _resend_invite_memory(store, user_id)
+        await self._set_rls_context(company_id)
+        # First check if user exists and is in invited status
+        query = f'SELECT status FROM {_TABLE} WHERE company_id = :company_id AND id = :id'
+        result = await self._execute(
+            query,
+            {'company_id': str(company_id), 'id': str(user_id)},
+        )
+        row = await self._fetchone(result)
+        if row is None:
+            return False
+        mapping = getattr(row, '_mapping', None)
+        status_raw = mapping['status'] if mapping is not None else row[0]
+        if isinstance(status_raw, UserStatus):
+            status_enum = status_raw
+        else:
+            status_enum = UserStatus(str(status_raw))
+        return status_enum == UserStatus.INVITED
+
+    async def get_user_by_identity_id(
+        self,
+        company_id: CompanyId,
+        identity_id: str,
+    ) -> User | None:
+        if self._session is None:
+            return next(
+                (
+                    user
+                    for user in self._memory.get(str(company_id), {}).values()
+                    if user.identity_id == identity_id
+                ),
+                None,
+            )
+        await self._set_rls_context(company_id)
+        query = (
+            f'SELECT {_SELECT_COLUMNS} FROM {_TABLE} '
+            'WHERE company_id = :company_id AND identity_id = :identity_id'
+        )
+        result = await self._execute(
+            query, {'company_id': str(company_id), 'identity_id': identity_id}
+        )
+        return _row_to_user(await self._fetchone(result))
+
+    async def _set_profile_field(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+        column: str,
+        value: object,
+    ) -> User | None:
+        if self._session is None:
+            return _update_profile_memory(
+                self._memory.get(str(company_id), {}), user_id, column, value
+            )
+        await self._set_rls_context(company_id)
+        query = _UPDATE_PROFILE_FIELD.format(column=column)
+        result = await self._execute(
+            query,
+            {'company_id': str(company_id), 'id': str(user_id), 'value': value},
+        )
+        return _row_to_user(await self._fetchone(result))
+
+    async def link_identity(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+        identity_id: str,
+    ) -> User | None:
+        """Backfill an unlinked row; never reassign an existing identity."""
+        if self._session is None:
+            store = self._memory.get(str(company_id), {})
+            existing = store.get(str(user_id))
+            if existing is None:
+                return None
+            if existing.identity_id:
+                return existing
+            return _update_profile_memory(store, user_id, 'identity_id', identity_id)
+        await self._set_rls_context(company_id)
+        result = await self._execute(
+            _LINK_IDENTITY,
+            {'company_id': str(company_id), 'id': str(user_id), 'value': identity_id},
+        )
+        linked = _row_to_user(await self._fetchone(result))
+        return linked if linked is not None else await self.get_user(company_id, user_id)
+
+    async def update_name(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+        name: str,
+    ) -> User | None:
+        return await self._set_profile_field(company_id, user_id, 'name', name)
+
+    async def set_email(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+        email: str,
+    ) -> User | None:
+        return await self._set_profile_field(company_id, user_id, 'email', email)
+
+    async def set_photo_key(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+        photo_key: str | None,
+    ) -> User | None:
+        return await self._set_profile_field(company_id, user_id, 'photo_key', photo_key)
+
+    async def count_users_by_role(
+        self,
+        company_id: CompanyId,
+        role: Role,
+    ) -> int:
+        if self._session is None:
+            store = self._memory.get(str(company_id), {})
+            return sum(1 for u in store.values() if u.role == role)
+        await self._set_rls_context(company_id)
+        query = f'SELECT COUNT(*) FROM {_TABLE} WHERE company_id = :company_id AND role = :role'
+        result = await self._execute(
+            query,
+            {'company_id': str(company_id), 'role': str(role)},
+        )
+        row = await self._fetchone(result)
+        mapping = getattr(row, '_mapping', None)
+        if mapping is not None:
+            return (
+                int(mapping['count']) if 'count' in mapping else int(next(iter(mapping.values())))
+            )
+        return int(row[0]) if row else 0
+
+    async def count_all_users(
+        self,
+        company_id: CompanyId,
+    ) -> int:
+        if self._session is None:
+            store = self._memory.get(str(company_id), {})
+            return len(store)
+        await self._set_rls_context(company_id)
+        query = f'SELECT COUNT(*) FROM {_TABLE} WHERE company_id = :company_id'
+        result = await self._execute(
+            query,
+            {'company_id': str(company_id)},
+        )
+        row = await self._fetchone(result)
+        mapping = getattr(row, '_mapping', None)
+        if mapping is not None:
+            return (
+                int(mapping['count']) if 'count' in mapping else int(next(iter(mapping.values())))
+            )
+        return int(row[0]) if row else 0
 
 
 PostgresUserRepository = UserRepository

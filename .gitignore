@@ -175,6 +175,8 @@ web/node_modules/
 web/.next/
 web/tsconfig.tsbuildinfo
 web/coverage/
+web/test-results/
+web/playwright-report/
 web/.env.local
 web/.env.*.local
 web/npm-debug.log*

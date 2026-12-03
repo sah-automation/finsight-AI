@@ -13,7 +13,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 function fill(email: string, password: string) {
-  fireEvent.change(screen.getByLabelText('Email'), { target: { value: email } });
+  fireEvent.change(screen.getByLabelText('Work email'), { target: { value: email } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: password } });
 }
 
@@ -47,9 +47,35 @@ describe('SignInForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(
-      await screen.findByText(signInMessage('invalid_credentials') as string),
+      await screen.findByText(
+        'That email or password doesn’t match. Check both and try again.',
+      ),
     ).toBeInTheDocument();
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('disables the form and replaces sign-in with retry during an outage', async () => {
+    global.fetch = vi.fn(async () =>
+      Response.json({ error: 'temporarily_unavailable' }, { status: 503 }),
+    ) as typeof fetch;
+
+    render(<SignInForm />);
+    fill('user@example.com', 'secret');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(
+      await screen.findByText(
+        'Sign in is temporarily unavailable. Please try again in a few minutes.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Work email')).toBeDisabled();
+    expect(screen.getByLabelText('Password')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByLabelText('Work email')).toBeEnabled();
+    expect(screen.getByLabelText('Password')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
   });
 
   it('shows locked account message', async () => {

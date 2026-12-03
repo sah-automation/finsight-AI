@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 from collections.abc import Mapping
 from pathlib import Path
@@ -13,6 +14,7 @@ from finsight.core.config.price_table import PriceTable, load_price_table
 from finsight.application.onboarding import CreateCompany
 
 from .composition_container import CompositionContainer
+from .identity_directory import build_email_sender, build_identity_directory
 
 _SESSION_KEYS = (
     'session',
@@ -315,6 +317,7 @@ def _build_onboarding_use_case_impl(*args: Any, **kwargs: Any) -> Any:
             'metadata',
         ),
         'audit_log': ('audit_log', 'audit_logger', 'audit_repository', 'audit_log_repository'),
+        'audit_log_read': ('audit_log_read', 'audit_log_reader', 'audit_read_repository'),
         'role_cache': ('role_cache', 'role_cache_port', 'role_cache_repository'),
         'metering': ('metering', 'meter', 'metering_port'),
         'document_stamp': (
@@ -365,6 +368,12 @@ def _build_onboarding_use_case_impl(*args: Any, **kwargs: Any) -> Any:
         )
     if canonical.get('audit_log') is None:
         canonical['audit_log'] = build_audit_log(session=session, config=config, **_extra2)
+    if canonical.get('audit_log_read') is None:
+        canonical['audit_log_read'] = build_audit_log_read(
+            session=session, config=config, **_extra2
+        )
+    if canonical.get('metering_read') is None:
+        canonical['metering_read'] = build_metering_read(config=config, **_extra2)
 
     if config is not None:
         switches = getattr(config, 'switches', None)
@@ -381,6 +390,8 @@ def _build_onboarding_use_case_impl(*args: Any, **kwargs: Any) -> Any:
         'partition_manager',
         'partition_metadata_repository',
         'audit_log',
+        'audit_log_read',
+        'metering_read',
         'role_cache',
         'metering',
         'document_stamp',
@@ -658,6 +669,8 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             'tracing',
             'hybrid_search',
             'metric_repository',
+            'notification_preferences_repository',
+            'input_gate',
         ):
             value = getattr(container_arg, attr, None)
             if value is not None:
@@ -674,6 +687,16 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
     user_repository = provided_deps.get('user_repository') or build_user_repository(
         session=session, config=config, **_extra
     )
+    identity_directory = provided_deps.get('identity_directory') or _existing(
+        kwargs, 'identity_directory', 'identity_dir', 'identity_provider_directory'
+    )
+    if identity_directory is None:
+        identity_directory = build_identity_directory(config=config)
+    verification_code_sender = provided_deps.get('verification_code_sender') or _existing(
+        kwargs, 'verification_code_sender', 'email_sender'
+    )
+    if verification_code_sender is None:
+        verification_code_sender = build_email_sender(config=config)
     partition_metadata_repository = provided_deps.get(
         'partition_metadata_repository'
     ) or build_partition_metadata_repository(session=session, config=config, **_extra)
@@ -755,6 +778,19 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         or _existing(kwargs, 'audit_log', 'audit', 'audit_logger', 'audit_log_port')
         or build_audit_log(session=session, config=config, **_extra)
     )
+    audit_log_read = (
+        provided_deps.get('audit_log_read')
+        or _existing(kwargs, 'audit_log_read', 'audit_log_reader', 'audit_read_repository')
+        or build_audit_log_read(session=session, config=config, **_extra)
+    )
+    metering_read = (
+        provided_deps.get('metering_read')
+        or _existing(kwargs, 'metering_read', 'metering_read_port', 'cost_read_port')
+        or build_metering_read(config=config, **_extra)
+    )
+    notification_preferences_repository = provided_deps.get(
+        'notification_preferences_repository'
+    ) or build_notification_preferences_repository(session=session, config=config, **_extra)
     unit_of_work = provided_deps.get('unit_of_work') or _existing(
         kwargs, 'unit_of_work', 'uow', 'transaction', 'tx'
     )
@@ -801,6 +837,9 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             'object_storage',
             'virus_scanner',
             'job_repository',
+            'metric_repository',
+            'kpi_repository',
+            'kpi_computation_service',
         }
     }
     scan_worker = provided_deps.get('scan_worker') or build_scan_worker(
@@ -817,6 +856,28 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
     job_progress = provided_deps.get('job_progress') or build_job_progress(
         config=config, session=session, **_extra
     )
+    metric_repository = provided_deps.get('metric_repository')
+    if metric_repository is None:
+        metric_repository = _existing(
+            kwargs, 'metric_repository', 'metrics', 'metrics_repository', 'metric_repo', 'metric'
+        )
+    if metric_repository is None:
+        metric_repository = build_metric_repository(config=config, session=session, **_extra)
+
+    kpi_repository = provided_deps.get('kpi_repository')
+    if kpi_repository is None:
+        kpi_repository = _existing(kwargs, 'kpi_repository', 'kpi_repo', 'kpi_store')
+    if kpi_repository is None:
+        kpi_repository = build_kpi_repository(config=config, session=session, **_extra)
+
+    kpi_computation_service = provided_deps.get('kpi_computation_service')
+    if kpi_computation_service is None:
+        kpi_computation_service = _existing(
+            kwargs, 'kpi_computation_service', 'kpi_computation', 'kpi_compute_service'
+        )
+    if kpi_computation_service is None:
+        kpi_computation_service = build_kpi_computation_service(config=config, **_extra)
+
     worker_set = build_step_functions_worker_set(
         config=config,
         session=session,
@@ -829,6 +890,9 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         vector_write=vector_write,
         answer_cache=answer_cache,
         change_event_publisher=change_event_publisher,
+        metric_repository=metric_repository,
+        kpi_repository=kpi_repository,
+        kpi_computation_service=kpi_computation_service,
         audit_log=audit_log,
         job_repository=job_repository,
         virus_scanner=virus_scanner,
@@ -847,6 +911,30 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
     if waiting_line is None:
         waiting_line = build_waiting_line(config=config, session=session, **_extra)
 
+    kpi_rebuild_state = provided_deps.get('kpi_rebuild_state') or _existing(
+        kwargs, 'kpi_rebuild_state', 'rebuild_state', 'kpi_rebuild_state_repository'
+    )
+    if kpi_rebuild_state is None:
+        kpi_rebuild_state = build_kpi_rebuild_state_repository(
+            config=config, session=session, **_extra
+        )
+    kpi_rebuild_job = provided_deps.get('kpi_rebuild_job') or _existing(
+        kwargs, 'kpi_rebuild_job', 'kpi_rebuild'
+    )
+    if kpi_rebuild_job is None:
+        from finsight.application.metrics.kpi_rebuild import KpiRebuildJob
+
+        kpi_rebuild_job = KpiRebuildJob(
+            config=config,
+            metric_repository=metric_repository,
+            kpi_repository=kpi_repository,
+            computation_service=kpi_computation_service,
+            rebuild_state=kpi_rebuild_state,
+            waiting_line=waiting_line,
+            company_repository=company_repository,
+            tracing=tracing,
+        )
+
     hybrid_search = provided_deps.get('hybrid_search')
     if hybrid_search is None:
         hybrid_search = _existing(
@@ -854,14 +942,6 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         )
     if hybrid_search is None:
         hybrid_search = build_hybrid_search(config=config, session=session, **_extra)
-
-    metric_repository = provided_deps.get('metric_repository')
-    if metric_repository is None:
-        metric_repository = _existing(
-            kwargs, 'metric_repository', 'metrics', 'metrics_repository', 'metric_repo', 'metric'
-        )
-    if metric_repository is None:
-        metric_repository = build_metric_repository(config=config, session=session, **_extra)
 
     ask_question_use_case = _existing(
         kwargs,
@@ -902,6 +982,10 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         if signing_key is None:
             raise ValueError('signing_key must be configured')
 
+        input_gate = _existing(kwargs, 'input_gate', 'input_gate_port')
+        if input_gate is None:
+            input_gate = provided_deps.get('input_gate')
+
         ask_question_use_case = AskQuestion(
             config=config,
             llm_gateway=llm_gateway,
@@ -913,6 +997,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             waiting_line=waiting_line,
             tracing=tracing,
             signing_key=signing_key,
+            input_gate=input_gate,
         )
 
     source_viewer_use_case = _existing(
@@ -1058,11 +1143,18 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
 
         state_store = _build_state_store(config=config, session=session, **_extra)
 
+    provided_use_cases = _existing(kwargs, 'use_cases')
+    rebuild_use_cases = dict(provided_use_cases) if isinstance(provided_use_cases, dict) else {}
+    rebuild_use_cases.setdefault('kpi_rebuild', kpi_rebuild_job)
+    rebuild_use_cases.setdefault('kpi_rebuild_job', kpi_rebuild_job)
+
     container = CompositionContainer(
         config=config,
         session=session,
         company_repository=company_repository,
         user_repository=user_repository,
+        identity_directory=identity_directory,
+        verification_code_sender=verification_code_sender,
         partition_manager=partition_manager,
         partition_metadata_repository=partition_metadata_repository,
         onboarding_use_case=onboarding_use_case,
@@ -1090,6 +1182,9 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         answer_cache=answer_cache,
         change_event_publisher=change_event_publisher,
         audit_log=audit_log,
+        audit_log_read=audit_log_read,
+        metering_read=metering_read,
+        notification_preferences_repository=notification_preferences_repository,
         unit_of_work=unit_of_work,
         queue=queue,
         waiting_line=waiting_line,
@@ -1117,6 +1212,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         pipeline_state_store=state_store,
         context_store=state_store,
         run_state_store=state_store,
+        use_cases=rebuild_use_cases,
     )
     try:
         for _attr in (
@@ -1527,6 +1623,43 @@ def _build_audit_log_impl(*args: Any, **kwargs: Any) -> Any:
     return None
 
 
+def build_audit_log_read(*args: Any, **kwargs: Any) -> Any:
+    return _build_audit_log_read_impl(*args, **kwargs)
+
+
+def _build_audit_log_read_impl(*args: Any, **kwargs: Any) -> Any:
+    provided = _existing(
+        kwargs,
+        'audit_log_read',
+        'audit_log_reader',
+        'audit_read_repository',
+    )
+    if provided is not None:
+        return provided
+    config = resolve_config(*args, **kwargs)
+    session = resolve_session(*args, **kwargs)
+    _extra = {
+        k: v
+        for k, v in kwargs.items()
+        if k not in _SESSION_KEYS
+        and k not in _CONFIG_KEYS
+        and k not in {'audit_log_read', 'audit_log_reader', 'audit_read_repository'}
+    }
+    for module_path, names in (
+        (
+            'finsight.adapters.audit.postgres_audit_log_read',
+            ('PostgresAuditLogRead', 'AuditLogRead'),
+        ),
+    ):
+        try:
+            Cls = _import_adapter(module_path, *names)
+            if Cls is not None:
+                return Cls(session=session, config=config, **_extra)
+        except Exception:  # noqa: S112
+            continue
+    return None
+
+
 def build_document_repository(*args: Any, **kwargs: Any) -> Any:
     return _build_document_repository_impl(*args, **kwargs)
 
@@ -1897,6 +2030,57 @@ def _build_metering_impl(*args: Any, **kwargs: Any) -> Any:
     return Cls(config=config, price_table=price_table, **_extra)
 
 
+def build_metering_read(*args: Any, **kwargs: Any) -> Any:
+    return _build_metering_read_impl(*args, **kwargs)
+
+
+def _build_metering_read_impl(*args: Any, **kwargs: Any) -> Any:
+    """Build the DynamoDB metering read adapter."""
+    provided = _existing(
+        kwargs,
+        'metering_read',
+        'metering_read_port',
+        'cost_read_port',
+    )
+    if provided is not None:
+        return provided
+    config = resolve_config(*args, **kwargs)
+    _extra = {
+        k: v
+        for k, v in kwargs.items()
+        if k not in _SESSION_KEYS
+        and k not in _CONFIG_KEYS
+        and k not in {'metering_read', 'metering_read_port', 'cost_read_port'}
+    }
+    if _extra.get('provider_bill_source') is None and config is not None:
+        object_storage = _existing(kwargs, 'object_storage', 'storage', 's3')
+        if object_storage is None:
+            object_storage = build_object_storage(config=config, **_extra)
+        bill_source_cls = _import_adapter(
+            'finsight.adapters.metering.billing_export_bill_source', 'BillingExportBillSource'
+        )
+        if bill_source_cls is not None:
+            metering_config = config.metering
+            _extra['provider_bill_source'] = bill_source_cls(
+                object_storage=object_storage,
+                bucket=metering_config.billing_export_bucket,
+                prefix=metering_config.billing_export_prefix,
+            )
+    for module_path, names in (
+        (
+            'finsight.adapters.metering.dynamo_metering_read',
+            ('DynamoMeteringRead',),
+        ),
+    ):
+        try:
+            Cls = _import_adapter(module_path, *names)
+            if Cls is not None:
+                return Cls(config=config, **_extra)
+        except Exception:  # noqa: S112
+            continue
+    return None
+
+
 def build_tracing(*args: Any, **kwargs: Any) -> Any:
     return _build_tracing_impl(*args, **kwargs)
 
@@ -2152,6 +2336,128 @@ def _build_metric_repository_impl(*args: Any, **kwargs: Any) -> Any:
     if adapter_class is None:
         raise ImportError('PostgresMetricRepository adapter is unavailable')
     return adapter_class(session=session, config=config, **_extra)
+
+
+def build_kpi_repository(*args: Any, **kwargs: Any) -> Any:
+    return _build_kpi_repository_impl(*args, **kwargs)
+
+
+def _build_kpi_repository_impl(*args: Any, **kwargs: Any) -> Any:
+    provided = _existing(
+        kwargs,
+        'kpi_repository',
+        'kpi_repo',
+        'kpi_store',
+        'kpi_repository_adapter',
+    )
+    if provided is not None:
+        return provided
+    config = resolve_config(*args, **kwargs)
+    session = resolve_session(*args, **kwargs)
+    _extra = {
+        k: v
+        for k, v in kwargs.items()
+        if k not in _SESSION_KEYS
+        and k not in _CONFIG_KEYS
+        and k not in {'kpi_repository', 'kpi_repo', 'kpi_store', 'kpi_repository_adapter'}
+    }
+    adapter_class = _import_adapter(
+        'finsight.adapters.repositories.kpi_repository',
+        'KpiRepository',
+    )
+    if adapter_class is None:
+        raise ImportError('KpiRepository adapter is unavailable')
+    return adapter_class(session=session, config=config, **_extra)
+
+
+def build_kpi_rebuild_state_repository(*args: Any, **kwargs: Any) -> Any:
+    provided = _existing(
+        kwargs,
+        'kpi_rebuild_state',
+        'rebuild_state',
+        'kpi_rebuild_state_repository',
+    )
+    if provided is not None:
+        return provided
+    config = resolve_config(*args, **kwargs) if args or kwargs else None
+    session = resolve_session(*args, **kwargs)
+    adapter_class = _import_adapter(
+        'finsight.adapters.repositories.kpi_rebuild_state_repository',
+        'KpiRebuildStateRepository',
+    )
+    if adapter_class is None:
+        raise ImportError('KpiRebuildStateRepository adapter is unavailable')
+    return adapter_class(session=session, config=config)
+
+
+def build_notification_preferences_repository(*args: Any, **kwargs: Any) -> Any:
+    return _build_notification_preferences_repository_impl(*args, **kwargs)
+
+
+def _build_notification_preferences_repository_impl(*args: Any, **kwargs: Any) -> Any:
+    provided = _existing(
+        kwargs,
+        'notification_preferences_repository',
+        'notification_prefs_repository',
+        'notification_preferences',
+        'notification_prefs',
+    )
+    if provided is not None:
+        return provided
+    config = resolve_config(*args, **kwargs)
+    session = resolve_session(*args, **kwargs)
+    _extra = {
+        k: v
+        for k, v in kwargs.items()
+        if k not in _SESSION_KEYS
+        and k not in _CONFIG_KEYS
+        and k
+        not in {
+            'notification_preferences_repository',
+            'notification_prefs_repository',
+            'notification_preferences',
+            'notification_prefs',
+        }
+    }
+    try:
+        module = importlib.import_module(
+            'finsight.adapters.repositories.postgres_notification_preferences'
+        )
+        NotificationPreferencesRepository = getattr(module, 'PostgresNotificationPreferences')
+        return NotificationPreferencesRepository(session=session, config=config, **_extra)
+    except ImportError:
+        return None
+    except Exception:
+        raise
+
+
+def build_kpi_computation_service(*args: Any, **kwargs: Any) -> Any:
+    return _build_kpi_computation_service_impl(*args, **kwargs)
+
+
+def _build_kpi_computation_service_impl(*args: Any, **kwargs: Any) -> Any:
+    provided = _existing(
+        kwargs,
+        'kpi_computation_service',
+        'kpi_computation',
+        'kpi_compute_service',
+        'kpi_service',
+    )
+    if provided is not None:
+        return provided
+    config = resolve_config(*args, **kwargs) if args or kwargs else None
+    rule_version = _existing(
+        kwargs, 'computation_rule_version', 'kpi_computation_rule_version', 'kpi_rule_version'
+    )
+    if rule_version is None and config is not None:
+        from finsight.application.metrics.kpi_rebuild import kpi_rule_version
+
+        rule_version = kpi_rule_version(config)
+    if rule_version is None:
+        rule_version = 'v1'
+    from finsight.domain.services.kpi_computation_service import KpiComputationService
+
+    return KpiComputationService(str(rule_version))
 
 
 def _configured_price_path(config: Any) -> Any:
@@ -2707,6 +3013,14 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
     )
     if metric_repository is None:
         metric_repository = build_metric_repository(config=config, session=session, **_extra0)
+    kpi_repository = _existing(kwargs, 'kpi_repository', 'kpi_repo', 'kpi_store')
+    if kpi_repository is None:
+        kpi_repository = build_kpi_repository(config=config, session=session, **_extra0)
+    kpi_computation_service = _existing(
+        kwargs, 'kpi_computation_service', 'kpi_computation', 'kpi_compute_service'
+    )
+    if kpi_computation_service is None:
+        kpi_computation_service = build_kpi_computation_service(config=config, **_extra0)
     queue = _existing(kwargs, 'queue', 'queue_port', 'sqs')
     job_repository = _existing(kwargs, 'job_repository', 'job_repo', 'jobs')
     if job_repository is None:
@@ -2752,6 +3066,10 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
             container, 'change_event_publisher', None
         )
         metric_repository = metric_repository or getattr(container, 'metric_repository', None)
+        kpi_repository = kpi_repository or getattr(container, 'kpi_repository', None)
+        kpi_computation_service = kpi_computation_service or getattr(
+            container, 'kpi_computation_service', None
+        )
         queue = queue or getattr(container, 'queue', None)
 
     # Determine delta tracking from config/docs.
@@ -2790,6 +3108,11 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
     # Use StepFactory to create step instances
     from finsight.composition.step_factory import StepFactory
 
+    factory_extra = {
+        k: v
+        for k, v in _extra0.items()
+        if k not in {'kpi_repository', 'kpi_computation_service', 'metric_repository'}
+    }
     factory = StepFactory(
         document_repository=document_repository,
         document_table_repository=document_table_repository,
@@ -2798,6 +3121,8 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
         vector_write=vector_write,
         state_store=state_store,
         metric_repository=metric_repository,
+        kpi_repository=kpi_repository,
+        kpi_computation_service=kpi_computation_service,
         reader=reader,
         page_router=page_router,
         embedding=embedding,
@@ -2810,7 +3135,7 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
         virus_scanner=virus_scanner,
         object_storage=object_storage,
         delta_tracking=delta_tracking,
-        **_extra0,
+        **factory_extra,
     )
 
     mapping: dict[str, Any] = {}
@@ -3348,6 +3673,7 @@ def build_session(*args: Any, **kwargs: Any) -> Any:
     try:
         from sqlalchemy.ext.asyncio import (
             AsyncSession,
+            async_scoped_session,
             async_sessionmaker,
             create_async_engine,
         )
@@ -3365,7 +3691,10 @@ def build_session(*args: Any, **kwargs: Any) -> Any:
         pool_recycle=pool['pool_recycle'],
     )
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    session = factory()
+    # One AsyncSession cannot run two statements at once. Uvicorn serves each
+    # request in its own task, so scope the proxy to the current task: Settings
+    # panes fire several repository reads concurrently and must not share it.
+    session = async_scoped_session(factory, scopefunc=asyncio.current_task)
     # Attach engine/factory for callers that need them.
     session_any: Any = session
     with contextlib.suppress(Exception):

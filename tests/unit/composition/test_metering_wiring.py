@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from finsight.adapters.audit.postgres_audit_log_read import PostgresAuditLogRead
+from finsight.adapters.metering.billing_export_bill_source import BillingExportBillSource
 from finsight.adapters.metering.dynamo_metering import DynamoMetering
-from finsight.composition import build_container, build_metering
+from finsight.adapters.metering.dynamo_metering_read import DynamoMeteringRead
+from finsight.composition import build_container, build_metering, build_metering_read
 from finsight.composition.adapter_stacks import (
     _build_embedding_stack,
     _build_llm_stack,
@@ -51,6 +54,38 @@ def test_injected_metering_adapter_is_preserved() -> None:
     container = build_container(config=load_config('test'), metering=metering)
 
     assert container.metering is metering
+
+
+def test_container_exposes_the_audit_log_read_adapter() -> None:
+    container = build_container(config=load_config('test'))
+
+    assert isinstance(container.audit_log_read, PostgresAuditLogRead)
+    assert container.adapters['audit_log_read'] is container.audit_log_read
+
+
+def test_container_exposes_the_metering_read_adapter() -> None:
+    container = build_container(config=load_config('test'))
+
+    assert isinstance(container.metering_read, DynamoMeteringRead)
+    assert container.adapters['metering_read'] is container.metering_read
+
+
+class _ObjectStorageStub:
+    async def get_object(self, company_id: object, key: str, **kwargs: object) -> bytes:
+        raise FileNotFoundError(key)
+
+
+def test_metering_read_receives_the_configured_billing_export_source() -> None:
+    config = load_config('test')
+    storage = _ObjectStorageStub()
+
+    metering_read = build_metering_read(config=config, object_storage=storage)
+
+    assert isinstance(metering_read, DynamoMeteringRead)
+    source = metering_read.provider_bill_source
+    assert isinstance(source, BillingExportBillSource)
+    assert source.bucket == config.metering.billing_export_bucket
+    assert source.prefix == config.metering.billing_export_prefix
 
 
 # ---------------------------------------------------------------------------

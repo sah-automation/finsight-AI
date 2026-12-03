@@ -8,8 +8,10 @@ local one, mirroring ``adapters/queue/_sqs_queue_aws_config.py``.
 
 from __future__ import annotations
 
+import json
 import logging
 import socket
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -84,6 +86,97 @@ def _build_s3_client(config: Any) -> Any:
     return boto3.client('s3', **kwargs)
 
 
+def _s3_fixture_endpoint_url() -> str | None:
+    """Return a reachable S3 endpoint, or None when fixtures must be skipped."""
+    settings = aws_client_settings()
+    endpoint_url = settings.get('endpoint_url')
+    if not endpoint_url:
+        logger.warning('No S3 endpoint configured; skipping S3 fixtures')
+        return None
+    if _is_local_endpoint(endpoint_url) and not _localstack_reachable(str(endpoint_url)):
+        logger.warning(
+            'LocalStack S3 endpoint %s not reachable; skipping S3 fixtures', endpoint_url
+        )
+        return None
+    return str(endpoint_url)
+
+
+def _ensure_s3_bucket(client: Any, bucket: str) -> None:
+    """Create the fixture bucket when an older stack does not have it."""
+    try:
+        client.head_bucket(Bucket=bucket)
+    except boto3.exceptions.Boto3Error:
+        client.create_bucket(Bucket=bucket)
+        logger.info('Created bucket: %s', bucket)
+
+
+def _billing_export_months() -> list[str]:
+    """Return the current and previous UTC months the live guard selects."""
+    now = datetime.now(UTC)
+    return [
+        f'{year:04d}-{month + 1:02d}'
+        for year, month in (
+            divmod(now.year * 12 + now.month - 1 + offset, 12) for offset in (-1, 0)
+        )
+    ]
+
+
+async def ensure_billing_exports(config: Any, company_id: Any) -> None:
+    """Seed provider bills for the months the live Settings reconciliation guard reads."""
+    if _s3_fixture_endpoint_url() is None:
+        return
+
+    bucket = config.metering.billing_export_bucket
+    prefix = config.metering.billing_export_prefix.strip().strip('/')
+    client = _build_s3_client(config)
+    _ensure_s3_bucket(client, bucket)
+
+    for month in _billing_export_months():
+        key = f'{company_id}/{prefix}/{month}.json'
+        body = json.dumps({'provider_billed_usd': '1.00'}).encode('utf-8')
+        client.put_object(Bucket=bucket, Key=key, Body=body, ContentType='application/json')
+        logger.info('  Billing export seeded: %s/%s', bucket, key)
+
+
+def _fixture_upload_metadata(record: dict[str, Any]) -> dict[str, Any]:
+    """Build the provenance metadata stored alongside a fixture object."""
+    return {
+        'file-hash': record['file_hash'],
+        'company-id': str(record['company_id']),
+        'document-id': str(record['document_id']),
+        'version-id': str(record['version_id']),
+    }
+
+
+def _object_has_hash(s3_client: Any, bucket: str, key: str, file_hash: str) -> bool:
+    """Return True when the object already carries this exact fixture hash."""
+    try:
+        head = s3_client.head_object(Bucket=bucket, Key=key)
+    except s3_client.exceptions.ClientError as exc:
+        if exc.response['Error']['Code'] != '404':
+            raise
+        return False
+    existing_hash = (head.get('Metadata') or {}).get('file-hash', '')
+    if existing_hash == file_hash:
+        logger.info('  Object already exists with same hash, skipping: %s', key)
+        return True
+    logger.info('  Object exists with different hash, overwriting: %s', key)
+    return False
+
+
+def _upload_fixture_object(s3_client: Any, bucket: str, record: dict[str, Any]) -> None:
+    """Put one fixture file with its content type and provenance metadata."""
+    with record['filepath'].open('rb') as stream:
+        s3_client.put_object(
+            Bucket=bucket,
+            Key=record['s3_key'],
+            Body=stream,
+            ContentType=guess_content_type(record['fixture']['file_type']),
+            Metadata=_fixture_upload_metadata(record),
+        )
+    logger.info('  Uploaded successfully: %s', record['s3_key'])
+
+
 async def upload_fixtures_to_s3(config: Any, records: list[dict[str, Any]]) -> None:
     """Upload fixture files to S3.
 
@@ -92,64 +185,15 @@ async def upload_fixtures_to_s3(config: Any, records: list[dict[str, Any]]) -> N
     and returns without error so the bootstrap can complete for the database
     steps.
     """
-    settings = aws_client_settings()
-    endpoint_url = settings.get('endpoint_url')
-
-    # Skip if no S3 endpoint is configured (e.g. Migrations job has no LocalStack)
-    if not endpoint_url:
-        logger.warning('No S3 endpoint configured; skipping S3 fixture uploads')
-        return
-
-    # Skip if LocalStack is configured but not reachable
-    if _is_local_endpoint(endpoint_url) and not _localstack_reachable(str(endpoint_url)):
-        logger.warning(
-            'LocalStack S3 endpoint %s not reachable; skipping S3 fixture uploads',
-            endpoint_url,
-        )
+    if _s3_fixture_endpoint_url() is None:
         return
 
     bucket = config.storage.documents_bucket
     s3_client = _build_s3_client(config)
-
-    # Ensure bucket exists
-    try:
-        s3_client.head_bucket(Bucket=bucket)
-    except boto3.exceptions.Boto3Error:
-        s3_client.create_bucket(Bucket=bucket)
-        logger.info('Created bucket: %s', bucket)
+    _ensure_s3_bucket(s3_client, bucket)
 
     for record in records:
-        fixture = record['fixture']
-        filepath = record['filepath']
-        s3_key = record['s3_key']
-        file_hash = record['file_hash']
-
-        # Check if object already exists with same hash (idempotent upload).
-        # ETag is an MD5 digest, so compare the file-hash metadata instead.
-        try:
-            head = s3_client.head_object(Bucket=bucket, Key=s3_key)
-            existing_hash = (head.get('Metadata') or {}).get('file-hash', '')
-            if existing_hash == file_hash:
-                logger.info('  Object already exists with same hash, skipping: %s', s3_key)
-                continue
-            logger.info('  Object exists with different hash, overwriting: %s', s3_key)
-        except s3_client.exceptions.ClientError as e:
-            if e.response['Error']['Code'] != '404':
-                raise
-            # Object doesn't exist, will upload
-
-        # Upload file to S3
-        with filepath.open('rb') as f:
-            s3_client.put_object(
-                Bucket=bucket,
-                Key=s3_key,
-                Body=f,
-                ContentType=guess_content_type(fixture['file_type']),
-                Metadata={
-                    'file-hash': file_hash,
-                    'company-id': str(record['company_id']),
-                    'document-id': str(record['document_id']),
-                    'version-id': str(record['version_id']),
-                },
-            )
-        logger.info('  Uploaded successfully: %s', s3_key)
+        key = record['s3_key']
+        if _object_has_hash(s3_client, bucket, key, record['file_hash']):
+            continue
+        _upload_fixture_object(s3_client, bucket, record)

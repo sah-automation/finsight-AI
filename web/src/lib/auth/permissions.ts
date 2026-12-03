@@ -15,9 +15,30 @@ export type PermissionAction =
   | 'approve'
   | 'manage_users'
   | 'manage_settings'
-  | 'view_audit_log';
+  | 'view_audit_log'
+  | 'view_cost'
+  | 'dashboard_view'
+  | 'dashboard_edit_layout'
+  | 'chart_export'
+  | 'kpi_view'
+  | 'kpi_export'
+  | 'document_purge'
+  | 'view_documents';
 
-export type NavigationId = 'ask' | 'documents' | 'upload' | 'settings';
+export type NavigationId =
+  | 'ask'
+  | 'dashboard'
+  | 'charts'
+  | 'documents'
+  | 'upload'
+  | 'settings';
+
+export type SettingsSectionId =
+  | 'profile'
+  | 'notifications'
+  | 'users'
+  | 'audit'
+  | 'cost';
 
 export interface NavigationItem {
   id: NavigationId;
@@ -25,16 +46,48 @@ export interface NavigationItem {
   requiredAction: PermissionAction | readonly PermissionAction[];
 }
 
+export interface SettingsSection {
+  id: SettingsSectionId;
+  href: string;
+  requiredAction?: PermissionAction;
+}
+
+export interface CapabilitySource {
+  role?: string;
+  actions?: readonly string[];
+  permission_actions?: readonly string[];
+  permissions?: readonly string[];
+}
+
 const navigation: readonly NavigationItem[] = [
   { id: 'ask', href: '/ask', requiredAction: 'read' },
-  { id: 'documents', href: '/documents', requiredAction: 'read' },
+  { id: 'dashboard', href: '/dashboard', requiredAction: 'dashboard_view' },
+  { id: 'charts', href: '/charts', requiredAction: 'kpi_view' },
+  { id: 'documents', href: '/documents', requiredAction: ['read', 'view_documents'] },
   { id: 'upload', href: '/upload', requiredAction: 'upload' },
   {
     id: 'settings',
     href: '/settings',
-    requiredAction: ['manage_settings', 'manage_users'],
+    requiredAction: ['manage_settings', 'manage_users', 'view_audit_log', 'view_cost'],
   },
 ];
+
+const settingsSections: readonly SettingsSection[] = [
+  { id: 'profile', href: '/settings#profile' },
+  { id: 'notifications', href: '/settings#notifications' },
+  { id: 'users', href: '/settings#users', requiredAction: 'manage_users' },
+  { id: 'audit', href: '/settings#audit', requiredAction: 'view_audit_log' },
+  { id: 'cost', href: '/settings#cost', requiredAction: 'view_cost' },
+];
+
+/**
+ * Selects the authoritative capability list returned by the current-user API.
+ * The role is accepted only to make it explicit that it is never used for
+ * access decisions.
+ */
+export function capabilitiesFor(user: CapabilitySource): readonly string[] {
+  return user.actions ?? user.permission_actions ?? user.permissions ?? [];
+}
 
 export function hasPermission(
   permissions: readonly string[],
@@ -49,7 +102,7 @@ export function canAsk(permissions: readonly string[]): boolean {
 }
 
 export function canViewDocuments(permissions: readonly string[]): boolean {
-  return hasPermission(permissions, 'read');
+  return hasPermission(permissions, ['read', 'view_documents']);
 }
 
 export function canUpload(permissions: readonly string[]): boolean {
@@ -60,12 +113,31 @@ export function canManageSettings(permissions: readonly string[]): boolean {
   return hasPermission(permissions, ['manage_settings', 'manage_users']);
 }
 
+export function canAccessSettings(permissions: readonly string[]): boolean {
+  return settingsSectionsFor(permissions).length > 0;
+}
+
 export function canViewAudit(permissions: readonly string[]): boolean {
   return hasPermission(permissions, 'view_audit_log');
 }
 
+/** Cost view is the System Admin and Executive Leadership pane (ADR-0014). */
+export function canViewCost(permissions: readonly string[]): boolean {
+  return hasPermission(permissions, 'view_cost');
+}
+
 export function navigationFor(permissions: readonly string[]): NavigationItem[] {
   return navigation.filter((item) => hasPermission(permissions, item.requiredAction));
+}
+
+export function settingsSectionsFor(
+  permissions: readonly string[],
+): SettingsSection[] {
+  return settingsSections.filter(
+    (section) =>
+      section.requiredAction === undefined ||
+      hasPermission(permissions, section.requiredAction),
+  );
 }
 
 /**

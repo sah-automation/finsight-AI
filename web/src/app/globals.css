@@ -1,13 +1,14 @@
 @import 'tailwindcss';
 
 @theme inline {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: var(--font);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   --breakpoint-shell: 56.25rem;
 
   --container-app: 80rem;
   --container-chat: 45rem;
+  --container-signin: 25rem;
 
   --color-canvas: var(--bg-canvas);
   --color-surface: var(--bg-surface);
@@ -33,14 +34,38 @@
   --color-negative-subtle: var(--negative-subtle);
   --color-warning: var(--warning);
   --color-warning-subtle: var(--warning-subtle);
+  --color-warning-border: var(--warning-border);
   --color-info: var(--info);
   --color-info-subtle: var(--info-subtle);
+  --color-info-border: var(--info-border);
 
-  --radius-sm: 0.25rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 0.75rem;
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
 
-  --shadow-popover: 0 0.5rem 1.5rem rgb(24 24 27 / 0.12);
+  --shadow-popover: var(--shadow-pop);
+
+  /* Type scale: every size and line height the prototype paints with
+     (UI_STANDARDS.md §4.2). text-lg / text-xl use the prototype line heights. */
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-13: 13px;
+  --text-13--line-height: 18px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 26px;
+  --text-xl: 24px;
+  --text-xl--line-height: 30px;
+  --text-kpi: 32px;
+  --text-kpi--line-height: 36px;
+  --text-kpi-phone: 26px;
+  --text-kpi-phone--line-height: 30px;
+  --tracking-tight: -0.01em;
 }
 
 :root {
@@ -75,21 +100,46 @@
   --negative-subtle: #fef3f2;
   --warning: #b54708;
   --warning-subtle: #fffaeb;
+  --warning-border: #fedf89;
   --info: #175cd3;
   --info-subtle: #eff8ff;
+  --info-border: #b2ddff;
+
+  /* Spacing (4px grid), radius and elevation */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s7: 32px;
+  --s8: 48px;
+  --r-sm: 4px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --shadow-pop: 0 8px 24px rgba(24, 24, 27, 0.12);
+
+  /* Font */
+  --font: var(--font-inter), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    sans-serif;
 }
 
 @layer base {
   html {
     color-scheme: light;
     text-rendering: optimizeLegibility;
+    height: 100%;
   }
 
   body {
     min-height: 100vh;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
-    font-family: var(--font-inter), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    /* text-sm is the default UI text (UI_STANDARDS.md §4.2) — matches the
+       prototype's `body{font:400 14px/20px var(--font)}`. text-base (16/24)
+       is reserved for chat questions/answers, set explicitly on .q/.ans/.box
+       textarea. */
+    font: 400 14px/20px var(--font);
     -webkit-font-smoothing: antialiased;
   }
 
@@ -107,5 +157,1929 @@
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
+  }
+}
+
+/* Ask screen — matches prototype/ask.html inline styles using design tokens */
+.app {
+  display: grid;
+  grid-template-columns: var(--sw, 240px) 1fr auto;
+  height: 100%;
+}
+@media (max-width: 900px) {
+  .app {
+    grid-template-columns: 1fr;
+  }
+}
+.side {
+  min-height: 0;
+}
+.main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--s4) var(--s6);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+.bar h1 {
+  font-weight: 600;
+}
+
+/* Settings page column: prototype .body > .wrap (840px centred). */
+.body {
+  flex: 1;
+  overflow: auto;
+  padding: var(--s6);
+}
+.wrap {
+  max-width: 840px;
+  margin: 0 auto;
+}
+.scope {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.scroll {
+  flex: 1;
+  overflow: auto;
+  padding: var(--s6);
+}
+.col {
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+}
+.q {
+  align-self: flex-end;
+  background: var(--bg-subtle);
+  border-radius: var(--r-lg);
+  padding: var(--s3) var(--s4);
+  max-width: 85%;
+  font-size: 16px;
+  line-height: 24px;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.spin {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--warning);
+  border-radius: 50%;
+  animation: sp 0.8s linear infinite;
+}
+.fade {
+  animation: fi 0.25s ease-out both;
+}
+.sk {
+  height: 14px;
+  border-radius: var(--r-sm);
+  background: var(--bg-subtle);
+}
+
+/* Dashboard loading skeleton placeholders — matches prototype/dashboard.html
+   loading state exactly (height 150px kpis, height 240px charts). */
+.sk-kpi {
+  height: 150px;
+  border-radius: var(--r-lg);
+  background: var(--bg-subtle);
+}
+.sk-chart {
+  height: 240px;
+  border-radius: var(--r-lg);
+  background: var(--bg-subtle);
+}
+.ans {
+  font-size: 16px;
+  line-height: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.chip {
+  position: relative;
+  display: inline-flex;
+  vertical-align: baseline;
+}
+.chip > button {
+  min-width: 24px;
+  height: 24px;
+  margin: 0 2px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--accent-subtle);
+  color: var(--accent);
+  font: 500 12px/16px var(--font);
+  border: 0;
+  cursor: pointer;
+}
+.chip > button:hover,
+.chip > button[aria-pressed='true'] {
+  background: var(--accent);
+  color: #fff;
+}
+.pop {
+  display: none;
+  position: fixed;
+  z-index: 100;
+  width: 300px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  padding: var(--s3);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--text-primary);
+  pointer-events: none;
+}
+.pop b {
+  display: block;
+  font-weight: 600;
+}
+.pop small {
+  display: block;
+  color: var(--text-muted);
+  margin: 2px 0 var(--s2);
+}
+.pop .px {
+  display: block;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  padding: var(--s2);
+  border-radius: var(--r-sm);
+}
+.fig {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  overflow: auto;
+}
+.srcrow {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.srcbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 32px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  font-weight: 500;
+  border: 0;
+  cursor: pointer;
+}
+.srcbtn:hover {
+  background: var(--bg-subtle);
+}
+.acts {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  position: relative;
+}
+.rs {
+  display: none;
+  position: absolute;
+  right: 0;
+  top: 36px;
+  z-index: 6;
+  width: 200px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  padding: 4px;
+}
+.rs.on {
+  display: block;
+}
+.rs button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px var(--s3);
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.rs button:hover {
+  background: var(--bg-subtle);
+}
+.rel {
+  display: flex;
+  flex-direction: column;
+}
+.rel button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--border-subtle);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  width: 100%;
+}
+.rel button:hover {
+  color: var(--accent);
+}
+.meta {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.pbi {
+  height: 4px;
+  background: #fff;
+  border-radius: 2px;
+  overflow: hidden;
+  margin-top: 8px;
+}
+.pbi i {
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: var(--info);
+  animation: ind 1.2s ease-in-out infinite;
+}
+
+/* ==========================================================================
+   Settings (prototype/settings.html) — tokens only, no raw colours
+   ========================================================================== */
+
+/* Settings tab strip (mobile sticky, 900px and down) */
+.sub {
+  display: none;
+  gap: 2px;
+  margin-bottom: var(--s4);
+  overflow: auto;
+  /* iOS Safari needs this for touch scrolling inside overflow containers */
+  -webkit-overflow-scrolling: touch;
+}
+.sub a {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--s3);
+  border-radius: var(--r-md);
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-decoration: none;
+}
+.sub a:hover {
+  background: var(--bg-subtle);
+}
+.sub a[aria-current] {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+/* Section pane */
+.pane {
+  display: none;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.pane.on {
+  display: flex;
+}
+
+/* Settings card — matches prototype .card (padding var(--s6)) */
+.settings-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  padding: var(--s6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+}
+.settings-card h2 {
+  font: 600 18px/26px var(--font);
+}
+.settings-card .d {
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+/* Two-column field grid */
+.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s4);
+}
+
+/* Avatar row */
+.avrow {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+}
+.avbig {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--bg-subtle);
+  display: grid;
+  place-items: center;
+  font: 600 20px var(--font);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+}
+.avbig img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Form field */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.field label {
+  font-weight: 500;
+}
+.field .hint {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.field .err {
+  display: none;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--negative);
+}
+.field.bad .err {
+  display: block;
+}
+.field.bad .hint {
+  display: none;
+}
+.field.bad .input {
+  border-color: var(--negative);
+}
+.input[readonly] {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+/* Verification code section */
+.code {
+  display: none;
+  gap: var(--s2);
+  align-items: flex-end;
+}
+.code.on {
+  display: flex;
+}
+
+/* Actions */
+.actions {
+  display: flex;
+  gap: var(--s2);
+  justify-content: flex-end;
+}
+
+/* Small button */
+.sm {
+  height: 32px;
+  font-size: 13px;
+}
+
+/* Switch */
+.sw {
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  position: relative;
+  flex: none;
+  transition: background 0.15s;
+  border: 0;
+  cursor: pointer;
+}
+.sw::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.sw[aria-checked=true] {
+  background: var(--bg-inverse);
+}
+.sw[aria-checked=true]::after {
+  transform: translateX(16px);
+}
+.sw:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Seat tile (cost view summary / users seat grid) */
+.seat {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  padding: var(--s3);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.seat b {
+  display: block;
+  font: 600 16px/24px var(--font);
+  color: var(--text-primary);
+  /* The prototype never aligns `.num` (only `.fig .r`), but the shared
+     `.fig .r, .num` rule below would right-align this value — the seat's
+     "N of M" is left-aligned in prototype/settings.html. */
+  text-align: start;
+}
+
+/* Seat grid (users role tiles / cost summary tiles) — prototype .seats */
+.seats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--s2);
+}
+@media (max-width: 900px) {
+  .seats { grid-template-columns: 1fr 1fr; }
+}
+
+/* User table cell */
+.u b {
+  font-weight: 500;
+  display: block;
+}
+.u span {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+
+/* The “You” result badge inside a user cell keeps its own badge colour —
+   .u span’s muted colour must not override it (4.5:1 against bg-subtle). */
+.u .badge {
+  color: var(--text-secondary);
+}
+
+/* Row menu (the three-dot popup) — prototype `.menu` in settings.html: a
+   fixed popup the table's `overflow:auto` can never clip, 4px under its
+   trigger (placement is inline, from the trigger's rect). */
+.menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 180px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  padding: 4px;
+}
+
+/* Filter row (audit search + action filter).
+   Prototype/settings.html declares these inline:
+   `.fl{display:flex;gap:var(--s2);flex-wrap:wrap}` and
+   `.fl .input{width:auto;height:36px;max-width:260px}`, then at 900px and
+   down `.fl .input{width:100%!important;max-width:none!important}` with
+   `.input{height:44px!important;font-size:16px!important}`.
+   These rules stay unlayered on purpose: they outrank Tailwind's utility
+   layer, so the shared Input/Select classes (h-11, w-full, min-h-11,
+   text-sm) cannot disagree with the prototype at either breakpoint. */
+.fl {
+  display: flex;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+.fl .input {
+  width: auto;
+  min-height: 36px;
+  height: 36px;
+  max-width: 260px;
+  font-size: 14px;
+}
+@media (max-width: 900px) {
+  .fl .input {
+    width: 100%;
+    min-height: 44px;
+    height: 44px;
+    max-width: none;
+    font-size: 16px;
+  }
+}
+
+/* Saved indicator */
+.saved {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--positive);
+  opacity: 0;
+  transition: opacity 0.15s;
+  white-space: nowrap;
+}
+.saved.on {
+  opacity: 1;
+}
+
+/* Fixed toast (cost/users invite feedback) — prototype .toast */
+.toast {
+  position: fixed;
+  bottom: var(--s5);
+  right: var(--s5);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  padding: 10px var(--s4);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  display: none;
+  gap: var(--s2);
+  align-items: center;
+  z-index: 30;
+  max-width: calc(100% - 32px);
+  font-size: 13px;
+}
+.toast.on {
+  display: flex;
+}
+.toast svg {
+  color: var(--positive);
+}
+
+/* Lock line */
+.lock {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Action code */
+.act {
+  font: 500 12px/16px ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--bg-subtle);
+  padding: 2px 6px;
+  border-radius: var(--r-sm);
+  white-space: nowrap;
+}
+
+/* Sidebar subs (desktop settings nav group) */
+.subs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 0 var(--s5);
+  padding-left: var(--s2);
+  border-left: 1px solid var(--border-subtle);
+}
+.subs[hidden] {
+  display: none;
+}
+.subs a {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--s3);
+  border-radius: var(--r-md);
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-decoration: none;
+}
+.subs a:hover {
+  background: var(--bg-subtle);
+}
+.subs a[aria-current] {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+/* Notice header (notifications header) */
+.nh {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--s4);
+}
+
+/* Policy row (users MFA toggle) */
+.pol {
+  display: flex;
+  gap: var(--s4);
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+/* Event row (notifications table) */
+.ev b {
+  font-weight: 500;
+  display: block;
+}
+.ev span {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+
+/* Tabular numbers */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Figure card (dashboard/charts/cost) — matches prototype .fcard */
+.fcard {
+  margin: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  background: var(--bg-surface);
+  padding: var(--s4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+.fh {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--s3);
+  flex-wrap: wrap;
+}
+.fh b {
+  font-weight: 600;
+  display: block;
+}
+.fh span {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.fa {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+}
+.fcard figcaption {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+
+/* Table inside figure */
+.fig table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.fig th,
+.fig td {
+  height: 40px;
+  padding: 0 var(--s3);
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+.fig th {
+  background: var(--bg-subtle);
+  font-weight: 500;
+  font-size: 12px;
+}
+.fig tr:last-child td {
+  border-bottom: 0;
+}
+.fig .r,
+.num {
+  text-align: right;
+}
+
+/* Tw — wide scrolling table */
+.tw {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  overflow: auto;
+  position: relative;
+}
+.tw th,
+.tw td {
+  padding: var(--s3);
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+.tw th {
+  background: var(--bg-subtle);
+  font-weight: 500;
+  font-size: 12px;
+  height: 40px;
+  white-space: nowrap;
+}
+.tw tr:last-child td {
+  border-bottom: 0;
+}
+/* Numeric alignment inside tables: `.tw td` / `.fig td` set `text-align: left`
+   with higher specificity than the `.num` utility, so numeric cells were
+   left-aligned instead of right-aligned. Match the prototype's inline
+   `style="text-align:right"` on numeric columns. */
+.tw td.num,
+.fig td.num {
+  text-align: right;
+}
+.tw th.text-right,
+.fig th.text-right {
+  text-align: right;
+}
+td.c,
+th.c {
+  text-align: center;
+  width: 90px;
+}
+/* A table at width:auto shrink-wraps to its content, so a `.tw` table with
+   narrow columns collapsed to roughly half the card. prototype/settings.html
+   pins `table{border-collapse:collapse;width:100%}` for every table in the
+   settings screen; this is that rule, scoped to the settings table wrapper. */
+.tw table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+/* Tables with 4 or more columns become cards on phones. `.cards` is on the
+   wrapper and `data-l` / `k-t` / `k-x` are on the cells (prototype shell.js
+   `cardify()` sets them from the header row), so this mirrors
+   prototype/styles.css `.tw.cards` at the same 640px breakpoint. */
+@media (max-width: 640px) {
+  .tw.cards {
+    border: 0;
+    background: transparent;
+    overflow: visible;
+  }
+  .tw.cards table,
+  .tw.cards tbody {
+    display: block;
+    width: 100%;
+  }
+  .tw.cards thead {
+    display: none;
+  }
+  .tw.cards tr {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--s3);
+    margin-bottom: var(--s2);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--r-md);
+    background: var(--bg-surface);
+  }
+  .tw.cards td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--s3);
+    height: auto;
+    min-height: 24px;
+    padding: 1px 0;
+    border: 0;
+    white-space: normal;
+    text-align: right;
+    font-size: 13px;
+  }
+  .tw.cards td[data-l]::before {
+    content: attr(data-l);
+    flex: none;
+    color: var(--text-muted);
+    font-size: 12px;
+    text-align: left;
+  }
+  .tw.cards td.k-t {
+    display: block;
+    text-align: left;
+    font-size: 14px;
+    padding-bottom: 6px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .tw.cards td.k-x {
+    justify-content: flex-end;
+    padding-top: 6px;
+  }
+}
+
+/* ==========================================================================
+   Dashboard (prototype/dashboard.html)
+   ========================================================================== */
+
+/* Root screen — exact viewport height so full-page screenshots match the
+   prototype, and overflow:hidden clips the closed drawer (.mainc mirror). */
+.dscreen {
+  position: relative;
+  overflow: hidden;
+  height: calc(100dvh - 3rem);
+}
+@media (min-width: 56.25rem) {
+  .dscreen {
+    height: 100dvh;
+  }
+}
+
+/* Main content area — flex column so .pbody (flex:1, overflow:auto) can scroll
+   internally while .dscreen clips at exact viewport height. Mirrors prototype
+   .mainc (styles.css). height:100% fills .dscreen; min-height:0 lets .pbody
+   shrink below content size. */
+.mainc {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+}
+
+/* Body scroll area — flex column inside .mainc, overflow:auto so content
+   scrolls within the viewport instead of overflowing and being clipped.
+   Mirrors prototype .pbody (styles.css). padding:var(--s6) provides the
+   page margins on all sides. */
+.pbody {
+  flex: 1;
+  overflow: auto;
+  padding: var(--s6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+}
+
+/* Page bar */
+.pagebar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s4) var(--s6);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  flex-wrap: wrap;
+}
+.pagebar h1 {
+  font: 600 18px/26px var(--font);
+  letter-spacing: -0.01em;
+}
+.pagebar p {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* Controls */
+.ctl {
+  display: flex;
+  gap: var(--s3);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ctl select {
+  height: 32px;
+  width: auto;
+  appearance: auto;
+  font-size: 13px;
+}
+.chipc {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  font-size: 13px;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+}
+
+/* KPI grid */
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: var(--s3);
+}
+.kpi {
+  text-align: left;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  background: var(--bg-surface);
+  padding: var(--s4);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.kpi:hover {
+  border-color: var(--border-strong);
+  background: #fcfcfb;
+}
+.kl {
+  font-weight: 500;
+  color: var(--text-secondary);
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.kv {
+  font: 600 32px/36px var(--font);
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.ku {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.kd {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ks {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+/* Segmented control (Chart/Table toggle, Time range) */
+.seg2 {
+  display: flex;
+  background: var(--bg-subtle);
+  border-radius: var(--r-md);
+  padding: 2px;
+}
+.seg2 button {
+  height: 28px;
+  padding: 0 var(--s3);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.seg2 button[aria-pressed='true'] {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--border-subtle);
+}
+
+/* Badge tones (delta / result badges) */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+/* Icon used in notices — flex:none prevents stretching when notice uses
+   default align-items: stretch (matches prototype/styles.css line 20). */
+svg.i {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+.badge svg.i {
+  width: 12px;
+  height: 12px;
+}
+.badge.ok {
+  background: var(--positive-subtle);
+  color: var(--positive);
+}
+.badge.info {
+  background: var(--info-subtle);
+  color: var(--info);
+}
+.badge.warn {
+  background: var(--warning-subtle);
+  color: var(--warning);
+}
+.badge.bad {
+  background: var(--negative-subtle);
+  color: var(--negative);
+}
+
+/* Buttons (empty-state link, Save layout, drawer footer) */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  height: 36px;
+  padding: 0 var(--s4);
+  border-radius: var(--r-md);
+  font-weight: 500;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+.btn:hover {
+  background: var(--bg-subtle);
+}
+.btn-primary {
+  background: var(--bg-inverse);
+  color: var(--text-inverse);
+  border-color: var(--bg-inverse);
+}
+.btn-primary:hover {
+  background: #2c2c31;
+}
+
+/* Inputs (Period select) */
+.input {
+  height: 40px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  font: inherit;
+  width: 100%;
+}
+.input:hover {
+  border-color: var(--text-muted);
+}
+
+/* Visually hidden labels */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+/* Figure inside FigureCard: no border/radius (prototype dashboard.html line 31) */
+.fcard .fig {
+  border: 0;
+  border-radius: 0;
+}
+.fig td:first-child {
+  font-weight: 500;
+}
+
+/* Chart point hover: show value on hover (Trends line charts). */
+.chart-point {
+  cursor: pointer;
+}
+.chart-point-value {
+  visibility: hidden;
+}
+.chart-point:hover .chart-point-value {
+  visibility: visible;
+}
+
+/* Dashboard mobile (mirrors prototype/styles.css lines 190-215) */
+@media (max-width: 900px) {
+  .ctl {
+    width: 100%;
+  }
+  .ctl select {
+    flex: 1 1 120px !important;
+    min-width: 110px !important;
+    width: auto !important;
+  }
+  .kpis {
+    grid-template-columns: 1fr 1fr !important;
+    gap: var(--s2);
+  }
+  .kpi {
+    padding: var(--s3);
+  }
+  .kpi .badge {
+    white-space: normal;
+    height: auto;
+    padding: 2px 6px;
+  }
+  .kd {
+    flex-wrap: wrap;
+  }
+  .ks {
+    gap: 4px;
+  }
+  .ks svg {
+    max-width: 70px;
+  }
+  .bts {
+    grid-template-columns: 1fr 1fr !important;
+  }
+  .bts .bt:last-child {
+    grid-column: 1 / -1;
+  }
+  .vr,
+  .vax {
+    grid-template-columns: 1fr auto !important;
+  }
+  .vr .vl {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .vr > .badge {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .vr .vt {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .grid2 {
+    grid-template-columns: 1fr;
+  }
+  .fcard {
+    padding: var(--s3);
+  }
+  .drawer {
+    width: 100% !important;
+  }
+  .kv {
+    font-size: 26px !important;
+    line-height: 30px !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .pbody {
+    padding: var(--s4);
+  }
+  .pagebar {
+    padding: var(--s4);
+  }
+}
+
+/* 2-column grid */
+.grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s4);
+}
+
+/* Info box */
+.inf {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  background: var(--bg-surface);
+  padding: var(--s5);
+  display: flex;
+  gap: var(--s3);
+}
+.inf h2 {
+  font: 600 16px/24px var(--font);
+}
+.inf p {
+  color: var(--text-secondary);
+}
+
+/* Section header */
+.sec {
+  font: 600 18px/26px var(--font);
+}
+
+/* Drawer */
+.scrim {
+  display: none;
+  position: absolute;
+  inset: 0;
+  background: rgba(24, 24, 27, 0.25);
+  z-index: 4;
+}
+.drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 480px;
+  max-width: 100%;
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-pop);
+  z-index: 5;
+  transform: translateX(100%);
+  transition: transform 0.18s ease-out;
+  display: flex;
+  flex-direction: column;
+  visibility: hidden;
+}
+.drawer.open {
+  transform: none;
+  visibility: visible;
+}
+.dh {
+  display: flex;
+  gap: var(--s3);
+  padding: var(--s5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.dh h2 {
+  font: 600 18px/26px var(--font);
+}
+.db {
+  flex: 1;
+  overflow: auto;
+  padding: var(--s5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+}
+.db h3 {
+  font: 600 14px/20px var(--font);
+  margin-bottom: var(--s2);
+}
+.df {
+  padding: var(--s4) var(--s5);
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Sources list */
+.srcl {
+  list-style: none;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+}
+.srcl li {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  padding: var(--s3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.srcl li:last-child {
+  border-bottom: 0;
+}
+.srcl span {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Budget tiles */
+.bts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--s3);
+}
+.bt {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  background: var(--bg-surface);
+  padding: var(--s4);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bv {
+  font: 600 24px/30px var(--font);
+  letter-spacing: -0.01em;
+  text-align: left;
+}
+
+/* Variance list */
+.vlist {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.vr,
+.vax {
+  display: grid;
+  grid-template-columns: minmax(120px, 200px) 1fr 104px;
+  gap: var(--s3);
+  align-items: center;
+}
+.vr {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  position: relative;
+}
+.vr:last-child {
+  border-bottom: 0;
+}
+.vl b {
+  font-weight: 500;
+  display: block;
+}
+.vl span {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.vt {
+  position: relative;
+  height: 22px;
+}
+.vt::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -10px;
+  bottom: -10px;
+  width: 1px;
+  background: var(--border-strong);
+}
+.vb {
+  position: absolute;
+  top: 2px;
+  height: 18px;
+  border-radius: 3px;
+}
+.vv {
+  position: absolute;
+  top: 0;
+  font: 600 12px/22px var(--font);
+  white-space: nowrap;
+}
+.vax {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-muted);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.vax2 {
+  display: flex;
+  justify-content: space-between;
+}
+.vax2 em {
+  font-style: normal;
+}
+
+/* ==========================================================================
+   Charts (prototype/charts.html)
+   ========================================================================== */
+
+/* Layout */
+.lay {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: var(--s5);
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .lay {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Chart type segmented control */
+.types {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--bg-subtle);
+  border-radius: var(--r-md);
+  padding: 3px;
+  gap: 3px;
+}
+.types input {
+  position: absolute;
+  opacity: 0;
+}
+.types label {
+  text-align: center;
+  padding: 7px 6px;
+  border-radius: 6px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+.types input:checked + label {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--border-subtle);
+}
+.types input:focus-visible + label {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Check list */
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.checks label {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  cursor: pointer;
+}
+
+/* Select inputs in the builder panel — native look with a border, matching
+   the prototype's `select.input{appearance:auto}`. */
+.charts-panel select.input {
+  appearance: auto;
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+}
+.charts-panel select.input:focus {
+  outline: 0;
+  border-color: var(--accent);
+  ring: 2px solid var(--focus-ring);
+}
+
+/* Print: hide chrome so window.print() outputs just the figure output. */
+@media print {
+  .pagebar,
+  .charts-panel,
+  .side,
+  nav,
+  .sumt,
+  .btn {
+    display: none !important;
+  }
+  .pbody {
+    padding: 0;
+  }
+  .lay {
+    display: block;
+    gap: 0;
+  }
+  .fcard {
+    border: none;
+    box-shadow: none;
+    padding: 0;
+  }
+  body {
+    background: white;
+  }
+}
+
+/* Output area */
+.out {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+.out .fcard {
+  padding: var(--s5);
+}
+.sumt {
+  color: var(--text-secondary);
+}
+
+/* Charts builder panel — mirrors prototype .panel but stays open (the dashboard
+   `.panel:not(.open){display:none}` rule must not reach this screen). */
+.charts-panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  padding: var(--s5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.charts-panel .hidden {
+  display: none;
+}
+.charts-panel-title {
+  font: 600 16px/24px var(--font);
+  margin: 0;
+}
+.card {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  background: var(--bg-surface);
+  padding: var(--s5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.empty {
+  text-align: center;
+  padding: var(--s7) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  align-items: center;
+}
+.empty h2 {
+  font: 600 24px/30px var(--font);
+  letter-spacing: -0.01em;
+}
+.ex {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 480px;
+}
+.ex button {
+  text-align: left;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  margin-bottom: var(--s2);
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  width: 100%;
+}
+.ex button:hover {
+  background: var(--bg-subtle);
+}
+.composer {
+  padding: var(--s4) var(--s6) var(--s5);
+}
+.box {
+  max-width: 720px;
+  margin: 0 auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  padding: var(--s3);
+}
+.box:focus-within {
+  border-color: var(--accent);
+}
+.box textarea {
+  width: 100%;
+  border: 0;
+  resize: none;
+  font: 400 16px/24px var(--font);
+  outline: 0;
+  background: transparent;
+}
+.boxbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+.fchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+}
+.send {
+  /* Flush to the composer's right edge, as in the prototype. Chips are
+     shrinkable (min-w-0 + ellipsis) so this auto margin never has to
+     squeeze the button out of the row at narrow viewports. */
+  margin-left: auto;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-md);
+  background: var(--bg-inverse);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  border: 0;
+  cursor: pointer;
+}
+.panel {
+  width: 0;
+  overflow: hidden;
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  transition: width 0.15s ease-out;
+}
+.panel > * {
+  min-width: 480px;
+}
+.panel:not(.open) {
+  display: none;
+}
+.panel.open {
+  width: 480px;
+}
+.pscrim {
+  display: none;
+}
+.notice {
+  display: flex;
+  gap: var(--s2);
+  padding: var(--s3);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+  box-sizing: border-box;
+}
+.notice.info {
+  background: var(--info-subtle);
+  color: var(--info);
+  border-color: var(--info-border);
+}
+.notice.warn {
+  background: var(--warning-subtle);
+  color: var(--warning);
+  border-color: var(--warning-border);
+}
+.notice .btn {
+  margin-left: auto;
+}
+/* Settings pane header row — matches prototype .ph: padding-left/right
+   var(--s4) only on phones (@media max-width:900px in prototype/styles.css),
+   none on desktop; no border; h2 18/26; space-between. Only the Users,
+   Audit log and Cost view panes use this class; panels do not. */
+.ph {
+  padding: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--s4);
+  flex-wrap: wrap;
+}
+@media (max-width: 900px) {
+  .ph { padding: 0 var(--s4); }
+}
+.ph h2 {
+  font: 600 18px/26px var(--font);
+}
+.ph .d {
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+.m {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  align-items: center;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s3) var(--s5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.tabs button {
+  min-width: 32px;
+  height: 32px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
+  font-weight: 500;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.tabs button[aria-selected='true'] {
+  background: var(--bg-inverse);
+  color: #fff;
+  border-color: var(--bg-inverse);
+}
+.sp {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.pb {
+  flex: 1;
+  overflow: auto;
+  padding: var(--s5);
+}
+.pb h3 {
+  font: 600 14px/20px var(--font);
+}
+.u {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+  margin: 2px 0 var(--s3);
+}
+.ctx {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-secondary);
+  margin-bottom: var(--s3);
+}
+.pf {
+  display: flex;
+  gap: var(--s2);
+  padding: var(--s3) var(--s5);
+  border-top: 1px solid var(--border-subtle);
+}
+.pf .btn {
+  height: 32px;
+  font-size: 13px;
+}
+.ib {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-md);
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.ib:hover {
+  background: var(--bg-subtle);
+}
+.tag {
+  font-size: 11px;
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-sm);
+  padding: 0 4px;
+}
+@keyframes sp {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes fi {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ind {
+  0% {
+    margin-left: -40%;
+  }
+  100% {
+    margin-left: 100%;
+  }
+}
+@media (max-width: 900px) {
+  .panel.open {
+    position: fixed;
+    inset: auto 0 0 0;
+    width: auto;
+    height: min(78dvh, 640px);
+    z-index: 55;
+    border-top: 1px solid var(--border-strong);
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    box-shadow: var(--shadow-pop);
+  }
+  .panel > * {
+    min-width: 0;
+  }
+  .panel.open::before {
+    content: '';
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--border-strong);
+  }
+  .panel .ph,
+  .panel .tabs {
+    padding-top: var(--s6);
+  }
+  .panel .pb {
+    padding: var(--s4);
+  }
+  .panel .pf {
+    flex-wrap: wrap;
+    padding-bottom: calc(var(--s3) + env(safe-area-inset-bottom, 0px));
+  }
+  .pscrim.on {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(24, 24, 27, 0.35);
+    z-index: 54;
+  }
+}
+@media (min-width: 901px) and (max-width: 1180px) {
+  .panel.open {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(480px, 92vw) !important;
+    z-index: 20;
+    box-shadow: var(--shadow-pop);
+  }
+}
+@media (min-width: 901px) {
+  .pscrim,
+  .pscrim.on {
+    display: none !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none !important;
+  }
+  .fade {
+    animation: none !important;
+  }
+  .pbi i {
+    animation: none !important;
+  }
+}
+
+/* Settings responsive overrides — prototype parity. Placed last so they win
+   the cascade over the base .sub/.body/.two/.bar rules defined earlier. */
+@media (max-width: 900px) {
+  .bar {
+    padding: var(--s3) var(--s4);
+  }
+  /* Prototype .sub is a sticky tab strip pulled up into the bar area.
+     Removed negative side margins so the tab strip aligns its left edge
+     with the profile section / card column below it instead of spanning
+     edge-to-edge. */
+  .sub {
+    position: sticky;
+    top: 0;
+    display: flex;
+    margin: calc(-1 * var(--s4)) 0 var(--s4);
+  }
+  .sub a {
+    white-space: nowrap;
+  }
+  .body {
+    padding: var(--s4);
+  }
+}
+@media (max-width: 640px) {
+  .two {
+    grid-template-columns: 1fr;
+  }
+  /* prototype/settings.html stacks the MFA policy row on phones. */
+  .pol {
+    flex-direction: column;
   }
 }

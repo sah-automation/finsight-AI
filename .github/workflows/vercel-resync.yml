@@ -1,0 +1,66 @@
+---
+name: Vercel Env Resync
+
+# ADR-0015 / issue #395: daily idempotent re-sync of the eight allow-listed
+# web values. This never generates or rotates credentials; it only reconciles
+# Vercel production Config variables with the SSM source of truth.
+
+"on":
+  schedule:
+    - cron: '17 6 * * *' # daily, off-peak UTC
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: vercel-production
+  cancel-in-progress: false
+
+jobs:
+  resync:
+    name: Re-sync Vercel production web env
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: GitHubActions-vercel-resync-${{ github.run_id }}
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Sync dependencies
+        run: uv sync --frozen --all-extras
+
+      - name: Re-sync Vercel production environment from SSM
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          uv run python scripts/sync_vercel_env.py --environment prod --region "$AWS_REGION"
+
+      - name: Assert preview scope has no production value
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+        run: |
+          uv run python scripts/sync_vercel_env.py --check-preview-scope

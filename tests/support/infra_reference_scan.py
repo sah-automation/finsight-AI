@@ -146,6 +146,8 @@ INFRA_REFERENCE_MODULES = frozenset(
         'finsight.composition',
         'finsight.core.config',
         'finsight.core.config.price_table',
+        'finsight.core.config.models.security_config',
+        'finsight.core.config.models.output_gate_config',
         'finsight.core.errors',
         'finsight.core.types',
         'finsight.entrypoints.api.app',

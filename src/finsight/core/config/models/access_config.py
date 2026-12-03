@@ -17,3 +17,12 @@ class AccessConfig(StrictBaseModel):
     permissions_file: str = 'config/permissions.yaml'
     role_cache_seconds_privileged: int = Field(ge=0, default=0)
     users_per_company_max: int = Field(ge=1, default=10)
+    seat_limit: int = Field(ge=1, default=10)
+    role_limits: dict[str, int] = Field(
+        default_factory=lambda: {
+            'executive_leadership': 3,
+            'corporate_finance_planners': 3,
+            'audit_compliance': 2,
+            'system_admin': 2,
+        }
+    )

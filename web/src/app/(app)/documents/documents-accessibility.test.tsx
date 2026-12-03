@@ -32,7 +32,7 @@ describe('DocumentsLibrary accessibility', () => {
   it('empty state passes axe', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(() => jsonResponse({ documents: [] })));
     const { container } = render(<DocumentsLibrary user={USER} permissions={['read']} />);
-    await waitFor(() => expect(screen.getByText('No documents yet.')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('No documents yet')).toBeInTheDocument());
     expect((await axe(container)).violations).toEqual([]);
   });
 

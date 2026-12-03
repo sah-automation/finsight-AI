@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 from fastapi import APIRouter, HTTPException
 from ._current_user_0 import *
+from ._current_user_profile import _profile_fields
 
 
 async def _handle(*args: Any, **kwargs: Any) -> Any:
@@ -138,6 +139,8 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
                 role_name = role_item_dump.get('name')
                 break
 
+    profile_name, profile_email, profile_photo = await _profile_fields(company_id, user_id, context)
+
     return CurrentUser(  # type: ignore[name-defined]
         company_id=company_id,
         company_name=str(company_name),
@@ -146,6 +149,9 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
         role=role_id,
         role_id=role_id,
         role_name=str(role_name) if role_name is not None else None,
+        name=profile_name,
+        email=profile_email,
+        photo=profile_photo,
         permissions=permission_actions,
         permission_actions=permission_actions,
         actions=permission_actions,

@@ -13,6 +13,8 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
+from finsight.core.logging import never_log
+
 from .models import Config, Environment, PermissionsConfig
 
 logger = logging.getLogger(__name__)
@@ -20,6 +22,22 @@ logger = logging.getLogger(__name__)
 
 class ConfigError(Exception):
     """Configuration error - fails loudly."""
+
+
+def load_never_log_deny_fields(config_dir: Path | str | None = None) -> frozenset[str]:
+    """Read the shared deny-list, reporting malformed files as `ConfigError`."""
+    try:
+        return never_log.load_never_log_deny_fields(config_dir)
+    except never_log.NeverLogError as exc:
+        raise ConfigError(str(exc)) from exc
+
+
+def validate_never_log_file(relative_path: str, config_dir: Path) -> Path:
+    """Assert the configured never-log path is repo-relative and readable."""
+    try:
+        return never_log.validate_never_log_file(relative_path, config_dir)
+    except never_log.NeverLogError as exc:
+        raise ConfigError(str(exc)) from exc
 
 
 class ConfigLoader:
@@ -187,6 +205,9 @@ class ConfigLoader:
             config = Config.model_validate(merged)
         except ValidationError as e:
             raise ConfigError(f'Configuration validation failed:\n{e}') from e
+
+        if config.web is not None and config.web.vercel is not None:
+            validate_never_log_file(config.web.vercel.never_log_file, self.config_dir)
 
         # Log active switch values for traceability
         switches = getattr(config, 'switches', None)

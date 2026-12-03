@@ -52,6 +52,9 @@ export class SessionService {
     const record: SessionRecord = {
       id: createSessionId(),
       username: tokens.username,
+      companyId: user.company_id,
+      role: user.role,
+      userId: user.user_id ?? undefined,
       accessToken: tokens.accessToken,
       idToken: tokens.idToken,
       refreshToken: tokens.refreshToken,

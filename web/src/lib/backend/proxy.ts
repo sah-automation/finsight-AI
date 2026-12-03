@@ -88,6 +88,9 @@ export async function proxyBackendRequest(
       headers.set(key, value);
     });
   }
+  // A pooled keep-alive socket can be closed by the backend between requests.
+  // Each hop opens a fresh connection instead of replaying a failed request.
+  headers.set('Connection', 'close');
 
   const acceptsEventStream = (request.headers.get('accept') ?? '').includes('text/event-stream');
   const init: RequestInit & { duplex?: 'half' } = {

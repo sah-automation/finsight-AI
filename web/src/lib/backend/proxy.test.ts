@@ -89,6 +89,63 @@ describe('proxyBackendRequest', () => {
     expect(await response.text()).toContain('event: delta');
   });
 
+  it('closes upstream connections so a stale socket is not reused', async () => {
+    const fetchImpl = vi.fn(async (_target: string, _init: RequestInit) =>
+      Response.json({ ok: true }),
+    );
+    const request = new Request('http://localhost:3000/api/backend/users');
+
+    const response = await proxyBackendRequest(
+      request,
+      ['users'],
+      options(fetchImpl as unknown as typeof fetch),
+    );
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const init = fetchImpl.mock.calls[0]![1] as RequestInit;
+    expect(new Headers(init.headers).get('connection')).toBe('close');
+    expect(response.status).toBe(200);
+  });
+
+  it('does not replay a streaming read after a transient network failure', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError('fetch failed');
+    });
+    const request = new Request('http://localhost:3000/api/backend/ask', {
+      headers: { accept: 'text/event-stream' },
+    });
+
+    const response = await proxyBackendRequest(
+      request,
+      ['ask'],
+      options(fetchImpl as unknown as typeof fetch),
+    );
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(503);
+  });
+
+  it('does not replay a write after a transient network failure', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError('fetch failed');
+    });
+    const request = new Request('http://localhost:3000/api/backend/users', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"email":"a@example.com"}',
+    });
+
+    const response = await proxyBackendRequest(
+      request,
+      ['users'],
+      options(fetchImpl as unknown as typeof fetch),
+    );
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'temporarily_unavailable' });
+  });
+
   it('returns approved errors for bad paths, methods and outages', async () => {
     const request = new Request('http://localhost:3000/api/backend/me');
     const fetchImpl = vi.fn(async () => {

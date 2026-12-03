@@ -20,6 +20,29 @@ export class MockIdentityProvider implements IdentityProvider {
       password: 'password123',  // pragma: allowlist secret
       permissions: ['finance_manager'],
     });
+    // The only local identity holding `manage_users` and `view_audit_log`,
+    // so the Users and Audit log panes can be opened and reviewed at
+    // localhost. Cost view is executive-only (not system_admin).
+    this.users.set('sysadmin@testcompany.com', {
+      password: 'YourPassword123!',  // pragma: allowlist secret
+      permissions: ['system_admin'],
+    });
+    // No capabilities at all: signs in, then lands on a forbidden URL so the
+    // access-denied screen can be seen (and snapshotted) locally.
+    this.users.set('restricted@testcompany.com', {
+      password: 'password123',  // pragma: allowlist secret
+      permissions: [],
+    });
+    // Capability-split identities used by the Settings e2e guard: each holds
+    // exactly one of the two administrative Settings capabilities.
+    this.users.set('auditor@testcompany.com', {
+      password: 'YourPassword123!',  // pragma: allowlist secret
+      permissions: ['audit_compliance'],
+    });
+    this.users.set('manager@testcompany.com', {
+      password: 'YourPassword123!',  // pragma: allowlist secret
+      permissions: ['system_admin'],
+    });
   }
 
   addUser(email: string, password: string, permissions: string[] = []): void {

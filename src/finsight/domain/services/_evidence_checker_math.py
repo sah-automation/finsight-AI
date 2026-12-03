@@ -38,29 +38,18 @@ def _to_number(value: object) -> float | None:
 
 def is_citation_valid(citation: object) -> bool:
     """Return True when a citation points at a real, answer-time source."""
-    if (
-        not getattr(citation, 'document_id', '').strip()
-        if hasattr(citation, 'document_id')
-        else False
-    ):
-        return False
-    document_id = getattr(citation, 'document_id', None)
+    document_id = _attr(citation, 'document_id')
     if document_id is None or not str(document_id).strip():
         return False
-    version = getattr(citation, 'document_version', None)
-    if version is None:
-        version = getattr(citation, 'version', None)
-    if version is None:
-        version = getattr(citation, 'document_version_id', None)
-    if version is None:
-        version = getattr(citation, 'version_id', None)
+    version = _attr(citation, 'document_version', 'version', 'document_version_id', 'version_id')
     if version is None or not str(version).strip():
         # A citation must be pinned to the answer-time document version.
         return False
-    page = getattr(citation, 'page_number', None)
+    page = _attr(citation, 'page_number', 'page')
     if page is not None:
         try:
-            if int(page) < 1:
+            page_int = int(str(page))
+            if page_int < 1:
                 return False
         except (TypeError, ValueError):
             return False

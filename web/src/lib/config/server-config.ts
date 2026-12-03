@@ -1,9 +1,11 @@
 import 'server-only';
 
 export type SessionStoreKind = 'memory' | 'dynamodb';
+export type ApiTarget = 'backend' | 'mock';
 
 export interface ServerConfig {
   nodeEnv: string;
+  apiTarget: ApiTarget;
   backendApiUrl: string;
   backendRequestTimeoutMs: number;
   cognitoRegion: string;
@@ -16,6 +18,9 @@ export interface ServerConfig {
   sessionTtlSeconds: number;
   sessionRefreshAheadSeconds: number;
   awsRegion: string;
+  webLogRoleArn: string | null;
+  webLogGroup: string | null;
+  webLogStream: string | null;
 }
 
 export class ServerConfigError extends Error {
@@ -83,8 +88,25 @@ function parseBackendUrl(raw: string): string {
   return url.toString().replace(/\/$/, '');
 }
 
+export function parseApiTarget(env: NodeJS.ProcessEnv): ApiTarget {
+  const raw = env.PREVIEW_API_TARGET?.trim().toLowerCase();
+  if (raw === 'mock') {
+    return 'mock';
+  }
+  if (raw && raw !== 'backend') {
+    throw new ServerConfigError('PREVIEW_API_TARGET must be backend or mock');
+  }
+  // A Vercel preview has no staging API; default it to the mock BFF so a
+  // branch deployment works without a production URL or Cognito secrets.
+  if (!raw && env.NODE_ENV === 'production' && env.VERCEL_ENV === 'preview') {
+    return 'mock';
+  }
+  return 'backend';
+}
+
 export function parseServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
   const nodeEnv = env.NODE_ENV?.trim() || 'development';
+  const apiTarget = parseApiTarget(env);
   const sessionStoreRaw = (env.SESSION_STORE?.trim() || 'memory').toLowerCase();
   if (sessionStoreRaw !== 'memory' && sessionStoreRaw !== 'dynamodb') {
     throw new ServerConfigError('SESSION_STORE must be memory or dynamodb');
@@ -100,16 +122,41 @@ export function parseServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
     throw new ServerConfigError('SESSION_TABLE_NAME is required when SESSION_STORE=dynamodb');
   }
 
-  const cognitoRegion = required(env, 'COGNITO_REGION');
+  // A preview mock deployment owns no production backend or Cognito secrets,
+  // so only the real backend target requires them.
+  const backendRaw = env.BACKEND_API_URL?.trim();
+  const cognitoRegion =
+    apiTarget === 'mock'
+      ? (env.COGNITO_REGION?.trim() ?? '')
+      : required(env, 'COGNITO_REGION');
   const refreshTokenDays = integer(env, 'AUTH_REFRESH_TOKEN_DAYS', 7, 1, 30);
+  const backendApiUrl = backendRaw
+    ? parseBackendUrl(backendRaw)
+    : apiTarget === 'mock'
+      ? ''
+      : parseBackendUrl(required(env, 'BACKEND_API_URL'));
+
+  const webLogRoleArn = env.WEB_LOG_ROLE_ARN?.trim() || null;
+  const webLogGroup = env.WEB_LOG_GROUP?.trim() || null;
+  const webLogStream = env.WEB_LOG_STREAM?.trim() || (webLogGroup ? `${webLogGroup}-bff` : null);
+  if (webLogRoleArn && !webLogGroup) {
+    throw new ServerConfigError('WEB_LOG_GROUP is required when WEB_LOG_ROLE_ARN is set');
+  }
 
   return {
     nodeEnv,
-    backendApiUrl: parseBackendUrl(required(env, 'BACKEND_API_URL')),
+    apiTarget,
+    backendApiUrl,
     backendRequestTimeoutMs: integer(env, 'BACKEND_REQUEST_TIMEOUT_MS', 10_000, 500, 120_000),
     cognitoRegion,
-    cognitoUserPoolId: required(env, 'COGNITO_USER_POOL_ID'),
-    cognitoClientId: required(env, 'COGNITO_CLIENT_ID'),
+    cognitoUserPoolId:
+      apiTarget === 'mock'
+        ? (env.COGNITO_USER_POOL_ID?.trim() ?? '')
+        : required(env, 'COGNITO_USER_POOL_ID'),
+    cognitoClientId:
+      apiTarget === 'mock'
+        ? (env.COGNITO_CLIENT_ID?.trim() ?? '')
+        : required(env, 'COGNITO_CLIENT_ID'),
     sessionStore: sessionStoreRaw,
     sessionTableName,
     sessionCookieName: env.SESSION_COOKIE_NAME?.trim() || 'finsight_session',
@@ -117,6 +164,9 @@ export function parseServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
     sessionTtlSeconds: refreshTokenDays * 24 * 60 * 60,
     sessionRefreshAheadSeconds: integer(env, 'SESSION_REFRESH_AHEAD_SECONDS', 60, 0, 600),
     awsRegion: env.AWS_REGION?.trim() || cognitoRegion,
+    webLogRoleArn,
+    webLogGroup,
+    webLogStream,
   };
 }
 

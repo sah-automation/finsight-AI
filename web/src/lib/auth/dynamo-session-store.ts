@@ -15,6 +15,9 @@ function toItem(record: SessionRecord): Record<string, unknown> {
   return {
     session_id: record.id,
     username: record.username,
+    company_id: record.companyId,
+    role: record.role,
+    user_id: record.userId,
     access_token: record.accessToken,
     id_token: record.idToken,
     refresh_token: record.refreshToken,
@@ -27,6 +30,9 @@ function toItem(record: SessionRecord): Record<string, unknown> {
 function toRecord(item: Record<string, unknown>): SessionRecord | null {
   const id = item.session_id;
   const username = item.username;
+  const companyId = item.company_id;
+  const role = item.role;
+  const userId = item.user_id;
   const accessToken = item.access_token;
   const idToken = item.id_token;
   const refreshToken = item.refresh_token;
@@ -48,6 +54,9 @@ function toRecord(item: Record<string, unknown>): SessionRecord | null {
   return {
     id,
     username,
+    companyId: typeof companyId === 'string' ? companyId : undefined,
+    role: typeof role === 'string' ? role : undefined,
+    userId: typeof userId === 'string' ? userId : undefined,
     accessToken,
     idToken,
     refreshToken,

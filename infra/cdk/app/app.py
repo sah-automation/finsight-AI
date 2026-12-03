@@ -22,6 +22,7 @@ from stacks.messaging import MessagingStack
 from stacks.network import NetworkStack
 from stacks.observability import ObservabilityStack
 from stacks.step_functions import StepFunctionsStack
+from stacks.web_logging import WebLoggingStack
 
 CDK_ROOT = Path(__file__).resolve().parent.parent
 
@@ -117,6 +118,14 @@ def main() -> None:
     observability = ObservabilityStack(
         app, f'FinSight-{env_name}-Observability', env=env, env_name=env_name
     )
+    if isinstance(env_config, dict) and isinstance(env_config.get('web_logging'), dict):
+        WebLoggingStack(
+            app,
+            f'FinSight-{env_name}-WebLogging',
+            env=env,
+            env_name=env_name,
+            env_config=env_config,
+        )
     ComputeStack(
         app,
         f'FinSight-{env_name}-Compute',
