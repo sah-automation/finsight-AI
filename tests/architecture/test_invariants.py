@@ -401,11 +401,6 @@ OVERSIZED_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
         'owner': 'adapters',
         'removal_condition': 'Extract token aggregation helper when contract tests cover aggregation.',
     },
-    'entrypoints/api/app.py::create_app': {
-        'reason': 'Application factory wires all routers, middleware, and OpenAPI customizations.',
-        'owner': 'entrypoints',
-        'removal_condition': 'Split router wiring into a separate module when factory exceeds 40 lines.',
-    },
 }
 # Private helpers currently above the 60-line ratchet. Entries are removed as
 # the ratchet shrinks toward the 30-line target tracked in #185.
