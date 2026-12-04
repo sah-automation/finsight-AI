@@ -4,6 +4,10 @@
 
 Accepted
 
+Amended by [ADR-0016](0016-split-admin-roles.md): `system_admin` is split into
+`company_admin` (a company role, in the `Role` enum) and `platform_admin` (not
+a company role). The four-roles-one-vocabulary principle below still holds.
+
 ## Context
 
 The repository used three incompatible role vocabularies:
