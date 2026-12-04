@@ -59,16 +59,7 @@ def create_app() -> FastAPI:
     _initialise_logging(config)
 
     container = build_container(config)
-
-    switches = getattr(config, 'switches', None)
-    if switches is not None and hasattr(switches, 'model_dump'):
-        values = switches.model_dump()
-    elif isinstance(switches, dict):
-        values = dict(switches)
-    else:
-        values = {}
-    set_switch_values(values)
-    logging.getLogger(__name__).info('Active switch values: %s', values, extra={'switches': values})
+    _apply_switch_values(config)
 
     providers.init(container)
 
@@ -84,6 +75,19 @@ def create_app() -> FastAPI:
     _install_chart_openapi_schema(app, config)
     _install_cost_openapi_schema(app, config)
     return app
+
+
+def _apply_switch_values(config: Any) -> None:
+    """Publish the configured switch values for runtime reads."""
+    switches = getattr(config, 'switches', None)
+    if switches is not None and hasattr(switches, 'model_dump'):
+        values = switches.model_dump()
+    elif isinstance(switches, dict):
+        values = dict(switches)
+    else:
+        values = {}
+    set_switch_values(values)
+    logging.getLogger(__name__).info('Active switch values: %s', values, extra={'switches': values})
 
 
 def _install_app_wiring(app: FastAPI, container: Any) -> None:
