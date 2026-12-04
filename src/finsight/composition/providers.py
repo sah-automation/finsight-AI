@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 from finsight.application.ask_question import AskQuestion
 from finsight.application.ingest_document.upload_document import UploadDocument
-from finsight.application.onboarding import OnboardingUseCase
 from finsight.application.source_viewer import SourceViewer
 
 if TYPE_CHECKING:
@@ -16,8 +15,8 @@ if TYPE_CHECKING:
 # The documents, threads and feedback surfaces do not yet have dedicated
 # application use-case classes (see Candidate 4 out-of-scope notes). Their
 # providers therefore expose the wired collaborator as ``Any`` until those
-# classes exist; ``ask``, ``upload``, ``onboarding`` and ``source_viewer``
-# return their concrete use-case types.
+# classes exist; ``ask``, ``upload`` and ``source_viewer`` return their
+# concrete use-case types.
 DocumentsUseCase = Any
 ThreadsUseCase = Any
 FeedbackUseCase = Any
@@ -32,7 +31,7 @@ _container: Any = None
 # Use cases the app cannot serve without. ``threads`` and ``feedback`` are not
 # wired in the container yet (no application use-case classes exist), so they
 # are resolved on demand and raise ProviderError when a caller needs them.
-_STARTUP_USE_CASES = ('ask', 'upload', 'documents', 'onboarding', 'source_viewer')
+_STARTUP_USE_CASES = ('ask', 'upload', 'documents', 'source_viewer')
 
 
 def init(container: CompositionContainer) -> None:
@@ -99,11 +98,6 @@ def get_documents_use_case() -> DocumentsUseCase:
     return cast('DocumentsUseCase', _resolve_use_case('documents'))
 
 
-def get_onboarding_use_case() -> OnboardingUseCase:
-    """Return the wired onboarding use case."""
-    return cast('OnboardingUseCase', _resolve_use_case('onboarding'))
-
-
 def get_source_viewer_use_case() -> SourceViewer:
     """Return the wired source-viewer use case."""
     return cast('SourceViewer', _resolve_use_case('source_viewer'))
@@ -126,7 +120,6 @@ __all__ = [
     'get_ask_use_case',
     'get_documents_use_case',
     'get_feedback_use_case',
-    'get_onboarding_use_case',
     'get_source_viewer_use_case',
     'get_threads_use_case',
     'get_upload_use_case',
