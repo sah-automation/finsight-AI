@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from datetime import datetime
+
     from finsight.core.types import CompanyId, Role, UserId
     from finsight.domain.entities.user import User, UserStatus
 
