@@ -10,7 +10,7 @@ name: CI Pipeline
     inputs:
       ref:
         description: 'Branch to run on'
-        required: 'true'
+        required: true
         type: string
 
 env:
