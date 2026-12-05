@@ -24,6 +24,7 @@
     "@aws-sdk/lib-dynamodb": "3.1160.0",
     "@smithy/core": "3.38.0",
     "@smithy/signature-v4": "5.7.5",
+    "@vercel/analytics": "^2.0.1",
     "amazon-cognito-identity-js": "6.3.22",
     "lucide-react": "1.65.0",
     "next": "16.4.6",
