@@ -241,6 +241,13 @@ class ComputeStack(Stack):
             integration=integration,
             # No authorizer for public health check
         )
+        # Public readiness endpoint (no authorizer)
+        self.http_api.add_routes(
+            path='/ready',
+            methods=[apigatewayv2.HttpMethod.GET],
+            integration=integration,
+            # No authorizer for public readiness check
+        )
         # All other routes require JWT authorization
         self.http_api.add_routes(
             path='/{proxy+}',

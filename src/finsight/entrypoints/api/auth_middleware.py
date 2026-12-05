@@ -37,6 +37,12 @@ from finsight.core.security.jwt_verifier import (
 _AUTHORIZATION_HEADER = 'authorization'
 _BEARER_PREFIX = 'Bearer '
 
+# Paths that are publicly accessible and don't require authentication
+_PUBLIC_PATHS = {
+    '/health',
+    '/ready',
+}
+
 
 def _environment(config: Any) -> str:
     app = getattr(config, 'app', None)
@@ -113,6 +119,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
     through to header-based identity (development/test)."""
 
     async def dispatch(self, request: Any, call_next: Any) -> Response:
+        # Skip authentication for public endpoints
+        if request.url.path in _PUBLIC_PATHS:
+            return cast('Response', await call_next(request))
+
         token = _bearer_token(request)
         if token is not None:
             try:
