@@ -132,9 +132,9 @@ def test_roles_with_kpi_view_can_read_catalogue(api: Any, role: str) -> None:
     assert response.status_code == 200
 
 
-def test_system_admin_is_denied(api: Any) -> None:
+def test_company_admin_is_denied(api: Any) -> None:
     client, _ = api
-    response = client.get('/charts', headers={'x-company-id': COMPANY, 'x-role': 'system_admin'})
+    response = client.get('/charts', headers={'x-company-id': COMPANY, 'x-role': 'company_admin'})
     assert response.status_code == 403
 
 

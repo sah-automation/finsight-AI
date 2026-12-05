@@ -26,7 +26,7 @@ def test_document_purge_role_action_allows_purge() -> None:
 
 @pytest.mark.parametrize(
     'role',
-    ['audit_compliance', 'executive_leadership', 'system_admin'],
+    ['audit_compliance', 'executive_leadership', 'company_admin'],
 )
 def test_roles_without_document_purge_are_denied(role: str) -> None:
     assert documents._purge_allowed(role) is False

@@ -7,14 +7,18 @@ with environment variable substitution.
 from __future__ import annotations
 
 import os
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, cast
 
+from dotenv import load_dotenv
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from finsight.core.config.models import Config
 from finsight.core.config.loader import ConfigLoader
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from finsight.core.config.models import Config
 
 
 class PlatformCLISettings(BaseSettings):
@@ -78,29 +82,15 @@ class PlatformCLISettings(BaseSettings):
     PROFILE_EMAIL_SOURCE_ADDRESS: str = 'noreply@example.com'
 
 
-def load_platform_config(env_file: str | Path | None = None) -> Config:
-    """Load the full Config object using the existing ConfigLoader with .env overrides.
-
-    Args:
-        env_file: Optional path to .env file. Defaults to .env in cwd.
-
-    Returns:
-        A fully populated Config object compatible with the composition root.
-    """
-    # Load .env file and set environment variables
+def _load_dotenv(env_file: str | Path | None) -> None:
     if env_file is not None:
-        from dotenv import load_dotenv
-
         load_dotenv(dotenv_path=env_file, override=True)
     else:
-        from dotenv import load_dotenv
-
         load_dotenv(override=True)
 
-    settings = PlatformCLISettings()  # type: ignore[call-arg]
 
-    # Set environment variables that the ConfigLoader expects
-    env_vars = {
+def _build_env_vars(settings: PlatformCLISettings) -> dict[str, str]:
+    return {
         'VECTOR_DB_HOST': settings.VECTOR_DB_HOST,
         'VECTOR_DB_PORT': str(settings.VECTOR_DB_PORT),
         'VECTOR_DB_NAME': settings.VECTOR_DB_NAME,
@@ -125,17 +115,25 @@ def load_platform_config(env_file: str | Path | None = None) -> Config:
         'OTLP_ENDPOINT': settings.OTLP_ENDPOINT,
         'PROFILE_EMAIL_SOURCE_ADDRESS': settings.PROFILE_EMAIL_SOURCE_ADDRESS,
         'SOURCE_VIEWER_SIGNING_KEY': settings.SOURCE_VIEWER_SIGNING_KEY,
-        'ENVIRONMENT': settings.ENVIRONMENT,
     }
 
-    for key, value in env_vars.items():
-        if value is not None and value != '':
+
+def load_platform_config(env_file: str | Path | None = None) -> Config:
+    """Load Config using ConfigLoader with .env overrides.
+
+    Existing process environment wins over PlatformCLISettings defaults so test
+    runs (ENVIRONMENT=test) are not forced into development mode.
+    """
+    _load_dotenv(env_file)
+    settings = PlatformCLISettings()
+
+    for key, value in _build_env_vars(settings).items():
+        if value and key not in os.environ:
             os.environ[key] = value
 
-    # Use the existing ConfigLoader
-    loader = ConfigLoader()
-    config = loader.load(settings.ENVIRONMENT)
-    return config
+    environment = os.environ.get('ENVIRONMENT') or settings.ENVIRONMENT
+    os.environ.setdefault('ENVIRONMENT', environment)
+    return cast('Config', ConfigLoader().load(environment))
 
 
 # Re-export for convenience

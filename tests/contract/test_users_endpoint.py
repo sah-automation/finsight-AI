@@ -21,8 +21,8 @@ pytestmark = pytest.mark.contract
 
 COMPANY = '7e1a0000-0000-4000-8000-000000000001'
 USER = '8e1a0000-0000-4000-8000-000000000001'
-# System Admin role has manage_users permission
-HEADERS_ADMIN = {'x-company-id': COMPANY, 'x-user-id': USER, 'x-role': 'system_admin'}
+# Company Admin role has manage_users permission
+HEADERS_ADMIN = {'x-company-id': COMPANY, 'x-user-id': USER, 'x-role': 'company_admin'}
 # Other roles should be forbidden
 HEADERS_EXECUTIVE = {'x-company-id': COMPANY, 'x-user-id': USER, 'x-role': 'executive_leadership'}
 HEADERS_FINANCE = {
@@ -37,7 +37,7 @@ OTHER_USER = '8e1a0000-0000-4000-8000-000000000002'
 HEADERS_OTHER_ADMIN = {
     'x-company-id': OTHER_COMPANY,
     'x-user-id': OTHER_USER,
-    'x-role': 'system_admin',
+    'x-role': 'company_admin',
 }
 
 
@@ -183,7 +183,7 @@ def _make_user(
     user_id: str = 'user-1',
     company_id: str = COMPANY,
     email: str = 'test@example.com',
-    role: str = 'system_admin',
+    role: str = 'company_admin',
     mfa_status: MfaStatus = MfaStatus.NOT_SET_UP,
     status: UserStatus = UserStatus.INVITED,
 ) -> User:
@@ -213,7 +213,7 @@ def test_list_users_returns_empty_when_no_users(monkeypatch: pytest.MonkeyPatch)
         'executive_leadership': 3,
         'corporate_finance_planners': 3,
         'audit_compliance': 2,
-        'system_admin': 2,
+        'company_admin': 2,
     }
     reset_config()
 
@@ -221,7 +221,7 @@ def test_list_users_returns_empty_when_no_users(monkeypatch: pytest.MonkeyPatch)
 def test_list_users_returns_users_with_correct_fields(monkeypatch: pytest.MonkeyPatch) -> None:
     # Use the same user ID as in HEADERS_ADMIN for the current user test
     current_user_id = '8e1a0000-0000-4000-8000-000000000001'
-    user1 = _make_user(current_user_id, email='alice@example.com', role='system_admin')
+    user1 = _make_user(current_user_id, email='alice@example.com', role='company_admin')
     user2 = _make_user('user-2', email='bob@example.com', role='executive_leadership')
     repo = _FakeUserRepository([user1, user2])
     client = _client(monkeypatch, repo)
@@ -237,8 +237,8 @@ def test_list_users_returns_users_with_correct_fields(monkeypatch: pytest.Monkey
     # Check first user (current user)
     alice = next(item for item in body['items'] if item['email'] == 'alice@example.com')
     assert alice['user_id'] == current_user_id
-    assert alice['role'] == 'system_admin'
-    assert alice['role_name'] == 'System Admin'
+    assert alice['role'] == 'company_admin'
+    assert alice['role_name'] == 'Company Admin'
     assert alice['mfa_status'] == 'not_set_up'
     assert alice['status'] == 'invited'
     assert alice['is_current_user'] is True  # Matches x-user-id header
@@ -334,7 +334,7 @@ def test_invite_user_at_role_limit_returns_409(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_invite_user_duplicate_email_returns_409(monkeypatch: pytest.MonkeyPatch) -> None:
-    user = _make_user('user-1', email='existing@example.com', role='system_admin')
+    user = _make_user('user-1', email='existing@example.com', role='company_admin')
     repo = _FakeUserRepository([user])
     client = _client(monkeypatch, repo)
 
@@ -372,20 +372,20 @@ def test_update_user_role_returns_200(monkeypatch: pytest.MonkeyPatch) -> None:
 
     response = client.patch(
         '/users/user-1',
-        json={'role': 'system_admin'},
+        json={'role': 'company_admin'},
         headers=HEADERS_ADMIN,
     )
 
     assert response.status_code == 200
     body = response.json()
-    assert body['role'] == 'system_admin'
-    assert body['role_name'] == 'System Admin'
+    assert body['role'] == 'company_admin'
+    assert body['role_name'] == 'Company Admin'
     assert body['email'] == 'alice@example.com'
     reset_config()
 
 
 def test_update_user_email_returns_200(monkeypatch: pytest.MonkeyPatch) -> None:
-    user = _make_user('user-1', email='alice@example.com', role='system_admin')
+    user = _make_user('user-1', email='alice@example.com', role='company_admin')
     repo = _FakeUserRepository([user])
     client = _client(monkeypatch, repo)
 
@@ -398,7 +398,7 @@ def test_update_user_email_returns_200(monkeypatch: pytest.MonkeyPatch) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body['email'] == 'alice.new@example.com'
-    assert body['role'] == 'system_admin'
+    assert body['role'] == 'company_admin'
     reset_config()
 
 
@@ -407,7 +407,7 @@ def test_update_user_nonexistent_returns_404(monkeypatch: pytest.MonkeyPatch) ->
 
     response = client.patch(
         '/users/nonexistent',
-        json={'role': 'system_admin'},
+        json={'role': 'company_admin'},
         headers=HEADERS_ADMIN,
     )
 
@@ -418,7 +418,7 @@ def test_update_user_nonexistent_returns_404(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_update_user_email_conflict_returns_409(monkeypatch: pytest.MonkeyPatch) -> None:
-    user1 = _make_user('user-1', email='alice@example.com', role='system_admin')
+    user1 = _make_user('user-1', email='alice@example.com', role='company_admin')
     user2 = _make_user('user-2', email='bob@example.com', role='executive_leadership')
     repo = _FakeUserRepository([user1, user2])
     client = _client(monkeypatch, repo)
@@ -441,8 +441,8 @@ def test_update_user_role_limit_returns_409(monkeypatch: pytest.MonkeyPatch) -> 
         _make_user(f'user-{i}', email=f'exec{i}@example.com', role='executive_leadership')
         for i in range(3)
     ]
-    # Add one system_admin user to promote
-    users_list.append(_make_user('user-3', email='admin@example.com', role='system_admin'))
+    # Add one company_admin user to promote
+    users_list.append(_make_user('user-3', email='admin@example.com', role='company_admin'))
     repo = _FakeUserRepository(users_list)
     client = _client(monkeypatch, repo)
 
@@ -509,7 +509,7 @@ def test_reactivate_is_company_scoped(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_deactivate_self_returns_409(monkeypatch: pytest.MonkeyPatch) -> None:
-    user = _make_user(USER, email='admin@example.com', role='system_admin')
+    user = _make_user(USER, email='admin@example.com', role='company_admin')
     repo = _FakeUserRepository([user])
     client = _client(monkeypatch, repo)
 
@@ -532,8 +532,8 @@ def test_deactivate_nonexistent_returns_404(monkeypatch: pytest.MonkeyPatch) -> 
     reset_config()
 
 
-def test_reset_mfa_returns_200_for_system_admin(monkeypatch: pytest.MonkeyPatch) -> None:
-    user = _make_user('user-1', email='admin@example.com', role='system_admin')
+def test_reset_mfa_returns_200_for_company_admin(monkeypatch: pytest.MonkeyPatch) -> None:
+    user = _make_user('user-1', email='admin@example.com', role='company_admin')
     repo = _FakeUserRepository([user])
     client = _client(monkeypatch, repo)
 
@@ -676,7 +676,7 @@ def test_non_admin_forbidden(monkeypatch: pytest.MonkeyPatch) -> None:
         )
         assert response.status_code == 403, f'POST should be forbidden for {headers}'
 
-        response = client.patch('/users/user-1', json={'role': 'system_admin'}, headers=headers)
+        response = client.patch('/users/user-1', json={'role': 'company_admin'}, headers=headers)
         assert response.status_code == 403, f'PATCH should be forbidden for {headers}'
 
         response = client.delete('/users/user-1', headers=headers)

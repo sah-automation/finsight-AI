@@ -40,13 +40,13 @@ CITATION_ID = 'citation-123'  # no dots, so the citation step continues
 
 HEADERS = {'x-company-id': COMPANY, 'x-role': 'corporate_finance_planners'}
 OTHER_HEADERS = {'x-company-id': OTHER_COMPANY, 'x-role': 'corporate_finance_planners'}
-ADMIN_HEADERS = {'x-company-id': COMPANY, 'x-role': 'system_admin'}
+ADMIN_HEADERS = {'x-company-id': COMPANY, 'x-role': 'company_admin'}
 
 SOURCE_PATH = f'/documents/{DOCUMENT_ID}/citations/{CITATION_ID}/source'
 ORIGINAL_PATH = f'{SOURCE_PATH}/original'
 
 # Role matrix used by the real AuthorizeStep: planners may read/view_original
-# invoices; system_admin is denied financial content by the step itself.
+# invoices; company_admin is denied financial content by the step itself.
 _PERMISSIONS_MATRIX = {
     'corporate_finance_planners': {
         'categories': {'invoice': ['read', 'view_original']},
@@ -182,7 +182,7 @@ def test_company_scope_enforcement_other_company(app: FastAPI) -> None:
     assert response.json() == {'status': 'not_available'}
 
 
-def test_system_admin_denied(app: FastAPI) -> None:
+def test_company_admin_denied(app: FastAPI) -> None:
     """System admin is denied financial content (no leakage)."""
     with TestClient(app) as client:
         response = client.get(SOURCE_PATH, headers=ADMIN_HEADERS)

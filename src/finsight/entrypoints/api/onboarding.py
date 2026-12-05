@@ -52,7 +52,7 @@ _USE_CASE_KEYS = (
 _PAYLOAD_KEYS = ('request', 'payload', 'body', 'data', 'command', 'input', 'onboarding_input')
 
 
-def _is_system_admin(value: Any) -> bool:
+def _is_company_admin(value: Any) -> bool:
     if value is None:
         return False
     if hasattr(value, 'role') and not isinstance(value, (str, Role, dict)):
@@ -60,14 +60,14 @@ def _is_system_admin(value: Any) -> bool:
     if hasattr(value, 'value'):
         value = value.value
     if isinstance(value, (list, tuple, set)):
-        return any(_is_system_admin(item) for item in value)
+        return any(_is_company_admin(item) for item in value)
     if isinstance(value, dict):
         for key in ('role', 'role_id', 'roleId', 'roles'):
             if key in value:
-                return _is_system_admin(value.get(key))
+                return _is_company_admin(value.get(key))
         return False
     text = str(value).strip().lower().replace(' ', '_').replace('-', '_')
-    return text == 'system_admin'
+    return text == 'company_admin'
 
 
 async def _resolve_use_case(
@@ -194,8 +194,8 @@ __all__ = [
     '_as_response',
     '_flatten',
     '_get',
+    '_is_company_admin',
     '_is_context',
-    '_is_system_admin',
     '_is_use_case',
     '_resolve_use_case',
     '_run_use_case',
@@ -311,8 +311,8 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
     if role_candidate is None and 'role' in data:
         role_candidate = data.pop('role', None)
 
-    # Enforce System Admin authorization.
-    if not _is_system_admin(role_candidate):
+    # Enforce Company Admin authorization.
+    if not _is_company_admin(role_candidate):
         raise _ForbiddenError()
 
     request_key = _get(data, 'request_key', 'request_id', 'idempotency_key')
@@ -337,7 +337,7 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
 
 
 def onboarding(*args: Any, **kwargs: Any) -> Any:
-    """Run an onboarding request (System Admin only).
+    """Run an onboarding request (Company Admin only).
 
     Works both synchronously outside an event loop and as an awaitable
     when called from within a running event loop.
@@ -363,7 +363,7 @@ submit_onboarding = onboarding
 create_company_onboarding = onboarding
 create_company_endpoint = onboarding
 onboard_admin = onboarding
-system_admin_onboard = onboarding
+company_admin_onboard = onboarding
 
 
 async def health() -> dict[str, str]:
@@ -377,6 +377,7 @@ async def http_onboard(payload: Any = Body(default=None), context: Any = None) -
 __all__ = [
     '_Response',
     '_handle',
+    'company_admin_onboard',
     'create_company_endpoint',
     'create_company_onboarding',
     'handle_onboarding',
@@ -390,7 +391,6 @@ __all__ = [
     'onboarding_endpoint',
     'run_onboarding',
     'submit_onboarding',
-    'system_admin_onboard',
 ]
 
 

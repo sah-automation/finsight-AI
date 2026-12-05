@@ -234,6 +234,14 @@ ignore = [
 "src/finsight/composition/upload.py" = [
     "ANN401", "ANN002", "ANN003", "PLC0415",
 ]
+
+# Platform CLI is local operator tooling (Typer commands / env bootstrap).
+"src/finsight/platform/*.py" = [
+    "ANN401", "BLE001", "PLC0415", "PLR0913", "PLR0917",
+]
+"src/finsight/platform/commands/*.py" = [
+    "ANN401", "BLE001", "PLC0415", "PLR0913", "PLR0917",
+]
 "src/finsight/composition/container.py" = [
     "ANN401", "ANN002", "ANN003", "ARG005", "B009", "BLE001",
     "E501", "F401", "I001", "N806", "PLC0415", "PLR0912", "PLR0913",
@@ -506,6 +514,12 @@ name = "Application must not import the composition root"
 type = "forbidden"
 source_modules = ["finsight.application"]
 forbidden_modules = ["finsight.composition"]
+
+[[tool.importlinter.contracts]]
+name = "Platform must not import entrypoints"
+type = "forbidden"
+source_modules = ["finsight.platform"]
+forbidden_modules = ["finsight.entrypoints"]
 
 [[tool.importlinter.contracts]]
 name = "Adapters must not import outer layers"

@@ -27,12 +27,12 @@ ROLE_NAMES: dict[str, str] = {
     'executive_leadership': 'Executive Leadership',
     'corporate_finance_planners': 'Corporate Finance & Planners',
     'audit_compliance': 'Audit & Compliance',
-    'system_admin': 'System Admin',
+    'company_admin': 'Company Admin',
 }
 
 # Roles eligible for MFA reset (from permissions.yaml / spec)
 MFA_RESET_ELIGIBLE_ROLES: set[str] = {
-    'system_admin',
+    'company_admin',
     'executive_leadership',
 }
 
@@ -45,7 +45,7 @@ def _get_valid_roles(config: Any) -> set[str]:
             'executive_leadership',
             'corporate_finance_planners',
             'audit_compliance',
-            'system_admin',
+            'company_admin',
         }
     roles = getattr(access_config, 'roles', None)
     if roles is None:
@@ -53,7 +53,7 @@ def _get_valid_roles(config: Any) -> set[str]:
             'executive_leadership',
             'corporate_finance_planners',
             'audit_compliance',
-            'system_admin',
+            'company_admin',
         }
     return set(roles)
 
@@ -103,7 +103,7 @@ def _get_seat_limits(config: Any) -> tuple[int, dict[str, int]]:
             'executive_leadership': 3,
             'corporate_finance_planners': 3,
             'audit_compliance': 2,
-            'system_admin': 2,
+            'company_admin': 2,
         },
     )
     return seat_limit, role_limits
@@ -238,7 +238,7 @@ def _check_mfa_reset_eligible(user_role: str) -> None:
     if user_role not in MFA_RESET_ELIGIBLE_ROLES:
         raise HTTPException(
             status_code=409,
-            detail='MFA reset only applies to System Admin and Executive Leadership roles.',
+            detail='MFA reset only applies to Company Admin and Executive Leadership roles.',
         )
 
 

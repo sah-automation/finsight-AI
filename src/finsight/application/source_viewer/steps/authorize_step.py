@@ -17,7 +17,7 @@ _ROLE_KEYS = (
     'executive_leadership',
     'corporate_finance_planners',
     'audit_compliance',
-    'system_admin',
+    'company_admin',
 )
 
 
@@ -93,8 +93,8 @@ class AuthorizeStep:
         self, role_raw: Any, permissions: Any, access_scope: Any, category: Any
     ) -> bool:
         role_text = self._role_text(role_raw)
-        # System admin should not read financial content.
-        if role_text == 'system_admin':
+        # Company admin should not read financial content.
+        if role_text == 'company_admin':
             return False
 
         scope_list = _as_list(access_scope)
@@ -166,7 +166,7 @@ class AuthorizeStep:
         if category is None:
             return False
         role_text = str(getattr(role_raw, 'value', role_raw) or '')
-        if role_text == 'system_admin':
+        if role_text == 'company_admin':
             return False
         cat_text = self._category_text(category)
         if isinstance(permissions, dict):

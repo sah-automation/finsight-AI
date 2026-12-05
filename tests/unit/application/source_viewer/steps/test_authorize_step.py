@@ -11,13 +11,13 @@ def _step(permission_policy=None) -> AuthorizeStep:
     return AuthorizeStep(permission_policy=permission_policy)
 
 
-def test_system_admin_denied_with_matrix() -> None:
+def test_company_admin_denied_with_matrix() -> None:
     matrix = {
-        'system_admin': {'categories': {}, 'role_actions': []},
+        'company_admin': {'categories': {}, 'role_actions': []},
     }
     step = _step(matrix)
     ctx = SourceViewerContext(
-        role='system_admin', permissions=None, access_scope=['financial'], category='financial'
+        role='company_admin', permissions=None, access_scope=['financial'], category='financial'
     )
     result = asyncio.run(step.run(ctx))
     assert result.kind == 'not_available'
@@ -134,7 +134,7 @@ def test_denial_returns_not_available_not_exception() -> None:
     }
     step = _step(matrix)
     ctx = SourceViewerContext(
-        role='system_admin', permissions=None, access_scope=['financial'], category='financial'
+        role='company_admin', permissions=None, access_scope=['financial'], category='financial'
     )
     result = asyncio.run(step.run(ctx))
     assert isinstance(result, StepResult)

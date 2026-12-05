@@ -320,7 +320,7 @@ def test_missing_kpi_view_is_denied_before_data_access(api: Any) -> None:
     client, _, repository = api
 
     response = client.get(
-        '/charts/revenue_trend', headers={'x-company-id': COMPANY, 'x-role': 'system_admin'}
+        '/charts/revenue_trend', headers={'x-company-id': COMPANY, 'x-role': 'company_admin'}
     )
 
     assert response.status_code == 403
@@ -411,7 +411,7 @@ def test_asgi_identity_overrides_dev_headers(api: Any, monkeypatch: pytest.Monke
 
     client.get(
         '/charts/revenue_trend',
-        headers={'x-company-id': 'header-company', 'x-role': 'system_admin'},
+        headers={'x-company-id': 'header-company', 'x-role': 'company_admin'},
     )
 
     assert repository.company_id == 'scope-company'
