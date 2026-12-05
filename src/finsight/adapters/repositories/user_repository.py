@@ -566,7 +566,7 @@ class UserRepository(UserRepositoryPort, BaseRepository):
         company_id: CompanyId,
         user_id: UserId,
         invitation_code: str | None,
-        invitation_expires_at: str | None,
+        invitation_expires_at: datetime | None,
     ) -> User | None:
         """Update a user's invitation code and expiry."""
         if self._session is None:

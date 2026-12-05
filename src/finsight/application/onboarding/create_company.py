@@ -291,11 +291,11 @@ class CreateCompany:
             invitation_code = secrets.token_hex(16)  # 32 hex chars
             # 7-day expiry
             expires_at = datetime.now(UTC) + timedelta(days=7)
-            invitation_expires_at = expires_at.isoformat()
+            # invitation_expires_at as datetime object
             # Store invitation code and expiry on the user
             await _await(
                 self._user_repository.update_invitation_code(
-                    company_id, user_id, invitation_code, invitation_expires_at
+                    company_id, user_id, invitation_code, expires_at
                 )
             )
 
