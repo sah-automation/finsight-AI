@@ -4793,7 +4793,11 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Conflict - MFA reset only applies to System Admin and Executive Leadership roles */
+<<<<<<< HEAD
+            /** @description Conflict - MFA reset only applies to Company Admin and Executive Leadership roles */
+=======
+            /** @description Conflict - MFA reset only applies to Company Admin and Executive Leadership roles */
+>>>>>>> 39b7118 (fix(auth): allow public access to /health and /ready endpoints for smoke tests)
             409: {
                 headers: {
                     [name: string]: unknown;

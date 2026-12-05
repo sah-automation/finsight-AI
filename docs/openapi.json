@@ -2265,7 +2265,11 @@
             "description": "User not found"
           },
           "409": {
-            "description": "Conflict - MFA reset only applies to System Admin and Executive Leadership roles"
+<<<<<<< HEAD
+            "description": "Conflict - MFA reset only applies to Company Admin and Executive Leadership roles"
+=======
+            "description": "Conflict - MFA reset only applies to Company Admin and Executive Leadership roles"
+>>>>>>> 39b7118 (fix(auth): allow public access to /health and /ready endpoints for smoke tests)
           },
           "422": {
             "description": "Validation Error",
