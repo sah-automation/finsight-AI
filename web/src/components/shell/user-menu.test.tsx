@@ -8,8 +8,8 @@ const USER = {
   company_name: 'Acme',
   company_display_name: 'Acme',
   user_id: 'user-1',
-  role: 'system_admin',
-  role_id: 'system_admin',
+  role: 'company_admin',
+  role_id: 'company_admin',
   role_name: null,
   permissions: ['manage_settings'],
   permission_actions: ['manage_settings'],
@@ -23,7 +23,7 @@ describe('UserMenu', () => {
     render(<UserMenu user={USER as never} />);
 
     expect(screen.getAllByText('Acme').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('System Admin').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Company Admin').length).toBeGreaterThan(0);
     const form = screen.getByRole('button', { name: 'Sign out' }).closest('form');
     expect(form).toHaveAttribute('action', '/api/auth/sign-out');
     expect(form).toHaveAttribute('method', 'post');

@@ -147,16 +147,16 @@ const USER = USER_BASE as never;
 
 const PERMISSIONS = ['read', 'upload', 'dashboard_view', 'kpi_view', 'chart_export'];
 
-const SYSADMIN = {
+const COMPANY_ADMIN = {
   ...USER_BASE,
-  role: 'system_admin',
-  role_id: 'system_admin',
-  role_name: 'System Admin',
+  role: 'company_admin',
+  role_id: 'company_admin',
+  role_name: 'Company Admin',
   permissions: ['read', 'manage_users', 'view_audit_log', 'view_cost', 'manage_settings'],
   actions: ['read', 'manage_users', 'view_audit_log', 'view_cost', 'manage_settings'],
 } as never;
 
-const SYSADMIN_PERMISSIONS = [
+const COMPANY_ADMIN_PERMISSIONS = [
   'read',
   'manage_users',
   'view_audit_log',
@@ -393,7 +393,7 @@ describe('settings screen accessibility (vitest-axe)', () => {
     for (const pane of panes) {
       window.location.hash = `#${pane}`;
       window.dispatchEvent(new HashChangeEvent('hashchange'));
-      const view = render(<SettingsScreen user={SYSADMIN} permissions={SYSADMIN_PERMISSIONS} />);
+      const view = render(<SettingsScreen user={COMPANY_ADMIN} permissions={COMPANY_ADMIN_PERMISSIONS} />);
       await waitFor(() => expect(screen.getByRole('navigation', { name: 'Settings sections' })).toBeInTheDocument());
       await expectNoSeriousViolations(view.container);
       view.unmount();

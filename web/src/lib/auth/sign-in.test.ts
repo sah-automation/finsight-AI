@@ -14,9 +14,9 @@ function user(permissions: string[]): CurrentUser {
     company_id: 'company-1',
     company_name: 'Acme',
     company_display_name: 'Acme',
-    role: 'system_admin',
-    role_id: 'system_admin',
-    role_name: 'System Admin',
+    role: 'company_admin',
+    role_id: 'company_admin',
+    role_name: 'Company Admin',
     permissions,
     category_permissions: {},
   };

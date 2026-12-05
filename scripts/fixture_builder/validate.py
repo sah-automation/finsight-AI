@@ -33,7 +33,7 @@ ROLES = (
     'executive_leadership',
     'corporate_finance_planners',
     'audit_compliance',
-    'system_admin',
+    'company_admin',
 )
 
 COMPANIES = ('company-a', 'company-b', 'both')

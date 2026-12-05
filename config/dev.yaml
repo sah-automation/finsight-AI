@@ -84,7 +84,7 @@ access:
     executive_leadership: 5
     corporate_finance_planners: 5
     audit_compliance: 4
-    system_admin: 4
+    company_admin: 4
 
 observability:
   log_level: "DEBUG"

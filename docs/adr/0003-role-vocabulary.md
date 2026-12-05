@@ -28,7 +28,7 @@ requirement document disagreed.
 
 The newer business roles also encode different semantics: Executive Leadership
 approves decisions, Corporate Finance & Planners creates and uploads, Audit &
-Compliance is read-only across all categories, and System Admin manages settings
+Compliance is read-only across all categories, and Company Admin manages settings
 without access to financial content. Renaming `approver` to `finance_manager`
 would have made the wrong role responsible for approvals.
 
@@ -39,7 +39,7 @@ Use the four business role IDs from the config switch guide (5.29) everywhere:
 - `executive_leadership`
 - `corporate_finance_planners`
 - `audit_compliance`
-- `system_admin`
+- `company_admin`
 
 Retire `admin`, `analyst`, `viewer`, `approver`, and `finance_manager`. No
 aliases or mappings are kept, because no production data exists.
@@ -47,7 +47,7 @@ aliases or mappings are kept, because no production data exists.
 `config/permissions.yaml` holds the role/action/category matrix. Every role
 lists every category explicitly. There is no default fallback: an unknown role
 is denied. `delete` is not granted to any pilot role until a retention policy
-exists. System Admin uses `configure` on content categories because there is no
+exists. Company Admin uses `configure` on content categories because there is no
 separate settings category, and never gets `read` on financial content.
 
 This ADR settles the vocabulary only. `config/permissions.yaml` still has no

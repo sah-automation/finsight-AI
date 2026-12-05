@@ -20,7 +20,7 @@ const USER = {
   company_id: 'company-1',
   company_name: 'Acme',
   user_id: 'user-1',
-  role: 'system_admin',
+  role: 'company_admin',
 } as never;
 
 const PROFILE = {
@@ -28,8 +28,8 @@ const PROFILE = {
   name: '',
   email: 'old@example.com',
   company_name: 'Acme',
-  role: 'system_admin',
-  role_name: 'System Admin',
+  role: 'company_admin',
+  role_name: 'Company Admin',
   photo_url: null,
   email_pending: false,
 };

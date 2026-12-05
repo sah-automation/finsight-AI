@@ -42,7 +42,7 @@ questions:
     question: "What was total net revenue in FY2025?"
     category: financials
     difficulty: easy
-    role: system_admin
+    role: company_admin
     company: company-a
     expected:
       answer: null
@@ -50,5 +50,5 @@ questions:
       citations: []
       insufficient_data: false
       access_denied: true
-    tags: [access, denied, system_admin]
-    notes: "system_admin has configure-only rights on financials, never read."
+    tags: [access, denied, company_admin]
+    notes: "company_admin has configure-only rights on financials, never read."

@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: messages.permission.denied };
 /** Maps backend role_id to prototype role key for deny() parity. */
 function protoRole(roleId: string): 'admin' | 'audit' | 'fin' | 'exec' {
   switch (roleId) {
-    case 'system_admin':
+    case 'company_admin':
       return 'admin';
     case 'audit_compliance':
       return 'audit';
@@ -29,7 +29,7 @@ function protoRole(roleId: string): 'admin' | 'audit' | 'fin' | 'exec' {
 function protoRoleName(role: 'admin' | 'audit' | 'fin' | 'exec'): string {
   switch (role) {
     case 'admin':
-      return 'System Admin';
+      return 'Company Admin';
     case 'audit':
       return 'Audit & Compliance';
     case 'fin':

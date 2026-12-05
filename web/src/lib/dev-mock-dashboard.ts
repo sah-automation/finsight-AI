@@ -129,8 +129,8 @@ const SEEDED_USERS: UserRow[] = [
   {
     user_id: 'user-1',
     email: 'admin@testcompany.com',
-    role: 'system_admin',
-    role_name: 'System Admin',
+    role: 'company_admin',
+    role_name: 'Company Admin',
     mfa_status: 'enabled',
     status: 'active',
     last_active: '2026-11-25T09:00:00Z',
@@ -263,7 +263,7 @@ export function devMockUsers(): SeededUsers | null {
       executive_leadership: 3,
       corporate_finance_planners: 4,
       audit_compliance: 2,
-      system_admin: 1,
+      company_admin: 1,
     },
     role_change_propagation_seconds: 60,
   };

@@ -47,7 +47,7 @@ const auditor = [
   'kpi_view',
   'kpi_export',
 ];
-const systemAdmin = ['manage_settings', 'manage_users', 'view_audit_log', 'view_documents'];
+const companyAdmin = ['manage_settings', 'manage_users', 'view_audit_log', 'view_documents'];
 
 describe('permissions', () => {
   it('builds navigation from API capabilities, not role names', () => {
@@ -72,7 +72,7 @@ describe('permissions', () => {
       'documents',
       'settings',
     ]);
-    expect(navigationFor(systemAdmin).map((item) => item.id)).toEqual([
+    expect(navigationFor(companyAdmin).map((item) => item.id)).toEqual([
       'documents',
       'settings',
     ]);
@@ -82,7 +82,7 @@ describe('permissions', () => {
   it('uses the current-user actions field without inferring access from a role', () => {
     expect(
       capabilitiesFor({
-        role: 'system_admin',
+        role: 'company_admin',
         actions: ['read'],
         permission_actions: ['manage_settings'],
         permissions: ['manage_users'],
@@ -91,7 +91,7 @@ describe('permissions', () => {
   });
 
   it('builds settings sections from API capabilities', () => {
-    expect(settingsSectionsFor(systemAdmin).map((section) => section.id)).toEqual([
+    expect(settingsSectionsFor(companyAdmin).map((section) => section.id)).toEqual([
       'profile',
       'notifications',
       'users',
@@ -119,7 +119,7 @@ describe('permissions', () => {
     ]);
     expect(settingsSectionsFor(planner)).toHaveLength(2);
     expect(settingsSectionsFor(auditor)).toHaveLength(3);
-    expect(settingsSectionsFor(systemAdmin).map((section) => section.id)).toEqual([
+    expect(settingsSectionsFor(companyAdmin).map((section) => section.id)).toEqual([
       'profile',
       'notifications',
       'users',
@@ -131,7 +131,7 @@ describe('permissions', () => {
     ]);
 
     expect(canViewCost(executive)).toBe(true);
-    expect(canViewCost(systemAdmin)).toBe(false);
+    expect(canViewCost(companyAdmin)).toBe(false);
     expect(canViewCost(planner)).toBe(false);
     expect(canViewCost(auditor)).toBe(false);
     expect(canViewCost([])).toBe(false);
@@ -155,23 +155,23 @@ describe('permissions', () => {
     expect(landingPath(executive)).toBe('/ask');
     expect(landingPath(planner)).toBe('/ask');
     expect(landingPath(auditor)).toBe('/ask');
-    expect(landingPath(systemAdmin)).toBe('/settings');
+    expect(landingPath(companyAdmin)).toBe('/settings');
     expect(landingPath([])).toBe('/permission-denied');
   });
 
-  // System Admin holds view_documents (prototype: docs: true for all roles
+  // Company Admin holds view_documents (prototype: docs: true for all roles
   // including admin) but no `read`, so they see Documents read-only and
   // cannot Ask (canAsk still keys on `read` alone).
-  it('allows the Documents page to System Admin (read-only, no Ask)', () => {
-    expect(canViewDocuments(systemAdmin)).toBe(true);
+  it('allows the Documents page to Company Admin (read-only, no Ask)', () => {
+    expect(canViewDocuments(companyAdmin)).toBe(true);
     expect(canViewDocuments([])).toBe(false);
     expect(canViewDocuments(executive)).toBe(true);
     expect(canViewDocuments(planner)).toBe(true);
     expect(canViewDocuments(auditor)).toBe(true);
   });
 
-  it('keeps System Admin from Asking (Ask still keys on read alone)', () => {
-    expect(canAsk(systemAdmin)).toBe(false);
+  it('keeps Company Admin from Asking (Ask still keys on read alone)', () => {
+    expect(canAsk(companyAdmin)).toBe(false);
     expect(canAsk(executive)).toBe(true);
   });
 });

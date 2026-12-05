@@ -655,8 +655,8 @@ async function stubPane(page: Page, id: string): Promise<void> {
             contract_version: 1,
             items: [
               {
-                user_id: 'u-1', email: 'alice@example.com', role: 'system_admin',
-                role_name: 'System Admin', mfa_status: 'enabled', status: 'Active',
+                user_id: 'u-1', email: 'alice@example.com', role: 'company_admin',
+                role_name: 'Company Admin', mfa_status: 'enabled', status: 'Active',
                 last_active: '2026-11-25T09:00:00Z', is_current_user: true,
               },
               {
@@ -681,7 +681,7 @@ async function stubPane(page: Page, id: string): Promise<void> {
               executive_leadership: 3,
               corporate_finance_planners: 4,
               audit_compliance: 2,
-              system_admin: 1,
+              company_admin: 1,
             },
           }),
         );
@@ -1390,8 +1390,8 @@ function userItem(overrides: Partial<UserItem> = {}): UserItem {
   return {
     user_id: 'u-1',
     email: 'alice@example.com',
-    role: 'system_admin',
-    role_name: 'System Admin',
+    role: 'company_admin',
+    role_name: 'Company Admin',
     mfa_status: 'enabled',
     status: 'active',
     last_active: '2026-11-25T09:00:00Z',
@@ -1410,7 +1410,7 @@ function userList(items: UserItem[], overrides: Record<string, unknown> = {}) {
       executive_leadership: 3,
       corporate_finance_planners: 4,
       audit_compliance: 2,
-      system_admin: 1,
+      company_admin: 1,
     },
     role_change_propagation_seconds: 60,
     ...overrides,

@@ -632,7 +632,7 @@ const roleLabels: Record<string, string> = {
   executive_leadership: 'Executive Leadership',
   corporate_finance_planners: 'Corporate Finance & Planners',
   audit_compliance: 'Audit & Compliance',
-  system_admin: 'System Admin',
+  company_admin: 'Company Admin',
 };
 
 /**

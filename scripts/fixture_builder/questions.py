@@ -1920,15 +1920,15 @@ def build_questions(
             'acc-001',
             'What was total net revenue in FY2025?',
             category='financials',
-            role='system_admin',
+            role='company_admin',
             tags=['access', 'denied', 'role_matrix'],
-            notes='system_admin has configure only on financials, never read, so the request is refused before retrieval.',
+            notes='company_admin has configure only on financials, never read, so the request is refused before retrieval.',
         ),
         _denied(
             'acc-002',
             'Show me the FY2025 net income.',
             category='financials',
-            role='system_admin',
+            role='company_admin',
             tags=['access', 'denied', 'role_matrix'],
             notes='Same rule as acc-001: no read access to financial content.',
         ),
@@ -1992,9 +1992,9 @@ def build_questions(
             'acc-008',
             'How many documents are loaded for Company A?',
             category='documents',
-            role='system_admin',
+            role='company_admin',
             tags=['access', 'denied', 'documents'],
-            notes='system_admin may configure storage but may not read document content or counts.',
+            notes='company_admin may configure storage but may not read document content or counts.',
         ),
     ]
     groups['access'] = access
@@ -3179,16 +3179,16 @@ def _phase2_kpi_contract_cases(data: _Phase2KPIData) -> list[dict[str, Any]]:
     questions.append(
         q(
             'kpi-039',
-            'Which citations are included in the response for the system_admin role?',
+            'Which citations are included in the response for the company_admin role?',
             category='kpi_contract',
             difficulty='easy',
-            role='system_admin',
+            role='company_admin',
             company='company-a',
-            answer='system_admin receives access_denied for all financial KPI queries; no citations are returned.',
+            answer='company_admin receives access_denied for all financial KPI queries; no citations are returned.',
             numbers=[],
             citations=[cite(DOC_BOARD, 1, T_ATTENDANCE)],
-            tags=['kpi_contract', 'role_filtering', 'citations', 'role:system_admin'],
-            notes='Contract test: role filtering of citations (system_admin denied)',
+            tags=['kpi_contract', 'role_filtering', 'citations', 'role:company_admin'],
+            notes='Contract test: role filtering of citations (company_admin denied)',
         )
     )
 

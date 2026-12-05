@@ -195,7 +195,7 @@ cache:
 auth:
   role_cache_seconds: 60                 # how long a role check result is reused (see 5.18)
   refresh_token_days: 7
-  role_cache_seconds_privileged: 0       # System Admin and Executive Leadership roles. 0 = look up fresh on every call
+  role_cache_seconds_privileged: 0       # Company Admin and Executive Leadership roles. 0 = look up fresh on every call
 
 edge:
   http3_enabled: true
@@ -218,7 +218,7 @@ access:                                  # see 5.29
     - executive_leadership               # CEO, CFO, VP of Finance
     - corporate_finance_planners
     - audit_compliance
-    - system_admin
+    - company_admin
   permissions_file: config/permissions.yaml
   users_per_company_max: 10
 
