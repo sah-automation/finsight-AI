@@ -158,3 +158,32 @@ class UserRepository(ABC):
     ) -> int:
         """Count all users within the company."""
         raise NotImplementedError
+
+    @abstractmethod
+    async def get_user_by_invitation_code(
+        self,
+        company_id: CompanyId,
+        invitation_code: str,
+    ) -> User | None:
+        """Get a user by invitation code within the tenant scope."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def update_invitation_code(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+        invitation_code: str | None,
+        invitation_expires_at: str | None,
+    ) -> User | None:
+        """Update a user's invitation code and expiry."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def clear_invitation_code(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+    ) -> User | None:
+        """Clear the invitation code after successful sign-up."""
+        raise NotImplementedError

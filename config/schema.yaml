@@ -241,6 +241,10 @@ auth:
   region: "${AWS_REGION}"
   jwks_cache_ttl_seconds: 3600
   token_verification_clock_skew_seconds: 60
+  # Cognito hosted UI domain for sign-up links (e.g., finsight-dev.auth.us-east-1.amazoncognito.com)
+  domain: "${COGNITO_DOMAIN:-}"
+  # Application URL for redirect after sign-up (e.g., https://app.finsight.dev)
+  app_url: "${APP_URL:-}"
 
 # ============================================================
 # Profile (self-scoped email verification)
@@ -347,7 +351,7 @@ answer_check:
   enabled: true
 
 access:
-  roles: ["executive_leadership", "corporate_finance_planners", "audit_compliance", "system_admin"]
+  roles: ["executive_leadership", "corporate_finance_planners", "audit_compliance", "company_admin"]
   permissions_file: "config/permissions.yaml"
   role_cache_seconds_privileged: 0
   seat_limit: 10
@@ -355,7 +359,7 @@ access:
     executive_leadership: 3
     corporate_finance_planners: 3
     audit_compliance: 2
-    system_admin: 2
+    company_admin: 2
 
 # ============================================================
 # KPI Configuration (Phase 2)

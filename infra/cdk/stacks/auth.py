@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from aws_cdk import RemovalPolicy, Stack
 from aws_cdk import aws_cognito as cognito
+from aws_cdk import aws_lambda as lambda_
+from aws_cdk import aws_lambda_python_alpha as lambda_python
 from constructs import Construct
 
 from stacks.env_config import load_env_config
@@ -21,11 +23,12 @@ def _removal_policy(env_name: str) -> RemovalPolicy:
 
 # The four business roles from ADR-0003. Each Cognito group is named exactly
 # after its role id so the future RBAC loader can map membership directly.
+# system_admin replaced with company_admin per ADR-0016
 BUSINESS_ROLES: tuple[str, ...] = (
     'executive_leadership',
     'corporate_finance_planners',
     'audit_compliance',
-    'system_admin',
+    'company_admin',
 )
 
 
@@ -84,6 +87,48 @@ class AuthStack(Stack):
             auth_flows=cognito.AuthFlow(user_srp=True, admin_user_password=True),
             read_attributes=exposed_attributes,
             write_attributes=writable_attributes,
+        )
+
+        # Pre-sign-up Lambda: validates invitation code exists, not expired, matches email
+        pre_signup_lambda = lambda_python.PythonFunction(
+            self,
+            f'PreSignUpLambda{env_name}',
+            entry='infra/cdk/lambdas/auth/pre_sign_up',
+            index='handler.py',
+            handler='handler',
+            runtime=lambda_.Runtime.PYTHON_3_12,
+            environment={
+                'USER_POOL_ID': self.user_pool.user_pool_id,
+                'CLIENT_ID': self.user_pool_client.user_pool_client_id,
+            },
+        )
+        self.user_pool.add_trigger(cognito.UserPoolOperation.PRE_SIGN_UP, pre_signup_lambda)
+
+        # Post-confirmation Lambda: deletes invitation code, calls link_identity, sets user ACTIVE
+        post_confirmation_lambda = lambda_python.PythonFunction(
+            self,
+            f'PostConfirmationLambda{env_name}',
+            entry='infra/cdk/lambdas/auth/post_confirmation',
+            index='handler.py',
+            handler='handler',
+            runtime=lambda_.Runtime.PYTHON_3_12,
+            environment={
+                'USER_POOL_ID': self.user_pool.user_pool_id,
+                'CLIENT_ID': self.user_pool_client.user_pool_client_id,
+            },
+        )
+        self.user_pool.add_trigger(
+            cognito.UserPoolOperation.POST_CONFIRMATION, post_confirmation_lambda
+        )
+
+        # Grant Lambdas permission to read/write user pool
+        self.user_pool.grant(
+            pre_signup_lambda, 'cognito-idp:AdminGetUser', 'cognito-idp:AdminUpdateUserAttributes'
+        )
+        self.user_pool.grant(
+            post_confirmation_lambda,
+            'cognito-idp:AdminGetUser',
+            'cognito-idp:AdminUpdateUserAttributes',
         )
 
         # One group per business role.
