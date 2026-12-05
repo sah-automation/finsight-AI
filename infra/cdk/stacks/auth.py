@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from aws_cdk import RemovalPolicy, Stack
 from aws_cdk import aws_cognito as cognito
+from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from constructs import Construct
 
@@ -88,6 +89,65 @@ class AuthStack(Stack):
             write_attributes=writable_attributes,
         )
 
+        # Create custom IAM roles for Lambdas to avoid circular dependency
+        # between UserPool -> Lambda (via LambdaConfig) -> LambdaRole -> Policy -> UserPool
+        # Use wildcard resource to avoid referencing UserPool ARN directly
+        pre_signup_role = iam.Role(
+            self,
+            f'PreSignUpLambdaRole{env_name}',
+            assumed_by=iam.ServicePrincipal('lambda.amazonaws.com'),
+            inline_policies={
+                'CognitoPermissions': iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=[
+                                'cognito-idp:AdminGetUser',
+                                'cognito-idp:AdminUpdateUserAttributes',
+                            ],
+                            # Use wildcard to avoid circular dependency on UserPool ARN
+                            resources=['*'],
+                        ),
+                        iam.PolicyStatement(
+                            actions=[
+                                'logs:CreateLogGroup',
+                                'logs:CreateLogStream',
+                                'logs:PutLogEvents',
+                            ],
+                            resources=['*'],
+                        ),
+                    ]
+                ),
+            },
+        )
+
+        post_confirmation_role = iam.Role(
+            self,
+            f'PostConfirmationLambdaRole{env_name}',
+            assumed_by=iam.ServicePrincipal('lambda.amazonaws.com'),
+            inline_policies={
+                'CognitoPermissions': iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=[
+                                'cognito-idp:AdminGetUser',
+                                'cognito-idp:AdminUpdateUserAttributes',
+                            ],
+                            # Use wildcard to avoid circular dependency on UserPool ARN
+                            resources=['*'],
+                        ),
+                        iam.PolicyStatement(
+                            actions=[
+                                'logs:CreateLogGroup',
+                                'logs:CreateLogStream',
+                                'logs:PutLogEvents',
+                            ],
+                            resources=['*'],
+                        ),
+                    ]
+                ),
+            },
+        )
+
         # Pre-sign-up Lambda: validates invitation code exists, not expired, matches email
         pre_signup_lambda = lambda_.Function(
             self,
@@ -95,12 +155,8 @@ class AuthStack(Stack):
             code=lambda_.Code.from_asset('lambdas/auth/pre_sign_up'),
             handler='handler.handler',
             runtime=lambda_.Runtime.PYTHON_3_12,
-            environment={
-                'USER_POOL_ID': self.user_pool.user_pool_id,
-                'CLIENT_ID': self.user_pool_client.user_pool_client_id,
-            },
+            role=pre_signup_role,
         )
-        self.user_pool.add_trigger(cognito.UserPoolOperation.PRE_SIGN_UP, pre_signup_lambda)
 
         # Post-confirmation Lambda: deletes invitation code, calls link_identity, sets user ACTIVE
         post_confirmation_lambda = lambda_.Function(
@@ -109,23 +165,19 @@ class AuthStack(Stack):
             code=lambda_.Code.from_asset('lambdas/auth/post_confirmation'),
             handler='handler.handler',
             runtime=lambda_.Runtime.PYTHON_3_12,
-            environment={
-                'USER_POOL_ID': self.user_pool.user_pool_id,
-                'CLIENT_ID': self.user_pool_client.user_pool_client_id,
-            },
-        )
-        self.user_pool.add_trigger(
-            cognito.UserPoolOperation.POST_CONFIRMATION, post_confirmation_lambda
+            role=post_confirmation_role,
         )
 
-        # Grant Lambdas permission to read/write user pool
-        self.user_pool.grant(
-            pre_signup_lambda, 'cognito-idp:AdminGetUser', 'cognito-idp:AdminUpdateUserAttributes'
-        )
-        self.user_pool.grant(
-            post_confirmation_lambda,
-            'cognito-idp:AdminGetUser',
-            'cognito-idp:AdminUpdateUserAttributes',
+        # Configure Lambda triggers on UserPool using L1 construct to avoid circular dependency
+        # between UserPool -> Lambda (via LambdaConfig) -> LambdaRole -> Policy -> UserPool
+        # Use add_property_override on the L1 CfnUserPool to set LambdaConfig
+        user_pool_l1 = self.user_pool.node.default_child
+        user_pool_l1.add_property_override(
+            'LambdaConfig',
+            {
+                'PreSignUp': pre_signup_lambda.function_arn,
+                'PostConfirmation': post_confirmation_lambda.function_arn,
+            },
         )
 
         # One group per business role.
