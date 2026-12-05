@@ -48,14 +48,40 @@ class PostgresNotificationPreferences(NotificationPreferencesPort, BaseRepositor
     def _row_to_preference(self, row: Any) -> NotificationPreference:
         """Convert a database row to a NotificationPreference.
 
-        ``asyncpg`` rows returned through SQLAlchemy are positional tuples, not
-        mappings, so column access is by index matching the function's RETURN
-        column order: event_type, email_enabled, push_enabled, updated_at.
+        Handles:
+        - SQLAlchemy Row objects (with _mapping attribute)
+        - Plain dictionaries (from test fakes)
+        - Plain tuples/lists (fallback)
+
+        The notification_preferences_get function returns:
+        event_type, email_enabled, push_enabled, updated_at
+        The notification_preference_update function returns:
+        out_event_type, email_enabled, push_enabled, updated_at
         """
+        # Check for SQLAlchemy Row with _mapping
+        mapping = getattr(row, '_mapping', None)
+        if mapping is not None:
+            values = dict(mapping)
+        # Check for dict-like objects (has .get method)
+        elif hasattr(row, 'get'):
+            values = dict(row)
+        else:
+            # Fallback to index-based access for plain tuples/lists
+            # ruff: noqa: PLR2004 (index constants for row access)
+            row_len = len(row)
+            values = {
+                'event_type': row[0] if row_len > 0 else None,
+                'email_enabled': row[1] if row_len > 1 else None,
+                'push_enabled': row[2] if row_len > 2 else None,
+                'updated_at': row[3] if row_len > 3 else None,
+            }
+
+        # Handle both 'event_type' (from get) and 'out_event_type' (from update)
+        event_type = values.get('event_type') or values.get('out_event_type')
         return NotificationPreference(
-            event_type=row[0],
-            email_enabled=row[1],
-            push_enabled=row[2],
+            event_type=event_type or '',
+            email_enabled=values.get('email_enabled', True),
+            push_enabled=values.get('push_enabled', False),
         )
 
     async def _set_tenant(self, tenant: str) -> None:
