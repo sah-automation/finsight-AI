@@ -275,7 +275,7 @@ access:
   roles: ["executive_leadership", "corporate_finance_planners", "audit_compliance", "company_admin"]
   permissions_file: "config/permissions.yaml"
   role_cache_seconds_privileged: 0
-  seat_limit: 10
+  seat_limit: 20
   role_limits:
     executive_leadership: 3
     corporate_finance_planners: 3
