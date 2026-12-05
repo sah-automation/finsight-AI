@@ -12,7 +12,6 @@ from finsight.composition.providers import (
     get_ask_use_case,
     get_documents_use_case,
     get_feedback_use_case,
-    get_onboarding_use_case,
     get_source_viewer_use_case,
     get_threads_use_case,
     get_upload_use_case,
@@ -33,10 +32,6 @@ class _FakeUpload:
 
 
 class _FakeDocuments:
-    pass
-
-
-class _FakeOnboarding:
     pass
 
 
@@ -61,7 +56,7 @@ def _reset_provider_container(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]
 
 def _container_with(key: str, fake: object) -> CompositionContainer:
     container = CompositionContainer()
-    for name in ('ask', 'upload', 'documents', 'onboarding', 'source_viewer'):
+    for name in ('ask', 'upload', 'documents', 'source_viewer'):
         container.use_cases[name] = object()
     container.use_cases[key] = fake
     init(container)
@@ -84,12 +79,6 @@ def test_get_documents_use_case() -> None:
     fake = _FakeDocuments()
     _container_with('documents', fake)
     assert get_documents_use_case() is fake
-
-
-def test_get_onboarding_use_case() -> None:
-    fake = _FakeOnboarding()
-    _container_with('onboarding', fake)
-    assert get_onboarding_use_case() is fake
 
 
 def test_get_source_viewer_use_case() -> None:
@@ -127,7 +116,7 @@ def test_init_rejects_rebuild_priority_above_live_or_upload(
 
     monkeypatch.setattr(work_priority, 'priority_rank', broken_rank)
     container = CompositionContainer()
-    for name in ('ask', 'upload', 'documents', 'onboarding', 'source_viewer'):
+    for name in ('ask', 'upload', 'documents', 'source_viewer'):
         container.use_cases[name] = object()
     with pytest.raises(ProviderError, match='rebuild priority ordering'):
         init(container)
@@ -135,7 +124,7 @@ def test_init_rejects_rebuild_priority_above_live_or_upload(
 
 def test_init_raises_when_a_required_use_case_is_missing() -> None:
     container = CompositionContainer()
-    for name in ('upload', 'documents', 'onboarding', 'source_viewer'):
+    for name in ('upload', 'documents', 'source_viewer'):
         container.use_cases[name] = object()
 
     with pytest.raises(ProviderError, match='missing use cases at startup: ask'):
@@ -144,7 +133,7 @@ def test_init_raises_when_a_required_use_case_is_missing() -> None:
 
 def test_provider_raises_when_an_optional_use_case_is_missing() -> None:
     container = CompositionContainer()
-    for name in ('ask', 'upload', 'documents', 'onboarding', 'source_viewer'):
+    for name in ('ask', 'upload', 'documents', 'source_viewer'):
         container.use_cases[name] = object()
     init(container)
 
