@@ -151,11 +151,6 @@ OVERSIZED_FILE_EXCEPTIONS: dict[str, dict[str, str]] = {
         'owner': 'entrypoints',
         'removal_condition': 'Split the router below 300 lines in a follow-up to #187.',
     },
-    'entrypoints/api/onboarding.py': {
-        'reason': 'Collapsed onboarding router retains legacy normalization helpers after the provider migration.',
-        'owner': 'entrypoints',
-        'removal_condition': 'Split the router below 300 lines in a follow-up to #187.',
-    },
     'entrypoints/api/source_viewer.py': {
         'reason': 'Collapsed source viewer router keeps helpers in-line pending extraction in ticket 10.',
         'owner': 'entrypoints',
@@ -405,11 +400,6 @@ OVERSIZED_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
         'reason': 'Model breakdown aggregates costs by model with token counts and used_for.',
         'owner': 'adapters',
         'removal_condition': 'Extract token aggregation helper when contract tests cover aggregation.',
-    },
-    'entrypoints/api/app.py::create_app': {
-        'reason': 'Application factory wires all routers, middleware, and OpenAPI customizations.',
-        'owner': 'entrypoints',
-        'removal_condition': 'Split router wiring into a separate module when factory exceeds 40 lines.',
     },
 }
 # Private helpers currently above the 60-line ratchet. Entries are removed as
@@ -921,11 +911,6 @@ OVERSIZED_PRIVATE_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
         'removal_condition': 'Split the helper once a focused seam is extracted.',
     },
     'entrypoints/api/feedback.py::_repository_store': {
-        'reason': 'Private helper exceeds the 60-line ratchet; pending refactor.',
-        'owner': 'entrypoints',
-        'removal_condition': 'Split the helper once a focused seam is extracted.',
-    },
-    'entrypoints/api/onboarding.py::_handle': {
         'reason': 'Private helper exceeds the 60-line ratchet; pending refactor.',
         'owner': 'entrypoints',
         'removal_condition': 'Split the helper once a focused seam is extracted.',
