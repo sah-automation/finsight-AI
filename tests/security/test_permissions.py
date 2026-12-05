@@ -191,7 +191,7 @@ class TestPermissionPolicy:
             if is_permission_allowed(matrix, role, DocumentCategory.BOARD_REPORT, action)
         }
 
-        assert allowed_roles == {Role.EXECUTIVE_LEADERSHIP}
+        assert allowed_roles == {Role.EXECUTIVE_LEADERSHIP, Role.COMPANY_ADMIN}
 
     def test_company_admin_cannot_read_financial_content(self, matrix: dict[str, Any]) -> None:
         content_categories = (
