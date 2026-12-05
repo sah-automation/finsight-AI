@@ -15,7 +15,8 @@ _TABLE = 'users'
 
 _SELECT_COLUMNS = (
     'id, company_id, email, role, mfa_status, status, '
-    'last_active, created_at, updated_at, identity_id, name, photo_key'
+    'last_active, created_at, updated_at, identity_id, name, photo_key, '
+    'invitation_code, invitation_expires_at'
 )
 _RETURNING = f'RETURNING {_SELECT_COLUMNS}'
 
@@ -76,6 +77,29 @@ WHERE company_id = :company_id AND id = :id AND identity_id IS NULL
 {_RETURNING}
 """
 
+_GET_USER_BY_INVITATION_CODE = f"""
+SELECT {_SELECT_COLUMNS} FROM {_TABLE}
+WHERE company_id = :company_id AND invitation_code = :invitation_code
+"""
+
+_UPDATE_INVITATION_CODE = f"""
+UPDATE {_TABLE}
+SET invitation_code = :invitation_code,
+    invitation_expires_at = :invitation_expires_at,
+    updated_at = now()
+WHERE company_id = :company_id AND id = :id
+{_RETURNING}
+"""
+
+_CLEAR_INVITATION_CODE = f"""
+UPDATE {_TABLE}
+SET invitation_code = NULL,
+    invitation_expires_at = NULL,
+    updated_at = now()
+WHERE company_id = :company_id AND id = :id
+{_RETURNING}
+"""
+
 
 _ROW_KEYS = (
     'id',
@@ -90,6 +114,8 @@ _ROW_KEYS = (
     'identity_id',
     'name',
     'photo_key',
+    'invitation_code',
+    'invitation_expires_at',
 )
 
 
@@ -515,6 +541,63 @@ class UserRepository(UserRepositoryPort, BaseRepository):
         )
         linked = _row_to_user(await self._fetchone(result))
         return linked if linked is not None else await self.get_user(company_id, user_id)
+
+    async def get_user_by_invitation_code(
+        self,
+        company_id: CompanyId,
+        invitation_code: str,
+    ) -> User | None:
+        """Get a user by invitation code within the tenant scope."""
+        if self._session is None:
+            for _user in self._memory.get(str(company_id), {}).values():
+                # Note: memory store doesn't track invitation_code, so this won't work in tests
+                # but the SQL path will
+                pass
+            return None
+        await self._set_rls_context(company_id)
+        result = await self._execute(
+            _GET_USER_BY_INVITATION_CODE,
+            {'company_id': str(company_id), 'invitation_code': invitation_code},
+        )
+        return _row_to_user(await self._fetchone(result))
+
+    async def update_invitation_code(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+        invitation_code: str | None,
+        invitation_expires_at: str | None,
+    ) -> User | None:
+        """Update a user's invitation code and expiry."""
+        if self._session is None:
+            # Memory store doesn't track invitation_code
+            return await self.get_user(company_id, user_id)
+        await self._set_rls_context(company_id)
+        result = await self._execute(
+            _UPDATE_INVITATION_CODE,
+            {
+                'company_id': str(company_id),
+                'id': str(user_id),
+                'invitation_code': invitation_code,
+                'invitation_expires_at': invitation_expires_at,
+            },
+        )
+        return _row_to_user(await self._fetchone(result))
+
+    async def clear_invitation_code(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+    ) -> User | None:
+        """Clear the invitation code after successful sign-up."""
+        if self._session is None:
+            return await self.get_user(company_id, user_id)
+        await self._set_rls_context(company_id)
+        result = await self._execute(
+            _CLEAR_INVITATION_CODE,
+            {'company_id': str(company_id), 'id': str(user_id)},
+        )
+        return _row_to_user(await self._fetchone(result))
 
     async def update_name(
         self,

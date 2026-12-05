@@ -20,7 +20,7 @@ class PermissionsConfig(StrictBaseModel):
             'executive_leadership',
             'corporate_finance_planners',
             'audit_compliance',
-            'system_admin',
+            'company_admin',
         }
         if role_ids != expected_roles:
             raise ValueError('permissions must define exactly the 4 Phase 1 roles')
@@ -38,8 +38,8 @@ class PermissionsConfig(StrictBaseModel):
         if set(self.permissions.keys()) != expected_roles:
             raise ValueError('permissions matrix must cover all roles')
         for role_id, role_perm in self.permissions.items():
-            if role_id == 'system_admin':
-                continue  # system_admin may have empty categories
+            if role_id == 'company_admin':
+                continue  # company_admin may have empty categories
             if set(role_perm.categories.keys()) != expected_categories:
                 raise ValueError(f'role {role_id} must define all categories')
         return self

@@ -40,7 +40,7 @@ class Role(StrEnum):
     EXECUTIVE_LEADERSHIP = 'executive_leadership'
     CORPORATE_FINANCE_PLANNERS = 'corporate_finance_planners'
     AUDIT_COMPLIANCE = 'audit_compliance'
-    SYSTEM_ADMIN = 'system_admin'
+    COMPANY_ADMIN = 'company_admin'
 
 
 class Category(StrEnum):
