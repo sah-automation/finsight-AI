@@ -280,7 +280,7 @@ class CreateCompany:
         user_id = UserId(str(uuid.uuid4()))
         user = None
         invitation_code: str | None = None
-        invitation_expires_at: str | None = None
+        invitation_expires_at: datetime | None = None
         if self._user_repository is not None:
             user = await _await(
                 self._user_repository.create_user(
