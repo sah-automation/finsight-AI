@@ -51,7 +51,6 @@ EXPECTED_ROLE_ACTIONS: dict[str, set[str]] = {
         'manage_users',
         'manage_settings',
         'view_audit_log',
-        'view_documents',
     },
 }
 

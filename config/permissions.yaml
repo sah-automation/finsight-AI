@@ -77,4 +77,4 @@ permissions:
     role_actions: ["view_audit_log", "dashboard_view", "chart_export", "kpi_view", "kpi_export"]
   company_admin:
     categories: {}
-    role_actions: ["manage_users", "manage_settings", "view_audit_log", "view_cost"]
+    role_actions: ["manage_users", "manage_settings", "view_audit_log"]
