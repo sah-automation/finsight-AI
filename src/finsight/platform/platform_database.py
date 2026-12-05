@@ -5,10 +5,10 @@ Creates a direct async database session (bypassing RLS) for platform-wide operat
 
 from __future__ import annotations
 
-import asyncio
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -16,7 +16,8 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from finsight.core.config.models import Config
+if TYPE_CHECKING:
+    from finsight.core.config.models import Config
 
 
 def build_platform_engine(config: Config) -> AsyncEngine:
@@ -38,14 +39,13 @@ def build_platform_engine(config: Config) -> AsyncEngine:
     pool_timeout = vector_store.pool_timeout_seconds or 30
     pool_recycle = vector_store.pool_recycle_seconds or 3600
 
-    engine = create_async_engine(
+    return create_async_engine(
         url,
         pool_size=pool_size,
         max_overflow=max_overflow,
         pool_timeout=pool_timeout,
         pool_recycle=pool_recycle,
     )
-    return engine
 
 
 def build_platform_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
@@ -107,15 +107,13 @@ class PlatformDatabase:
     async def execute(self, query: str, params: dict[str, Any] | None = None) -> Any:
         """Execute a raw SQL query."""
         async with self.session() as session:
-            from sqlalchemy import text
-
-            result = await session.execute(text(query), params or {})
-            return result
+            return await session.execute(text(query), params or {})
 
     async def fetchall(self, query: str, params: dict[str, Any] | None = None) -> list[Any]:
         """Execute a query and return all rows."""
         result = await self.execute(query, params)
-        return result.fetchall()
+        rows = result.fetchall()
+        return list(rows)
 
     async def fetchone(self, query: str, params: dict[str, Any] | None = None) -> Any:
         """Execute a query and return one row."""
@@ -124,8 +122,8 @@ class PlatformDatabase:
 
 
 __all__ = [
+    'PlatformDatabase',
     'build_platform_engine',
     'build_platform_session_factory',
     'platform_session',
-    'PlatformDatabase',
 ]

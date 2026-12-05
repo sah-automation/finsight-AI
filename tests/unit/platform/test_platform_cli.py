@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
 
-import pytest
+from finsight.core.config.models import Config
+from finsight.platform import main, platform_audit_log
+from finsight.platform.commands import create_company, list_companies
+from finsight.platform.platform_cli_settings import PlatformCLISettings, load_platform_config
+from finsight.platform.platform_database import (
+    PlatformDatabase,
+    build_platform_engine,
+    build_platform_session_factory,
+    platform_session,
+)
 
 
 class TestPlatformCLI:
@@ -12,45 +22,33 @@ class TestPlatformCLI:
 
     def test_platform_module_imports(self) -> None:
         """Test that the platform module imports without errors."""
-        import finsight.platform
-
-        assert finsight.platform.__version__ == '0.1.0'
+        platform = importlib.import_module('finsight.platform')
+        assert platform.__version__ == '0.1.0'
 
     def test_main_module_imports(self) -> None:
         """Test that the main module imports without errors."""
-        from finsight.platform import main
-
         assert main.app is not None
         assert main.console is not None
 
     def test_config_module_imports(self) -> None:
         """Test that the config module imports without errors."""
-        from finsight.platform import config
-
-        assert config.PlatformCLISettings is not None
-        assert config.load_platform_config is not None
+        assert PlatformCLISettings is not None
+        assert load_platform_config is not None
 
     def test_database_module_imports(self) -> None:
         """Test that the database module imports without errors."""
-        from finsight.platform import database
-
-        assert database.build_platform_engine is not None
-        assert database.build_platform_session_factory is not None
-        assert database.platform_session is not None
-        assert database.PlatformDatabase is not None
+        assert build_platform_engine is not None
+        assert build_platform_session_factory is not None
+        assert platform_session is not None
+        assert PlatformDatabase is not None
 
     def test_audit_module_imports(self) -> None:
         """Test that the audit module imports without errors."""
-        from finsight.platform import audit
-
-        assert audit.PlatformAuditLog is not None
-        assert audit.build_platform_audit_log is not None
+        assert platform_audit_log.PlatformAuditLog is not None
+        assert platform_audit_log.build_platform_audit_log is not None
 
     def test_commands_import(self) -> None:
         """Test that all command modules import without errors."""
-        from finsight.platform.commands import list_companies
-        from finsight.platform.commands import create_company
-
         assert list_companies.app is not None
         assert create_company.app is not None
 
@@ -91,8 +89,6 @@ class TestPlatformCLISettings:
 
     def test_default_values(self) -> None:
         """Test that default values are set correctly."""
-        from finsight.platform.config import PlatformCLISettings
-
         settings = PlatformCLISettings()
         assert settings.VECTOR_DB_HOST == 'localhost'
         assert settings.VECTOR_DB_PORT == 5432
@@ -101,14 +97,14 @@ class TestPlatformCLISettings:
         assert settings.AWS_REGION == 'us-east-1'
         assert settings.PROFILE_EMAIL_SOURCE_ADDRESS == 'noreply@example.com'
 
-    def test_load_platform_config_returns_config(self) -> None:
+    def test_load_platform_config_returns_config(self, monkeypatch: object) -> None:
         """Test that load_platform_config returns a Config object."""
-        from finsight.core.config.models import Config
-        from finsight.platform.config import load_platform_config
+        # ConfigLoader requires these in non-test envs; provide safe test values.
+        monkeypatch.setenv('ENVIRONMENT', 'test')
+        monkeypatch.setenv('VECTOR_DB_PASSWORD', 'test-vector-db-password')
+        monkeypatch.setenv('SOURCE_VIEWER_SIGNING_KEY', 'test-source-viewer-signing-key')
 
-        # This will use defaults since no .env file exists
-        # Note: pytest may set ENVIRONMENT=test, so we accept either
         config = load_platform_config()
         assert isinstance(config, Config)
-        assert config.app.environment.value in ('development', 'test')
+        assert config.app.environment.value == 'test'
         assert config.vector_store is not None

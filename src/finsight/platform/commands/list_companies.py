@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import typer
 from rich.console import Console
 from rich.table import Table
 
-from finsight.core.config.models import Config
-from finsight.platform.database import PlatformDatabase
+from finsight.platform.platform_cli_settings import load_platform_config
+from finsight.platform.platform_database import PlatformDatabase
+
+if TYPE_CHECKING:
+    from finsight.core.config.models import Config
 
 app = typer.Typer(name='list-companies', help='List all companies on the platform')
 console = Console()
@@ -25,20 +28,22 @@ async def _list_companies(
     """List companies from the database directly (bypassing RLS)."""
     async with PlatformDatabase(config) as db:
         # Build query with optional status filter
-        where_clause = ''
         params: dict[str, Any] = {'limit': limit, 'offset': offset}
 
         if status_filter:
-            where_clause = 'WHERE status = :status'
             params['status'] = status_filter
 
-        query = f"""
-            SELECT id, name, slug, status, region, created_at, updated_at
-            FROM companies
-            {where_clause}
-            ORDER BY created_at DESC
-            LIMIT :limit OFFSET :offset
-        """
+        if status_filter:
+            query = (
+                'SELECT id, name, slug, status, region, created_at, updated_at '
+                'FROM companies WHERE status = :status '
+                'ORDER BY created_at DESC LIMIT :limit OFFSET :offset'
+            )
+        else:
+            query = (
+                'SELECT id, name, slug, status, region, created_at, updated_at '
+                'FROM companies ORDER BY created_at DESC LIMIT :limit OFFSET :offset'
+            )
 
         rows = await db.fetchall(query, params)
 
@@ -115,9 +120,6 @@ def list_companies(
     config_file: str | None = typer.Option(None, '--config', '-c', help='Path to .env config file'),
 ) -> None:
     """List all companies on the platform."""
-    # Load config
-    from finsight.platform.config import load_platform_config
-
     config = load_platform_config(config_file)
 
     # Run async function

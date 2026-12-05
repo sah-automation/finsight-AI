@@ -55,7 +55,7 @@ EXPECTED_PERMISSIONS: dict[Role, dict[DocumentCategory, frozenset[Action]]] = {
         DocumentCategory.CONTRACT: frozenset({Action.READ, Action.VIEW_ORIGINAL}),
         DocumentCategory.BOARD_REPORT: frozenset({Action.READ, Action.VIEW_ORIGINAL}),
     },
-    Role.SYSTEM_ADMIN: {},
+    Role.COMPANY_ADMIN: {},
 }
 
 
@@ -111,8 +111,8 @@ class TestPermissionMatrixIntegrity:
             category_map = (
                 role_data.get('categories', role_data) if isinstance(role_data, dict) else role_data
             )
-            # Allow system_admin to have empty categories
-            if role_id == 'system_admin':
+            # Allow company_admin to have empty categories
+            if role_id == 'company_admin':
                 continue
             assert set(category_map.keys()) == known_categories, role_id
 
@@ -193,7 +193,7 @@ class TestPermissionPolicy:
 
         assert allowed_roles == {Role.EXECUTIVE_LEADERSHIP}
 
-    def test_system_admin_cannot_read_financial_content(self, matrix: dict[str, Any]) -> None:
+    def test_company_admin_cannot_read_financial_content(self, matrix: dict[str, Any]) -> None:
         content_categories = (
             DocumentCategory.INVOICE,
             DocumentCategory.BANK_STATEMENT,
@@ -204,7 +204,7 @@ class TestPermissionPolicy:
         )
 
         for category in content_categories:
-            assert not is_permission_allowed(matrix, Role.SYSTEM_ADMIN, category, Action.READ)
+            assert not is_permission_allowed(matrix, Role.COMPANY_ADMIN, category, Action.READ)
 
     def test_audit_compliance_can_read_the_audit_trail(self, matrix: dict[str, Any]) -> None:
         matrix_data = yaml.safe_load(PERMISSIONS_PATH.read_text())
@@ -237,7 +237,7 @@ class TestPermissionPolicy:
 
     def test_denies_when_role_is_absent(self) -> None:
         assert not is_permission_allowed(
-            {}, Role.SYSTEM_ADMIN, DocumentCategory.BOARD_REPORT, Action.READ
+            {}, Role.COMPANY_ADMIN, DocumentCategory.BOARD_REPORT, Action.READ
         )
 
 

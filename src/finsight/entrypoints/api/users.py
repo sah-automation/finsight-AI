@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from .api_principal import ApiPrincipal
 
 router = APIRouter(prefix='/users', tags=['users'])
-# All endpoints require manage_users permission (System Admin only)
+# All endpoints require manage_users permission (Company Admin only)
 users_dependency = ActionPermission('manage_users')
 
 
@@ -220,7 +220,7 @@ async def deactivate_user(
         404: {'description': 'User not found'},
         409: {
             'description': (
-                'Conflict - MFA reset only applies to System Admin and Executive Leadership roles'
+                'Conflict - MFA reset only applies to Company Admin and Executive Leadership roles'
             )
         },
     },

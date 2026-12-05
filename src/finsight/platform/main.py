@@ -9,7 +9,6 @@ Local tooling for platform_admin operations:
 from __future__ import annotations
 
 import sys
-from typing import Any
 
 import typer
 from rich.console import Console

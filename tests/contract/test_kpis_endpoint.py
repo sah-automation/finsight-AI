@@ -199,7 +199,7 @@ def test_actions_upload_is_false_without_category_upload(api: Any) -> None:
 def test_missing_kpi_view_is_denied_before_data_access(api: Any) -> None:
     client, _, kpi_repository, _ = api
 
-    response = client.get('/kpis', headers={'x-company-id': COMPANY, 'x-role': 'system_admin'})
+    response = client.get('/kpis', headers={'x-company-id': COMPANY, 'x-role': 'company_admin'})
 
     assert response.status_code == 403
     assert kpi_repository.calls == 0
@@ -285,7 +285,7 @@ def test_asgi_identity_overrides_dev_headers(api: Any, monkeypatch: pytest.Monke
     )
 
     response = client.get(
-        '/kpis', headers={'x-company-id': 'header-company', 'x-role': 'system_admin'}
+        '/kpis', headers={'x-company-id': 'header-company', 'x-role': 'company_admin'}
     )
 
     assert response.status_code == 200

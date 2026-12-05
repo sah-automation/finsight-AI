@@ -47,7 +47,7 @@ EXPECTED_ROLE_ACTIONS: dict[str, set[str]] = {
         'kpi_view',
         'kpi_export',
     },
-    'system_admin': {
+    'company_admin': {
         'manage_users',
         'manage_settings',
         'view_audit_log',
@@ -126,19 +126,19 @@ def finance_app(monkeypatch: pytest.MonkeyPatch) -> FastAPI:
     'path',
     ['/kpis', '/charts/revenue_trend', '/dashboard/fingerprints', '/dashboard/layout'],
 )
-def test_system_admin_denied_financial_content(finance_app: FastAPI, path: str) -> None:
+def test_company_admin_denied_financial_content(finance_app: FastAPI, path: str) -> None:
     client = TestClient(finance_app)
-    headers = {'x-company-id': COMPANY, 'x-role': 'system_admin'}
+    headers = {'x-company-id': COMPANY, 'x-role': 'company_admin'}
     response = client.get(path, headers=headers)
     assert response.status_code == 403
 
 
-def test_system_admin_denied_layout_put(finance_app: FastAPI) -> None:
+def test_company_admin_denied_layout_put(finance_app: FastAPI) -> None:
     client = TestClient(finance_app)
     response = client.put(
         '/dashboard/layout',
         json={'contract_version': 1, 'kpi_codes': [], 'charts': [], 'version': 0},
-        headers={'x-company-id': COMPANY, 'x-role': 'system_admin'},
+        headers={'x-company-id': COMPANY, 'x-role': 'company_admin'},
     )
     assert response.status_code == 403
 

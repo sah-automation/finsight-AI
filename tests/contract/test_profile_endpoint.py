@@ -30,7 +30,7 @@ USER = '8e1a0000-0000-4000-8000-000000000001'
 IDENTITY = 'sub-1'
 EMAIL = 'alice@example.com'
 NEW_EMAIL = 'new@example.com'
-HEADERS = {'x-company-id': COMPANY, 'x-user-id': IDENTITY, 'x-role': 'system_admin'}
+HEADERS = {'x-company-id': COMPANY, 'x-user-id': IDENTITY, 'x-role': 'company_admin'}
 
 NAME_ERROR = 'Enter your name.'
 EMAIL_ERROR = 'Enter a valid email address.'
@@ -96,7 +96,7 @@ class _FakeUserRepository:
                 id=USER,
                 company_id=COMPANY,
                 email=EMAIL,
-                role='system_admin',
+                role='company_admin',
                 mfa_status=MfaStatus.NOT_SET_UP,
                 status=UserStatus.ACTIVE,
                 identity_id=identity_id,
@@ -249,8 +249,8 @@ def test_get_profile_returns_caller_profile(monkeypatch: pytest.MonkeyPatch) -> 
         'name': 'Alice Example',
         'email': EMAIL,
         'company_name': 'Test Company',
-        'role': 'system_admin',
-        'role_name': 'System Admin',
+        'role': 'company_admin',
+        'role_name': 'Company Admin',
         'photo_url': None,
         'email_pending': False,
     }
