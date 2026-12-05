@@ -12,7 +12,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 import boto3
+import psycopg2
 from botocore.config import Config
+
+
+class InvitationValidationError(Exception):
+    """Raised when invitation code validation fails."""
+
 
 # Database connection for validating invitation code
 # In production, this would use a connection pool or RDS Proxy
@@ -29,10 +35,8 @@ DB_PASSWORD = os.environ.get('DB_PASSWORD')
 DB_SSL_MODE = os.environ.get('DB_SSL_MODE', 'require')
 
 
-def get_db_connection():
+def get_db_connection() -> psycopg2.extensions.connection:
     """Create a database connection."""
-    import psycopg2
-
     return psycopg2.connect(
         host=DB_HOST,
         port=DB_PORT,
@@ -49,9 +53,12 @@ def validate_invitation_code(email: str, invitation_code: str) -> tuple[bool, st
     Returns:
         tuple: (is_valid, company_id) - company_id is returned if valid for linking
     """
+    # In test/local environments without DB, allow for testing
     if not all([DB_HOST, DB_NAME, DB_USER, DB_PASSWORD]):
-        # In test/local environments without DB, allow for testing
         return True, None
+
+    is_valid = False
+    company_id: str | None = None
 
     try:
         conn = get_db_connection()
@@ -67,30 +74,24 @@ def validate_invitation_code(email: str, invitation_code: str) -> tuple[bool, st
                     (invitation_code,),
                 )
                 row = cur.fetchone()
-                if not row:
-                    return False, None
+                if row:
+                    _user_id, company_id, user_email, code, expires_at = row
 
-                user_id, company_id, user_email, code, expires_at = row
-
-                # Check if code matches
-                if code != invitation_code:
-                    return False, None
-
-                # Check expiry
-                if expires_at and expires_at < datetime.now(UTC):
-                    return False, None
-
-                # Check email matches (case-insensitive)
-                if user_email.lower() != email.lower():
-                    return False, None
-
-                return True, str(company_id)
+                    # Check if code matches, not expired, and email matches
+                    if (
+                        code == invitation_code
+                        and not (expires_at and expires_at < datetime.now(UTC))
+                        and user_email.lower() == email.lower()
+                    ):
+                        is_valid = True
         finally:
             conn.close()
-    except Exception as e:
+    except psycopg2.Error as e:
         print(f'Database error during invitation validation: {e}')
         # Fail closed - reject if we can't validate
-        return False, None
+        is_valid = False
+
+    return is_valid, str(company_id) if is_valid and company_id else None
 
 
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -142,14 +143,14 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     if not invitation_code:
         print(f'No invitation code provided for email: {email}')
         # Reject sign-up - no invitation code
-        raise Exception('Invalid or missing invitation code')
+        raise InvitationValidationError('Invalid or missing invitation code')
 
     # Validate invitation code
     is_valid, company_id = validate_invitation_code(email, invitation_code)
 
     if not is_valid:
         print(f'Invalid invitation code for email: {email}')
-        raise Exception('Invalid or expired invitation code')
+        raise InvitationValidationError('Invalid or expired invitation code')
 
     print(f'Invitation code validated for email: {email}, company_id: {company_id}')
 
@@ -160,6 +161,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     response['autoVerifyEmail'] = True
 
     # Add company_id to response for post-confirmation (via clientMetadata or custom attribute)
-    # Note: Cognito doesn't easily pass data between triggers, so we'll re-validate in post-confirmation
+    # Note: Cognito doesn't easily pass data between triggers,
+    # so we'll re-validate in post-confirmation
 
     return event

@@ -10,6 +10,7 @@ import os
 from typing import Any
 
 import boto3
+import psycopg2
 from botocore.config import Config
 
 cognito_client = boto3.client('cognito-idp', config=Config(retries={'max_attempts': 3}))
@@ -23,10 +24,8 @@ DB_PASSWORD = os.environ.get('DB_PASSWORD')
 DB_SSL_MODE = os.environ.get('DB_SSL_MODE', 'require')
 
 
-def get_db_connection():
+def get_db_connection() -> psycopg2.extensions.connection:
     """Create a database connection."""
-    import psycopg2
-
     return psycopg2.connect(
         host=DB_HOST,
         port=DB_PORT,
@@ -65,7 +64,7 @@ def clear_invitation_code_and_activate(email: str, cognito_sub: str) -> tuple[bo
                     print(f'User not found for email: {email}')
                     return False, None
 
-                user_id, company_id, user_email, identity_id, status = row
+                user_id, company_id, _user_email, _identity_id, _status = row
 
                 # Clear invitation code and expiry
                 cur.execute(
@@ -89,7 +88,7 @@ def clear_invitation_code_and_activate(email: str, cognito_sub: str) -> tuple[bo
                 return True, str(company_id)
         finally:
             conn.close()
-    except Exception as e:
+    except psycopg2.Error as e:
         print(f'Database error during post-confirmation: {e}')
         return False, None
 
@@ -134,7 +133,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         return event
 
     # Clear invitation code and activate user
-    success, company_id = clear_invitation_code_and_activate(email, cognito_sub)
+    success, _company_id = clear_invitation_code_and_activate(email, cognito_sub)
 
     if not success:
         print(f'Failed to clear invitation code and activate user: {email}')
