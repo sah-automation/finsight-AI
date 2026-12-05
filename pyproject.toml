@@ -42,6 +42,7 @@ dependencies = [
     "tenacity>=8.5.0,<10",
     "structlog>=25.1.0,<27",
     "python-dotenv>=1.0.0,<2",
+    "typer>=0.12.0,<1",
 ]
 [project.optional-dependencies]
 dev = [
@@ -69,6 +70,9 @@ dev = [
 [project.urls]
 Homepage = "https://github.com/sah-automation/finsight-AI"
 Repository = "https://github.com/sah-automation/finsight-AI"
+
+[project.scripts]
+finsight-platform = "finsight.platform.main:main"
 
 [build-system]
 requires = ["setuptools>=75"]
