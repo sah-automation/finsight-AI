@@ -1524,7 +1524,6 @@ _LEGACY_EXCEPTION_FRESHNESS_COMMITS = frozenset(
         '9dd468902e773f346cec05073037a75af477dc3d',  # pragma: allowlist secret
         '60a19630b3feb8516e548a907f7be8a68f7abf29',  # pragma: allowlist secret
         'f9f049739717f6e5d5914f4cc60e936cdc2b410e',  # pragma: allowlist secret
-        '8fc882cef985c41a413349676b0b7a86336be4a0',  # pragma: allowlist secret
         # Phase 1 commits below predate the first CI run of the branch (the
         # gate is CI-only via CHECK_EXCEPTION_FRESHNESS) and touched an
         # excepted file together with this list, same class as the entries
