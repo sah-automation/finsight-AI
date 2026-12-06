@@ -132,7 +132,7 @@ def test_missing_dashboard_view_is_denied(api: Any) -> None:
 
     response = client.get(
         '/dashboard/fingerprints',
-        headers={'x-company-id': COMPANY, 'x-role': 'system_admin'},
+        headers={'x-company-id': COMPANY, 'x-role': 'company_admin'},
     )
 
     assert response.status_code == 403
@@ -212,7 +212,7 @@ def test_asgi_identity_overrides_dev_headers(api: Any, monkeypatch: pytest.Monke
 
     response = client.get(
         '/dashboard/fingerprints',
-        headers={'x-company-id': 'header-company', 'x-role': 'system_admin'},
+        headers={'x-company-id': 'header-company', 'x-role': 'company_admin'},
     )
 
     assert response.status_code in (200, 403)

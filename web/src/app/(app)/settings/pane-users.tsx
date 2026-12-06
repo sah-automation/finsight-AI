@@ -31,7 +31,7 @@ const ROLE_ORDER = [
   'executive_leadership',
   'corporate_finance_planners',
   'audit_compliance',
-  'system_admin',
+  'company_admin',
 ];
 
 function shortName(email: string): string {

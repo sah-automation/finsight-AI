@@ -53,7 +53,7 @@ function previousMonthValue(): string {
 async function openCostPane(page: Page, fixtures: CostSnapshotFixtures = {}): Promise<void> {
   // Sysadmins land on Settings immediately after sign-in, so stub before that.
   await stubCostSnapshot(page, fixtures);
-  await signIn(page, 'sysadmin@testcompany.com', 'YourPassword123!');
+  await signIn(page, 'companyadmin@testcompany.com', 'YourPassword123!');
   await page.goto('/settings#cost');
   await expect(page.locator('#cost .seats .seat')).toHaveCount(4);
 }
@@ -251,7 +251,7 @@ test('settings screen — profile pane', async ({ page }) => {
 });
 
 test('settings screen — users pane', async ({ page }) => {
-  await signIn(page, 'sysadmin@testcompany.com', 'YourPassword123!');
+  await signIn(page, 'companyadmin@testcompany.com', 'YourPassword123!');
   await page.goto('/settings#users');
 
   await expect(
@@ -264,7 +264,7 @@ test('settings screen — users pane', async ({ page }) => {
 });
 
 test('settings screen — audit log pane', async ({ page }) => {
-  await signIn(page, 'sysadmin@testcompany.com', 'YourPassword123!');
+  await signIn(page, 'companyadmin@testcompany.com', 'YourPassword123!');
   await page.goto('/settings#audit');
 
   await expect(

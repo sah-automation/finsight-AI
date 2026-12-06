@@ -427,7 +427,7 @@ def test_audit_record_captured_success_and_denial() -> None:
             _access_scope=['financial'],
         )
         res2 = await viewer_denied.run(
-            company_id=cid, role='system_admin', document_version='v1', page=1
+            company_id=cid, role='company_admin', document_version='v1', page=1
         )
         assert res2.status == 'not_available'
         assert len(audit2.records) >= 1

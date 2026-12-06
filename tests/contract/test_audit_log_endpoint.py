@@ -26,7 +26,7 @@ ACTOR_1 = str(uuid4())
 ACTOR_2 = str(uuid4())
 
 HEADERS_AUDIT_COMPLIANCE = {'x-company-id': COMPANY, 'x-role': 'audit_compliance'}
-HEADERS_SYSTEM_ADMIN = {'x-company-id': COMPANY, 'x-role': 'system_admin'}
+HEADERS_COMPANY_ADMIN = {'x-company-id': COMPANY, 'x-role': 'company_admin'}
 HEADERS_EXECUTIVE = {'x-company-id': COMPANY, 'x-role': 'executive_leadership'}
 HEADERS_FINANCE = {'x-company-id': COMPANY, 'x-role': 'corporate_finance_planners'}
 HEADERS_OTHER_AUDIT = {'x-company-id': OTHER_COMPANY, 'x-role': 'audit_compliance'}
@@ -487,10 +487,10 @@ def test_audit_compliance_role_gets_200(api: Any) -> None:
     assert response.status_code == 200
 
 
-def test_system_admin_role_gets_200(api: Any) -> None:
+def test_company_admin_role_gets_200(api: Any) -> None:
     client, _, _ = api
 
-    response = client.get('/audit-logs', headers=HEADERS_SYSTEM_ADMIN)
+    response = client.get('/audit-logs', headers=HEADERS_COMPANY_ADMIN)
 
     assert response.status_code == 200
 

@@ -14,7 +14,7 @@ export class MockIdentityProvider implements IdentityProvider {
     // Pre-seed a test user
     this.users.set('admin@testcompany.com', {
       password: 'YourPassword123!',  // pragma: allowlist secret
-      permissions: ['system_admin'],
+      permissions: ['company_admin'],
     });
     this.users.set('user@testcompany.com', {
       password: 'password123',  // pragma: allowlist secret
@@ -22,10 +22,10 @@ export class MockIdentityProvider implements IdentityProvider {
     });
     // The only local identity holding `manage_users` and `view_audit_log`,
     // so the Users and Audit log panes can be opened and reviewed at
-    // localhost. Cost view is executive-only (not system_admin).
-    this.users.set('sysadmin@testcompany.com', {
+    // localhost. Cost view is executive-only (not company_admin).
+    this.users.set('companyadmin@testcompany.com', {
       password: 'YourPassword123!',  // pragma: allowlist secret
-      permissions: ['system_admin'],
+      permissions: ['company_admin'],
     });
     // No capabilities at all: signs in, then lands on a forbidden URL so the
     // access-denied screen can be seen (and snapshotted) locally.
@@ -41,7 +41,7 @@ export class MockIdentityProvider implements IdentityProvider {
     });
     this.users.set('manager@testcompany.com', {
       password: 'YourPassword123!',  // pragma: allowlist secret
-      permissions: ['system_admin'],
+      permissions: ['company_admin'],
     });
   }
 

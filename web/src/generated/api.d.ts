@@ -4793,7 +4793,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Conflict - MFA reset only applies to System Admin and Executive Leadership roles */
+            /** @description Conflict - MFA reset only applies to Company Admin and Executive Leadership roles */
             409: {
                 headers: {
                     [name: string]: unknown;

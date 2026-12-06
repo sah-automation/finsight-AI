@@ -6,8 +6,10 @@ from __future__ import annotations
 import contextlib
 import inspect
 import re
+import secrets
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from finsight.application._step_span import run_traced_step
@@ -277,10 +279,22 @@ class CreateCompany:
 
         user_id = UserId(str(uuid.uuid4()))
         user = None
+        invitation_code: str | None = None
+        invitation_expires_at: datetime | None = None
         if self._user_repository is not None:
             user = await _await(
                 self._user_repository.create_user(
-                    company_id, user_id, admin_email, Role.SYSTEM_ADMIN
+                    company_id, user_id, admin_email, Role.COMPANY_ADMIN
+                )
+            )
+            # Generate secure invitation code (32-char hex = 256-bit entropy)
+            invitation_code = secrets.token_hex(16)  # 32 hex chars
+            # 7-day expiry
+            invitation_expires_at = datetime.now(UTC) + timedelta(days=7)
+            # Store invitation code and expiry on the user
+            await _await(
+                self._user_repository.update_invitation_code(
+                    company_id, user_id, invitation_code, invitation_expires_at
                 )
             )
 
@@ -301,6 +315,8 @@ class CreateCompany:
             cell=1,
             request_key=request_key,
             cells=cells,
+            invitation_code=invitation_code,
+            invitation_expires_at=invitation_expires_at,
         )
 
         if tx is not None:
@@ -485,7 +501,7 @@ class CreateCompany:
                 'user_id': user_id,
                 'email': admin_email,
                 'admin_email': admin_email,
-                'role': Role.SYSTEM_ADMIN,
+                'role': Role.COMPANY_ADMIN,
             },
         )
 

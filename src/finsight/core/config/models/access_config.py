@@ -11,7 +11,7 @@ class AccessConfig(StrictBaseModel):
             'executive_leadership',
             'corporate_finance_planners',
             'audit_compliance',
-            'system_admin',
+            'company_admin',
         ]
     )
     permissions_file: str = 'config/permissions.yaml'
@@ -23,6 +23,6 @@ class AccessConfig(StrictBaseModel):
             'executive_leadership': 3,
             'corporate_finance_planners': 3,
             'audit_compliance': 2,
-            'system_admin': 2,
+            'company_admin': 2,
         }
     )

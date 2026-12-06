@@ -55,7 +55,7 @@ def upgrade() -> None:
                         'executive_leadership',
                         'corporate_finance_planners',
                         'audit_compliance',
-                        'system_admin'
+                        'company_admin'
                     )
                 ),
             created_at timestamptz NOT NULL DEFAULT now(),

@@ -161,7 +161,7 @@ class AskQuestion:
         if access_scope is None:
             # An omitted scope is resolved from the role rather than deny-all.
             role_text = getattr(role, 'value', role)
-            if str(role_text) == str(Role.SYSTEM_ADMIN.value):
+            if str(role_text) == str(Role.COMPANY_ADMIN.value):
                 access_scope = []
             else:
                 access_scope = list(DocumentCategory)

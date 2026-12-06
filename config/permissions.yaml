@@ -15,8 +15,8 @@ roles:
   - id: "audit_compliance"
     name: "Audit & Compliance"
     description: "Read-only access to all categories, including audit trail"
-  - id: "system_admin"
-    name: "System Admin"
+  - id: "company_admin"
+    name: "Company Admin"
     description: "Manage users and settings; no access to financial content"
 
 # Categories of data/actions
@@ -75,6 +75,6 @@ permissions:
       contract: ["read", "view_original"]
       board_report: ["read", "view_original"]
     role_actions: ["view_audit_log", "dashboard_view", "chart_export", "kpi_view", "kpi_export"]
-  system_admin:
+  company_admin:
     categories: {}
-    role_actions: ["manage_users", "manage_settings", "view_audit_log", "view_documents"]
+    role_actions: ["manage_users", "manage_settings", "view_audit_log", "view_cost"]

@@ -912,13 +912,13 @@ questions:
       - role:audit_compliance
     notes: 'Contract test: role filtering of chart data points'
   - id: kpi-039
-    question: Which citations are included in the response for the system_admin role?
+    question: Which citations are included in the response for the company_admin role?
     category: kpi_contract
     difficulty: easy
-    role: system_admin
+    role: company_admin
     company: company-a
     expected:
-      answer: system_admin receives access_denied for all financial KPI queries; no citations are returned.
+      answer: company_admin receives access_denied for all financial KPI queries; no citations are returned.
       numbers: []
       citations:
         - document: docx__company-a__2025-FY__board-notes.docx
@@ -929,8 +929,8 @@ questions:
       - kpi_contract
       - role_filtering
       - citations
-      - role:system_admin
-    notes: 'Contract test: role filtering of citations (system_admin denied)'
+      - role:company_admin
+    notes: 'Contract test: role filtering of citations (company_admin denied)'
   - id: kpi-040
     question: Which layout configuration is returned for the executive_leadership role?
     category: kpi_contract

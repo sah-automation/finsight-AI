@@ -366,7 +366,7 @@ def _build_frozen_request_context(data: dict[str, Any], context: Any) -> Any:
         if omitted:
             # Resolve omitted scope from role: all document categories for roles
             # with financial-content access, empty list for roles without it.
-            scopes = [] if role == _Role.SYSTEM_ADMIN else list(_DocumentCategory)
+            scopes = [] if role == _Role.COMPANY_ADMIN else list(_DocumentCategory)
         elif isinstance(access_scope, list):
             scopes = access_scope
         elif access_scope is None:

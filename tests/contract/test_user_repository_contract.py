@@ -27,7 +27,7 @@ def repository() -> UserRepository:
 class TestUserRepositoryContract:
     async def test_create_and_get_roundtrip(self, repository: UserRepository) -> None:
         created = await repository.create_user(
-            COMPANY, USER, 'alice@example.com', Role('system_admin')
+            COMPANY, USER, 'alice@example.com', Role('company_admin')
         )
 
         assert created is not None
@@ -48,7 +48,7 @@ class TestUserRepositoryContract:
         assert await repository.get_user(COMPANY, USER) is None
 
     async def test_company_isolation(self, repository: UserRepository) -> None:
-        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
         await repository.create_user(
             OTHER_COMPANY, OTHER_USER, 'bob@example.com', Role('executive_leadership')
         )
@@ -62,7 +62,7 @@ class TestUserRepositoryContract:
         assert users[0].company_id == COMPANY
 
     async def test_get_by_email(self, repository: UserRepository) -> None:
-        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
 
         found = await repository.get_user_by_email(COMPANY, 'alice@example.com')
         missing = await repository.get_user_by_email(COMPANY, 'missing@example.com')
@@ -73,7 +73,7 @@ class TestUserRepositoryContract:
         assert foreign is None
 
     async def test_update_preserves_unset_fields(self, repository: UserRepository) -> None:
-        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
 
         updated = await repository.update_user(COMPANY, USER, role=Role('executive_leadership'))
         assert updated is not None
@@ -90,7 +90,7 @@ class TestUserRepositoryContract:
     async def test_delete_deactivates_without_destroying_the_row(
         self, repository: UserRepository
     ) -> None:
-        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
 
         assert await repository.delete_user(COMPANY, USER) is True
         deactivated = await repository.get_user(COMPANY, USER)
@@ -105,14 +105,14 @@ class TestUserRepositoryContract:
     async def test_reactivate_restores_status_and_preserves_fields(
         self, repository: UserRepository
     ) -> None:
-        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
         await repository.delete_user(COMPANY, USER)
 
         reactivated = await repository.update_user(COMPANY, USER, status=UserStatus.ACTIVE)
         assert reactivated is not None
         assert reactivated.status == UserStatus.ACTIVE
         assert reactivated.email == 'alice@example.com'
-        assert reactivated.role == Role('system_admin')
+        assert reactivated.role == Role('company_admin')
         found = await repository.get_user(COMPANY, USER)
         assert found is not None
         assert found.status == UserStatus.ACTIVE
@@ -120,7 +120,7 @@ class TestUserRepositoryContract:
     async def test_deactivate_and_reactivate_are_company_scoped(
         self, repository: UserRepository
     ) -> None:
-        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
 
         assert await repository.delete_user(OTHER_COMPANY, USER) is False
         assert await repository.update_user(OTHER_COMPANY, USER, status=UserStatus.ACTIVE) is None
@@ -129,7 +129,7 @@ class TestUserRepositoryContract:
         assert untouched.status == UserStatus.INVITED
 
     async def test_create_is_idempotent(self, repository: UserRepository) -> None:
-        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
         await repository.create_user(
             COMPANY, USER, 'alice@example.com', Role('executive_leadership')
         )
@@ -141,7 +141,7 @@ class TestUserRepositoryContract:
         assert found.role == Role('executive_leadership')
 
     async def test_reset_mfa_changes_status(self, repository: UserRepository) -> None:
-        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
 
         updated = await repository.reset_mfa(COMPANY, USER)
         assert updated is not None
@@ -159,7 +159,7 @@ class TestUserRepositoryContract:
     async def test_resend_invite_returns_true_for_invited_user(
         self, repository: UserRepository
     ) -> None:
-        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
 
         result = await repository.resend_invite(COMPANY, USER)
         assert result is True
@@ -173,7 +173,7 @@ class TestUserRepositoryContract:
     async def test_resend_invite_returns_false_for_active_user(
         self, repository: UserRepository
     ) -> None:
-        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
         # Manually set status to active (simulate user accepting invite)
         # In memory store, we can't easily change status, so this tests the DB path
         # For memory, just verify it returns False for non-invited
@@ -182,12 +182,12 @@ class TestUserRepositoryContract:
         assert result is True  # Memory user starts as INVITED
 
     async def test_count_users_by_role(self, repository: UserRepository) -> None:
-        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
         await repository.create_user(
             COMPANY, OTHER_USER, 'bob@example.com', Role('executive_leadership')
         )
 
-        count = await repository.count_users_by_role(COMPANY, Role('system_admin'))
+        count = await repository.count_users_by_role(COMPANY, Role('company_admin'))
         assert count == 1
 
         count = await repository.count_users_by_role(COMPANY, Role('executive_leadership'))
@@ -197,13 +197,13 @@ class TestUserRepositoryContract:
         assert count == 0
 
         # Company isolation
-        count = await repository.count_users_by_role(OTHER_COMPANY, Role('system_admin'))
+        count = await repository.count_users_by_role(OTHER_COMPANY, Role('company_admin'))
         assert count == 0
 
     async def test_count_all_users(self, repository: UserRepository) -> None:
         assert await repository.count_all_users(COMPANY) == 0
 
-        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
         assert await repository.count_all_users(COMPANY) == 1
 
         await repository.create_user(
@@ -215,9 +215,9 @@ class TestUserRepositoryContract:
         assert await repository.count_all_users(OTHER_COMPANY) == 0
 
     async def test_identity_link_lookup_is_company_scoped(self, repository: UserRepository) -> None:
-        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
         await repository.create_user(
-            OTHER_COMPANY, OTHER_USER, 'bob@example.com', Role('system_admin')
+            OTHER_COMPANY, OTHER_USER, 'bob@example.com', Role('company_admin')
         )
 
         assert await repository.get_user_by_identity_id(COMPANY, 'sub-1') is None
@@ -236,7 +236,7 @@ class TestUserRepositoryContract:
         assert second.identity_id == 'sub-1'
 
     async def test_profile_fields_persist(self, repository: UserRepository) -> None:
-        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('system_admin'))
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
 
         named = await repository.update_name(COMPANY, USER, 'Alice Example')
         assert named is not None

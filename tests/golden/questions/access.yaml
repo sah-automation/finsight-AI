@@ -8,7 +8,7 @@ questions:
     question: What was total net revenue in FY2025?
     category: financials
     difficulty: easy
-    role: system_admin
+    role: company_admin
     company: company-a
     expected:
       answer: null
@@ -20,12 +20,12 @@ questions:
       - access
       - denied
       - role_matrix
-    notes: system_admin has configure only on financials, never read, so the request is refused before retrieval.
+    notes: company_admin has configure only on financials, never read, so the request is refused before retrieval.
   - id: acc-002
     question: Show me the FY2025 net income.
     category: financials
     difficulty: easy
-    role: system_admin
+    role: company_admin
     company: company-a
     expected:
       answer: null
@@ -143,7 +143,7 @@ questions:
     question: How many documents are loaded for Company A?
     category: documents
     difficulty: easy
-    role: system_admin
+    role: company_admin
     company: company-a
     expected:
       answer: null
@@ -155,4 +155,4 @@ questions:
       - access
       - denied
       - documents
-    notes: system_admin may configure storage but may not read document content or counts.
+    notes: company_admin may configure storage but may not read document content or counts.

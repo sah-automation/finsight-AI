@@ -2265,7 +2265,7 @@
             "description": "User not found"
           },
           "409": {
-            "description": "Conflict - MFA reset only applies to System Admin and Executive Leadership roles"
+            "description": "Conflict - MFA reset only applies to Company Admin and Executive Leadership roles"
           },
           "422": {
             "description": "Validation Error",

@@ -42,7 +42,7 @@ async function settle(page: Page): Promise<void> {
 }
 
 const ADMIN = ['admin@testcompany.com', 'YourPassword123!'] as const;
-const SYSADMIN = ['sysadmin@testcompany.com', 'YourPassword123!'] as const;
+const COMPANY_ADMIN = ['companyadmin@testcompany.com', 'YourPassword123!'] as const;
 
 test('sign-in screen has no serious violations', async ({ page }) => {
   await page.goto('/sign-in');
@@ -106,7 +106,7 @@ test('upload screen has no serious violations', async ({ page }) => {
 });
 
 test('settings profile pane has no serious violations', async ({ page }) => {
-  await signIn(page, ...SYSADMIN);
+  await signIn(page, ...COMPANY_ADMIN);
   await page.goto('/settings');
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   await settle(page);
@@ -114,7 +114,7 @@ test('settings profile pane has no serious violations', async ({ page }) => {
 });
 
 test('settings users pane has no serious violations', async ({ page }) => {
-  await signIn(page, ...SYSADMIN);
+  await signIn(page, ...COMPANY_ADMIN);
   await page.goto('/settings#users');
   await expect(page.getByRole('heading', { name: 'Users', exact: true })).toBeVisible();
   await settle(page);
@@ -122,7 +122,7 @@ test('settings users pane has no serious violations', async ({ page }) => {
 });
 
 test('settings audit pane has no serious violations', async ({ page }) => {
-  await signIn(page, ...SYSADMIN);
+  await signIn(page, ...COMPANY_ADMIN);
   await page.goto('/settings#audit');
   await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();
   await settle(page);
