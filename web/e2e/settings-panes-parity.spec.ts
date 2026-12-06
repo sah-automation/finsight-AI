@@ -504,7 +504,7 @@ async function readPrototype(page: Page, id: string, hash: string): Promise<Snap
 
 async function signIn(
   page: Page,
-  email = 'sysadmin@testcompany.com',
+  email = 'companyadmin@testcompany.com',
   password = 'YourPassword123!', // pragma: allowlist secret
 ): Promise<void> {
   await page.context().clearCookies();
