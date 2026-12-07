@@ -109,6 +109,8 @@ celerybeat.pid
 .env
 .env.local
 .env.*.local
+# Local, populated platform CLI env (see .env.platform.example for the template)
+.env.platform
 venv/
 env/
 ENV/
