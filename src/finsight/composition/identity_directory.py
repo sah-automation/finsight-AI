@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 from finsight.core.errors import ConfigError
 
 if TYPE_CHECKING:
+    from finsight.domain.ports.cognito_user_provisioning import CognitoUserProvisioning
     from finsight.domain.ports.identity_directory import IdentityDirectory
     from finsight.domain.ports.verification_code_sender import VerificationCodeSender
 
@@ -115,3 +116,16 @@ def build_identity_directory(config: Any) -> IdentityDirectory:
             ),
         )
     raise ConfigError(f'Unknown identity_directory switch value: {value}')
+
+
+def build_cognito_user_provisioning(config: Any) -> CognitoUserProvisioning:
+    """Build the Cognito user provisioning adapter for onboarding."""
+    user_pool_id, region = _cognito_config(config)
+    module = importlib.import_module('finsight.adapters.identity')
+    return cast(
+        'CognitoUserProvisioning',
+        module.CognitoUserProvisioningAdapter(
+            client=_aws_client('cognito-idp', region),
+            user_pool_id=user_pool_id,
+        ),
+    )

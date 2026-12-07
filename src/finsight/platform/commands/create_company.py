@@ -13,6 +13,7 @@ from rich.panel import Panel
 from finsight.adapters.audit.postgres_audit_log import PostgresAuditLog
 from finsight.application.onboarding.models import CreateCompanyInput
 from finsight.composition import create_onboarding_use_case
+from finsight.composition.identity_directory import build_cognito_user_provisioning
 from finsight.platform.platform_audit_log import build_platform_audit_log
 from finsight.platform.platform_cli_settings import load_platform_config
 from finsight.platform.platform_database import PlatformDatabase
@@ -27,18 +28,21 @@ console = Console()
 def _build_invitation_url(
     config: Config, invitation_code: str | None
 ) -> tuple[str | None, str | None, str | None, str | None]:
+    """Build the web app sign-in URL for the invitation.
+
+    The web app uses Cognito SRP auth (email/password), not the Hosted UI OAuth flow.
+    The invitation link points to the web app's /sign-in page with the invitation_code
+    as a query parameter. After successful sign-in, the backend validates the code.
+    """
     invitation_url = None
-    cognito_domain = getattr(config.auth, 'cognito_domain', '')
-    client_id = getattr(config.auth, 'cognito_client_id', '')
     app_url = getattr(config.auth, 'app_url', '')
-    if invitation_code and cognito_domain and client_id and app_url:
-        if not cognito_domain.startswith('http'):
-            cognito_domain = f'https://{cognito_domain}'
-        invitation_url = (
-            f'{cognito_domain}/signup?client_id={client_id}'
-            f'&redirect_uri={app_url}/callback&invitation_code={invitation_code}'
-        )
-    return invitation_url, cognito_domain, client_id, app_url
+    if invitation_code and app_url:
+        # Ensure app_url has a scheme
+        if not app_url.startswith('http'):
+            app_url = f'https://{app_url}'
+        # Point to the web app's sign-in page with invitation_code
+        invitation_url = f'{app_url}/sign-in?invitation_code={invitation_code}'
+    return invitation_url, '', '', app_url
 
 
 def _format_result(result: Any, admin_email: str, invitation_url: str | None) -> dict[str, Any]:
@@ -54,6 +58,7 @@ def _format_result(result: Any, admin_email: str, invitation_url: str | None) ->
         'cells': result.cells,
         'invitation_code': getattr(result, 'invitation_code', None),
         'invitation_expires_at': getattr(result, 'invitation_expires_at', None),
+        'temporary_password': getattr(result, 'temporary_password', None),
         'invitation_url': invitation_url,
     }
 
@@ -69,8 +74,12 @@ async def _run_create(
     async with PlatformDatabase(config) as db, db.session() as session:
         base_audit_log = PostgresAuditLog(session=session, config=config)
         platform_audit_log = build_platform_audit_log(base_audit_log, platform_admin_email)
+        cognito_user_provisioning = build_cognito_user_provisioning(config=config)
         use_case = create_onboarding_use_case(
-            config=config, session=session, audit_log=platform_audit_log
+            config=config,
+            session=session,
+            audit_log=platform_audit_log,
+            cognito_user_provisioning=cognito_user_provisioning,
         )
         result = await use_case(
             CreateCompanyInput(
@@ -88,6 +97,12 @@ async def _run_create(
 
 def _display_result(result: dict[str, Any]) -> None:
     """Display the create company result."""
+    _display_onboarding_result(result)
+    _display_invitation_panel(result)
+    _display_temporary_password_panel(result)
+
+
+def _display_onboarding_result(result: dict[str, Any]) -> None:
     status_color = 'green' if result['status'] == 'ready' else 'red'
     console.print(
         Panel.fit(
@@ -104,11 +119,11 @@ def _display_result(result: dict[str, Any]) -> None:
             border_style='green',
         )
     )
-
     if result.get('request_key'):
         console.print(f'\n[dim]Request Key: {result["request_key"]}[/dim]')
 
-    # Display invitation URL if available
+
+def _display_invitation_panel(result: dict[str, Any]) -> None:
     invitation_url = result.get('invitation_url')
     invitation_code = result.get('invitation_code')
     invitation_expires_at = result.get('invitation_expires_at')
@@ -120,7 +135,9 @@ def _display_result(result: dict[str, Any]) -> None:
                 f'[dim]Invitation Code: {invitation_code}[/dim]\n'
                 f'[dim]Expires: {invitation_expires_at}[/dim]\n\n'
                 f'[yellow]Share this link securely with the company admin.[/yellow]\n'
-                f'[yellow]The code is single-use and expires in 7 days.[/yellow]',
+                f'[yellow]The code is single-use and expires in 7 days.[/yellow]\n\n'
+                f'[dim]User flow: Click link → sign in on web app → '
+                f'app validates code and activates company admin access.[/dim]',
                 title='Invitation',
                 border_style='blue',
             )
@@ -139,6 +156,22 @@ def _display_result(result: dict[str, Any]) -> None:
                 msg,
                 title='Invitation',
                 border_style='yellow',
+            )
+        )
+
+
+def _display_temporary_password_panel(result: dict[str, Any]) -> None:
+    temporary_password = result.get('temporary_password')
+    if temporary_password:
+        console.print(
+            Panel.fit(
+                f'[bold]Temporary Password[/bold]\n\n'
+                f'[green]{temporary_password}[/green]\n\n'
+                f'[yellow]Share this password securely with the company admin.[/yellow]\n'
+                f'[yellow]Cognito will force password change on first sign-in.[/yellow]\n\n'
+                f'[red]⚠ This password is shown only once. Store it securely.[/red]',
+                title='Temporary Password',
+                border_style='red',
             )
         )
 

@@ -92,7 +92,10 @@ from .container import (
     get_reader_registry,
     get_upload_use_case,
 )
-from .identity_directory import build_identity_directory
+from .identity_directory import (
+    build_cognito_user_provisioning,
+    build_identity_directory,
+)
 from .onboarding import (
     create_onboarding_use_case,
 )
