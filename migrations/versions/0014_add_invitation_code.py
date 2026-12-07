@@ -4,7 +4,7 @@ Adds secure one-time invitation code for company_admin onboarding.
 The code is a 32-char hex string (256-bit entropy) with 7-day expiry.
 
 Revision ID: 0014_add_invitation_code
-Revises: 0013_notif_prefs_uid_text
+Revises: 0013_notification_preferences_user_id_text
 Create Date: 2026-12-05
 """
 
@@ -14,7 +14,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = '0014_add_invitation_code'
-down_revision: str | None = '0013_notif_prefs_uid_text'
+down_revision: str = '0013_notification_preferences_user_id_text'
 branch_labels: str | None = None
 depends_on: str | None = None
 

@@ -6,7 +6,7 @@ identity identifier (TEXT), not a UUID. Storing it as UUID causes a cast
 error on every read/write. Change the column and the two SQL function
 parameters to TEXT so the principal's user id can be passed directly.
 
-Revision ID: 0013_notif_prefs_uid_text
+Revision ID: 0013_notification_preferences_user_id_text
 Revises: 0012_add_profile_fields
 Create Date: 2026-11-28
 """
@@ -16,7 +16,7 @@ from __future__ import annotations
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = '0013_notif_prefs_uid_text'
+revision: str = '0013_notification_preferences_user_id_text'
 down_revision: str | None = '0012_add_profile_fields'
 branch_labels: str | None = None
 depends_on: str | None = None
