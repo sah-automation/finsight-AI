@@ -8,6 +8,7 @@ import type { SignInErrorCode } from '@/lib/messages';
 export interface SignInCredentials {
   email: string;
   password: string;
+  invitation_code?: string;
 }
 
 export interface SignInOutcome {
@@ -30,6 +31,7 @@ export function parseSignInCredentials(payload: unknown): SignInCredentials | nu
   const record = payload as Record<string, unknown>;
   const email = typeof record.email === 'string' ? record.email.trim() : '';
   const password = typeof record.password === 'string' ? record.password : '';  // pragma: allowlist secret
+  const invitation_code = typeof record.invitation_code === 'string' ? record.invitation_code.trim() : undefined;
   if (
     !email ||
     !password ||
@@ -39,7 +41,7 @@ export function parseSignInCredentials(payload: unknown): SignInCredentials | nu
   ) {
     return null;
   }
-  return { email, password };
+  return { email, password, invitation_code };
 }
 
 const statusByCode: Record<SignInErrorCode, number> = {

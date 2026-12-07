@@ -18,7 +18,11 @@ interface SignInResponse {
   error?: unknown;
 }
 
-export function SignInForm() {
+interface SignInFormProps {
+  invitationCode?: string;
+}
+
+export function SignInForm({ invitationCode }: SignInFormProps) {
   const router = useRouter();
   const errorId = useId();
   const [submitting, setSubmitting] = useState(false);
@@ -48,7 +52,7 @@ export function SignInForm() {
         credentials: 'same-origin',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, invitation_code: invitationCode }),
       });
       const body = (await response.json().catch(() => null)) as SignInResponse | null;
       const redirectTo = body?.redirectTo;
