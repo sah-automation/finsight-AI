@@ -19,7 +19,8 @@ class CognitoUserProvisioning(ABC):
         company_id: CompanyId,
         temporary_password: str | None = None,
         role: str | None = None,
-    ) -> None:
+    ) -> str | None:
+        # Returns the Cognito sub (identity ID) of the created user, or None if not available.
         """Create a user in Cognito.
 
         Args:
@@ -28,6 +29,9 @@ class CognitoUserProvisioning(ABC):
             temporary_password: Optional temporary password. If not provided,
                 a secure random one will be generated.
             role: Optional company role to align as Cognito group/custom attribute.
+
+        Returns:
+            The Cognito identity ID (sub) of the created user, or None if not available.
 
         Raises:
             Exception: If user creation fails (caller should handle).
