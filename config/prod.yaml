@@ -69,8 +69,8 @@ auth:
   region: "${AWS_REGION}"
   user_pool_id: "${COGNITO_USER_POOL_ID}"
   client_id: "${COGNITO_CLIENT_ID}"
-  domain: "${COGNITO_DOMAIN}"
-  app_url: "${APP_URL}"
+  domain: "${COGNITO_DOMAIN:-}"
+  app_url: "${APP_URL:-}"
 
 metering:
   table_name: "${METERING_TABLE}"

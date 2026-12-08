@@ -2328,6 +2328,60 @@
         }
       }
     },
+    "/auth/validate-invitation": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Validate Invitation",
+        "description": "Validate an invitation code and activate the user as company admin.",
+        "operationId": "validate_invitation_auth_validate_invitation_post",
+        "parameters": [
+          {
+            "name": "context",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "title": "Context"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateInvitation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Validate Invitation Auth Validate Invitation Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/qa/health": {
       "get": {
         "tags": [
@@ -8147,6 +8201,19 @@
         ],
         "title": "UserResponse",
         "description": "Response for POST/PATCH /users."
+      },
+      "ValidateInvitation": {
+        "properties": {
+          "invitation_code": {
+            "type": "string",
+            "title": "Invitation Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "invitation_code"
+        ],
+        "title": "ValidateInvitation"
       },
       "ValidationError": {
         "properties": {
