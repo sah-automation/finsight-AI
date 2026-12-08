@@ -37,6 +37,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # First, migrate any company_admin roles back to system_admin
+    # This is needed because the old constraint only allowed system_admin
+    op.execute("""
+        UPDATE users SET role = 'system_admin' WHERE role = 'company_admin'
+    """)
+
     # Revert to the old constraint with system_admin
     op.execute('ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check')
     op.execute("""
