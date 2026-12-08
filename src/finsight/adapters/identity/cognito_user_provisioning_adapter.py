@@ -29,34 +29,41 @@ class CognitoUserProvisioningAdapter(CognitoUserProvisioning):
         email: str,
         company_id: CompanyId,
         temporary_password: str | None = None,
+        role: str | None = None,
     ) -> None:
         temp_pwd = temporary_password or secrets.token_urlsafe(16)
         try:
-            self._create_cognito_user(email, company_id, temp_pwd)
+            self._create_cognito_user(email, company_id, temp_pwd, role)
             self._confirm_user(email)
+            self._assign_role(email, role)
         except self._client.exceptions.UsernameExistsException:
-            # User already exists - ensure they're confirmed (or in FORCE_CHANGE_PASSWORD)
+            # User already exists - ensure they're confirmed and role-aligned.
             self._confirm_user(email)
+            self._assign_role(email, role)
         except self._client.exceptions.NotAuthorizedException as exc:
             # User is in FORCE_CHANGE_PASSWORD state (created with temp password)
-            # This is the expected state - they can sign in and change password
+            # This is the expected state - they can sign in and change password.
             if 'FORCE_CHANGE_PASSWORD' in str(exc):
+                self._assign_role(email, role)
                 return
             raise CognitoError(f'Failed to create Cognito user: {exc}') from exc
         except Exception as exc:
             raise CognitoError(f'Failed to create Cognito user: {exc}') from exc
 
     def _create_cognito_user(
-        self, email: str, company_id: CompanyId, temporary_password: str
+        self, email: str, company_id: CompanyId, temporary_password: str, role: str | None
     ) -> None:
+        attributes = [
+            {'Name': 'email', 'Value': email},
+            {'Name': 'email_verified', 'Value': 'true'},
+            {'Name': 'custom:company_id', 'Value': str(company_id)},
+        ]
+        if role:
+            attributes.append({'Name': 'custom:role', 'Value': role})
         self._client.admin_create_user(
             UserPoolId=self._user_pool_id,
             Username=email,
-            UserAttributes=[
-                {'Name': 'email', 'Value': email},
-                {'Name': 'email_verified', 'Value': 'true'},
-                {'Name': 'custom:company_id', 'Value': str(company_id)},
-            ],
+            UserAttributes=attributes,
             TemporaryPassword=temporary_password,
             # Do NOT suppress - let Cognito send welcome email with temporary password
         )
@@ -66,3 +73,17 @@ class CognitoUserProvisioningAdapter(CognitoUserProvisioning):
             UserPoolId=self._user_pool_id,
             Username=email,
         )
+
+    def _assign_role(self, email: str, role: str | None) -> None:
+        if not role:
+            return
+        # Best-effort alignment: group membership carries role for access-token
+        # cognito:groups claims; custom:role is defense in depth for bootstrap.
+        try:
+            self._client.admin_add_user_to_group(
+                UserPoolId=self._user_pool_id,
+                Username=email,
+                GroupName=role,
+            )
+        except Exception as exc:
+            raise CognitoError(f'Failed to assign Cognito role group: {exc}') from exc

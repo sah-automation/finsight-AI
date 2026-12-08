@@ -718,6 +718,7 @@ class CreateCompany:
                 email=admin_email,
                 company_id=company_id,
                 temporary_password=temporary_password,
+                role=str(Role.COMPANY_ADMIN),
             )
         except Exception as exc:  # pragma: no cover - best effort
             import logging

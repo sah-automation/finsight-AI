@@ -4,10 +4,43 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from ._current_user_0 import *
 from ._current_user_profile import _profile_fields
+import finsight.composition.container as container_mod
+
+
+async def _resolve_identity_bootstrap(identity_id: str | None) -> Any:
+    """Resolve the caller's own linked user record for session bootstrap.
+
+    Used only when verified identity exists but company/role claims are missing.
+    Returns None when no trusted link exists or the repository is unavailable.
+    """
+    if not identity_id:
+        return None
+    try:
+        container = container_mod.get_container()
+    except Exception:  # noqa: BLE001 - defensive: any failure means no bootstrap
+        return None
+    repo = getattr(container, 'user_repository', None)
+    if repo is None:
+        return None
+    resolve = getattr(repo, 'resolve_identity', None)
+    if not callable(resolve):
+        return None
+    try:
+        return await _await(resolve(identity_id))
+    except Exception:  # noqa: BLE001 - defensive: any failure means no bootstrap
+        return None
 
 
 async def _handle(*args: Any, **kwargs: Any) -> Any:
     context, data = _extract_context_and_ids(*args, **kwargs)
+
+    # User id (verified identity) is needed before bootstrap lookup.
+    user_id_raw = _context_lookup(context, 'user_id', 'userId', 'uid', 'id', 'sub')
+    if user_id_raw is None and isinstance(context, dict):
+        user_id_raw = _get(context, 'user_id', 'userId', 'uid', 'id', 'sub')
+    if user_id_raw is None:
+        user_id_raw = data.get('user_id') or data.get('userId')
+    user_id = str(user_id_raw) if user_id_raw is not None else None
 
     # Resolve company id only from authenticated context (never from body text).
     company_id_raw = _context_lookup(
@@ -22,10 +55,6 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
         company_obj = _context_lookup(context, 'company', 'account', 'tenant')
         if company_obj is not None and not isinstance(company_obj, (str, dict)):
             company_id_raw = _get(company_obj, 'id', 'company_id', 'companyId', 'tenant_id')
-    if company_id_raw is None:
-        raise HTTPException(status_code=403, detail='Authenticated company context is required.')
-
-    company_id = str(company_id_raw)
 
     role_raw = _context_lookup(
         context,
@@ -38,16 +67,26 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
     if role_raw is None and isinstance(context, dict):
         role_raw = _get(context, 'role', 'user_role', 'role_id', 'roleId', 'roles')
     role_id = _normalize_role(role_raw)
+
+    linked_user = None
+    # Session bootstrap fallback: verified identity (sub) may lack company/role
+    # claims (observed with Cognito access tokens after first sign-in). Resolve
+    # the caller's own linked user record from trusted server-side records.
+    # Verified token claims remain authoritative when present.
+    if (company_id_raw is None or role_id is None) and user_id is not None:
+        linked_user = await _resolve_identity_bootstrap(user_id)
+        if linked_user is not None:
+            if company_id_raw is None:
+                company_id_raw = _get(linked_user, 'company_id', 'companyId')
+            if role_id is None:
+                role_id = _normalize_role(_get(linked_user, 'role', 'role_id', 'roleId'))
+
+    if company_id_raw is None:
+        raise HTTPException(status_code=403, detail='Authenticated company context is required.')
+
+    company_id = str(company_id_raw)
     if role_id is None:
         raise HTTPException(status_code=403, detail='Authenticated role context is required.')
-
-    # User id.
-    user_id_raw = _context_lookup(context, 'user_id', 'userId', 'uid', 'id', 'sub')
-    if user_id_raw is None and isinstance(context, dict):
-        user_id_raw = _get(context, 'user_id', 'userId', 'uid', 'id', 'sub')
-    if user_id_raw is None:
-        user_id_raw = data.get('user_id') or data.get('userId')
-    user_id = str(user_id_raw) if user_id_raw is not None else None
 
     # Company display name (do not trust body-only supplied values cross-check).
     company_name = _context_lookup(
@@ -140,6 +179,11 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
                 break
 
     profile_name, profile_email, profile_photo = await _profile_fields(company_id, user_id, context)
+    if linked_user is not None:
+        if profile_name is None:
+            profile_name = _get(linked_user, 'name') or None
+        if profile_email is None:
+            profile_email = _get(linked_user, 'email') or None
 
     return CurrentUser(  # type: ignore[name-defined]
         company_id=company_id,

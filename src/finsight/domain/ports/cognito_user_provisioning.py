@@ -18,6 +18,7 @@ class CognitoUserProvisioning(ABC):
         email: str,
         company_id: CompanyId,
         temporary_password: str | None = None,
+        role: str | None = None,
     ) -> None:
         """Create a user in Cognito.
 
@@ -26,6 +27,7 @@ class CognitoUserProvisioning(ABC):
             company_id: Company ID to store as custom attribute.
             temporary_password: Optional temporary password. If not provided,
                 a secure random one will be generated.
+            role: Optional company role to align as Cognito group/custom attribute.
 
         Raises:
             Exception: If user creation fails (caller should handle).
