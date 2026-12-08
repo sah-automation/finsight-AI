@@ -4,7 +4,7 @@ This migration updates the CHECK constraint on the users.role column to replace
 'system_admin' with 'company_admin' (the new role after the system_admin split).
 
 Revision ID: 0015_update_users_role_check
-Revises: 0013_notification_preferences_user_id_text
+Revises: 0014_add_invitation_code
 Create Date: 2026-12-06
 
 """
