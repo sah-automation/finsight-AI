@@ -15,6 +15,7 @@ describe('mapCognitoError', () => {
     expect(mapCognitoError({ code: 'PasswordResetRequiredException' })).toBe(
       'password_reset_required',
     );
+    expect(mapCognitoError({ code: 'InvalidPasswordException' })).toBe('invalid_request');
     expect(mapCognitoError({ code: 'InvalidParameterException' })).toBe('invalid_request');
   });
 

@@ -7,7 +7,7 @@ import {
   type SessionRecord,
   type SessionStore,
 } from '@/lib/auth/session-store';
-import type { IdentityProvider } from '@/lib/auth/types';
+import type { IdentityProvider, TokenSet } from '@/lib/auth/types';
 
 export interface SessionServiceOptions {
   store: SessionStore;
@@ -23,6 +23,10 @@ export interface SignedInSession {
   user: CurrentUser;
   record: SessionRecord;
 }
+
+export type SignInServiceResult =
+  | { kind: 'signed_in'; session: SignedInSession }
+  | { kind: 'new_password_required'; username: string; session?: string };
 
 /**
  * Owns the server-side session lifecycle. Access and ID tokens stay in the
@@ -45,8 +49,7 @@ export class SessionService {
     this.clock = options.clock ?? Date.now;
   }
 
-  async signIn(email: string, password: string): Promise<SignedInSession> {
-    const tokens = await this.identityProvider.signIn(email, password);
+  private async establishSession(tokens: TokenSet): Promise<SignedInSession> {
     const user = await this.currentUserClient.fetch(tokens.accessToken);
     const now = this.clock();
     const record: SessionRecord = {
@@ -64,6 +67,23 @@ export class SessionService {
     };
     await this.store.set(record);
     return { sessionId: record.id, user, record };
+  }
+
+  async signIn(email: string, password: string): Promise<SignInServiceResult> {
+    const result = await this.identityProvider.signIn(email, password);
+    if (result.kind === 'new_password_required') {
+      return { kind: 'new_password_required', username: result.username, session: result.session };
+    }
+    return { kind: 'signed_in', session: await this.establishSession(result.tokens) };
+  }
+
+  async completeNewPasswordChallenge(
+    username: string,
+    newPassword: string,
+    session?: string,
+  ): Promise<SignedInSession> {
+    const tokens = await this.identityProvider.completeNewPasswordChallenge(username, newPassword, session);
+    return this.establishSession(tokens);
   }
 
   async resolve(sessionId: string): Promise<SessionRecord> {

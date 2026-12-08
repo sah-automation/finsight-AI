@@ -8,9 +8,18 @@ export interface TokenSet {
   accessTokenExpiresAt: number;
 }
 
+export type SignInResult =
+  | { kind: 'success'; tokens: TokenSet }
+  | { kind: 'new_password_required'; username: string; session?: string };
+
 export interface IdentityProvider {
-  signIn(email: string, password: string): Promise<TokenSet>;
+  signIn(email: string, password: string): Promise<SignInResult>;
   refresh(refreshToken: string, username: string): Promise<TokenSet>;
+  completeNewPasswordChallenge(
+    username: string,
+    newPassword: string,
+    session?: string,
+  ): Promise<TokenSet>;
 }
 
 export class SignInError extends Error {

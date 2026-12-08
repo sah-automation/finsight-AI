@@ -54,6 +54,18 @@ export const messages = {
     submit: 'Sign in',
     submitting: 'Signing in',
     tryAgain: 'Try again',
+    newPasswordTitle: 'Set a new password', // pragma: allowlist secret
+    newPasswordSubtitle: 'Your temporary password must be changed before you can continue.', // pragma: allowlist secret
+    newPasswordLabel: 'New password', // pragma: allowlist secret
+    confirmPasswordLabel: 'Confirm new password', // pragma: allowlist secret
+    newPasswordSubmit: 'Set password and sign in', // pragma: allowlist secret
+    newPasswordSubmitting: 'Saving password', // pragma: allowlist secret
+    newPasswordMismatch: 'Passwords do not match.', // pragma: allowlist secret
+    newPasswordTooShort: 'Password must be at least 8 characters long.', // pragma: allowlist secret
+    passwordPolicyRequirements:
+      'Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number and a symbol.', // pragma: allowlist secret
+    newPasswordRequired: 'Enter and confirm your new password.', // pragma: allowlist secret
+    newPasswordInvalid: 'That password does not meet the requirements. Use at least 8 characters and try a stronger password.', // pragma: allowlist secret
     invalidCredentials:
       'That email or password doesn’t match. Check both and try again.',
     accountLocked: 'This account is locked. Please contact your administrator.',

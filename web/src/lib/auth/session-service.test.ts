@@ -35,8 +35,9 @@ function tokens(overrides: Partial<TokenSet> = {}): TokenSet {
 
 function provider(overrides: Partial<IdentityProvider> = {}): IdentityProvider {
   return {
-    signIn: vi.fn(async () => tokens()),
+    signIn: vi.fn(async () => ({ kind: 'success' as const, tokens: tokens() })),
     refresh: vi.fn(async () => tokens({ accessToken: 'access-2', refreshToken: 'refresh-2' })),
+    completeNewPasswordChallenge: vi.fn(async () => tokens()),
     ...overrides,
   };
 }
@@ -68,9 +69,11 @@ describe('SessionService', () => {
     const { service: sessions, store } = service({ now: 1_000 });
     const signedIn = await sessions.signIn('user@example.com', 'secret');
 
-    expect(signedIn.sessionId).toMatch(/^[A-Za-z0-9_-]{40,}$/);
-    expect(signedIn.user).toEqual(USER);
-    const record = await store.get(signedIn.sessionId);
+    expect(signedIn.kind).toBe('signed_in');
+    if (signedIn.kind !== 'signed_in') throw new Error('expected signed_in');
+    expect(signedIn.session.sessionId).toMatch(/^[A-Za-z0-9_-]{40,}$/);
+    expect(signedIn.session.user).toEqual(USER);
+    const record = await store.get(signedIn.session.sessionId);
     expect(record).toMatchObject({
       accessToken: 'access-1',
       idToken: 'id-1',
@@ -80,13 +83,55 @@ describe('SessionService', () => {
     });
   });
 
+  it('returns a new_password_required challenge without creating a session', async () => {
+    const store = new MemorySessionStore(() => 1_000);
+    const identityProvider = provider({
+      signIn: vi.fn(async () => ({ kind: 'new_password_required' as const, username: 'user@example.com' })),
+    });
+    const sessions = new SessionService({
+      store,
+      identityProvider,
+      currentUserClient: { fetch: vi.fn(async () => USER) },
+      ttlSeconds: 3_600,
+      refreshAheadSeconds: 60,
+      clock: () => 1_000,
+    });
+
+    const result = await sessions.signIn('user@example.com', 'temp-password');
+    expect(result).toEqual({ kind: 'new_password_required', username: 'user@example.com' });
+    // no session should be created
+    expect(await store.get('any')).toBeNull();
+  });
+
+  it('completes a new password challenge and creates a session', async () => {
+    const { service: sessions, store, currentUserClient } = service({
+      now: 2_000,
+      identityProvider: provider({
+        completeNewPasswordChallenge: vi.fn(async () => tokens({ accessToken: 'access-new', refreshToken: 'refresh-new' })),
+      }),
+    });
+
+    const signedIn = await sessions.completeNewPasswordChallenge('user@example.com', 'NewPass123!');
+
+    expect(signedIn.sessionId).toMatch(/^[A-Za-z0-9_-]{40,}$/);
+    expect(signedIn.user).toEqual(USER);
+    expect(currentUserClient.fetch).toHaveBeenCalledWith('access-new');
+    const record = await store.get(signedIn.sessionId);
+    expect(record).toMatchObject({
+      username: 'user@example.com',
+      accessToken: 'access-new',
+      refreshToken: 'refresh-new',
+    });
+  });
+
   it('returns the stored record while the access token is fresh', async () => {
     const identityProvider = provider({
-      signIn: async () => tokens({ accessTokenExpiresAt: 600_000 }),
+      signIn: async () => ({ kind: 'success' as const, tokens: tokens({ accessTokenExpiresAt: 600_000 }) }),
     });
     const { service: sessions } = service({ now: 0, identityProvider });
     const signedIn = await sessions.signIn('user@example.com', 'secret');
-    const record = await sessions.resolve(signedIn.sessionId);
+    if (signedIn.kind !== 'signed_in') throw new Error('expected signed_in');
+    const record = await sessions.resolve(signedIn.session.sessionId);
     expect(record.accessToken).toBe('access-1');
     expect(identityProvider.refresh).not.toHaveBeenCalled();
   });
@@ -105,18 +150,20 @@ describe('SessionService', () => {
     });
 
     const signedIn = await sessions.signIn('user@example.com', 'secret');
+    if (signedIn.kind !== 'signed_in') throw new Error('expected signed_in');
     now = 59_970;
 
-    const record = await sessions.resolve(signedIn.sessionId);
+    const record = await sessions.resolve(signedIn.session.sessionId);
     expect(identityProvider.refresh).toHaveBeenCalledWith('refresh-1', 'user@example.com');
     expect(record.accessToken).toBe('access-2');
     expect(record.refreshToken).toBe('refresh-2');
-    expect((await store.get(signedIn.sessionId))?.accessToken).toBe('access-2');
+        expect((await store.get(signedIn.session.sessionId))?.accessToken).toBe('access-2');
   });
 
   it('deletes and rejects expired sessions', async () => {
     const { service: sessions, store } = service({ now: 1_000 });
     const signedIn = await sessions.signIn('user@example.com', 'secret');
+    if (signedIn.kind !== 'signed_in') throw new Error('expected signed_in');
 
     const later = new SessionService({
       store,
@@ -127,10 +174,10 @@ describe('SessionService', () => {
       clock: () => 1_000 + 3_600_000,
     });
 
-    await expect(later.resolve(signedIn.sessionId)).rejects.toBeInstanceOf(
+    await expect(later.resolve(signedIn.session.sessionId)).rejects.toBeInstanceOf(
       SessionExpiredError,
     );
-    expect(await store.get(signedIn.sessionId)).toBeNull();
+    expect(await store.get(signedIn.session.sessionId)).toBeNull();
   });
 
   it('deletes the session when refresh is rejected', async () => {
@@ -151,12 +198,13 @@ describe('SessionService', () => {
     });
 
     const signedIn = await sessions.signIn('user@example.com', 'secret');
+    if (signedIn.kind !== 'signed_in') throw new Error('expected signed_in');
     now = 59_970;
 
-    await expect(sessions.resolve(signedIn.sessionId)).rejects.toBeInstanceOf(
+    await expect(sessions.resolve(signedIn.session.sessionId)).rejects.toBeInstanceOf(
       SessionExpiredError,
     );
-    expect(await store.get(signedIn.sessionId)).toBeNull();
+    expect(await store.get(signedIn.session.sessionId)).toBeNull();
   });
 
   it('keeps the session when the identity provider is temporarily unavailable', async () => {
@@ -177,25 +225,27 @@ describe('SessionService', () => {
     });
 
     const signedIn = await sessions.signIn('user@example.com', 'secret');
+    if (signedIn.kind !== 'signed_in') throw new Error('expected signed_in');
     now = 59_970;
 
-    await expect(sessions.resolve(signedIn.sessionId)).rejects.toBeInstanceOf(
+    await expect(sessions.resolve(signedIn.session.sessionId)).rejects.toBeInstanceOf(
       BackendUnavailableError,
     );
-    expect(await store.get(signedIn.sessionId)).not.toBeNull();
+    expect(await store.get(signedIn.session.sessionId)).not.toBeNull();
   });
 
   it('fetches the current user with the session access token and signs out', async () => {
     const identityProvider = provider({
-      signIn: async () => tokens({ accessTokenExpiresAt: 600_000 }),
+      signIn: async () => ({ kind: 'success' as const, tokens: tokens({ accessTokenExpiresAt: 600_000 }) }),
     });
     const { service: sessions, store, currentUserClient } = service({ now: 0, identityProvider });
     const signedIn = await sessions.signIn('user@example.com', 'secret');
+    if (signedIn.kind !== 'signed_in') throw new Error('expected signed_in');
 
-    expect(await sessions.currentUser(signedIn.sessionId)).toEqual(USER);
+    expect(await sessions.currentUser(signedIn.session.sessionId)).toEqual(USER);
     expect(currentUserClient.fetch).toHaveBeenLastCalledWith('access-1');
 
-    await sessions.signOut(signedIn.sessionId);
-    expect(await store.get(signedIn.sessionId)).toBeNull();
+    await sessions.signOut(signedIn.session.sessionId);
+    expect(await store.get(signedIn.session.sessionId)).toBeNull();
   });
 });

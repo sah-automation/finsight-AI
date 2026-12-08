@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CurrentUser } from '@/lib/auth/current-user';
 import {
   mapSignInError,
+  parseCompletePasswordResetPayload,
   parseSignInCredentials,
   signInWithService,
 } from '@/lib/auth/sign-in';
@@ -36,8 +37,28 @@ describe('sign-in request handling', () => {
     expect(parseSignInCredentials({ email: 'user@example.com' })).toBeNull();
     expect(parseSignInCredentials({ email: 'not-an-email', password: 'secret' })).toBeNull();  // pragma: allowlist secret
     expect(
-      parseSignInCredentials({ email: 'user@example.com', password: 'x'.repeat(1_025) }),
+      parseSignInCredentials({ email: 'user@example.com', password: 'x'.repeat(1_025) }), // pragma: allowlist secret
     ).toBeNull();
+  });
+
+  it('parses complete-password-reset payloads', () => {
+    const payload = { username: ' user@example.com ', newPassword: 'NewPass123!' }; // pragma: allowlist secret
+    expect(parseCompletePasswordResetPayload(payload)).toEqual({
+      username: 'user@example.com',
+      newPassword: 'NewPass123!', // pragma: allowlist secret
+    });
+    const withInvitation = {
+      username: 'user@example.com',
+      newPassword: 'NewPass123!', // pragma: allowlist secret
+      invitation_code: 'inv-1',
+    };
+    expect(parseCompletePasswordResetPayload(withInvitation)).toEqual({
+      username: 'user@example.com',
+      newPassword: 'NewPass123!', // pragma: allowlist secret
+      invitation_code: 'inv-1',
+    });
+    expect(parseCompletePasswordResetPayload({ username: 'bad', newPassword: 'x' })).toBeNull(); // pragma: allowlist secret
+    expect(parseCompletePasswordResetPayload({ username: 'user@example.com', newPassword: '' })).toBeNull(); // pragma: allowlist secret
   });
 
   it('maps identity failures to approved codes and safe statuses', () => {
@@ -62,26 +83,37 @@ describe('sign-in request handling', () => {
   it('returns the permission-derived landing path without exposing user data', async () => {
     const executive = {
       signIn: vi.fn(async () => ({
-        sessionId: 'session-1',
-        user: user(['read']),
-        record: {},
+        kind: 'signed_in',
+        session: { sessionId: 'session-1', user: user(['read']), record: {} },
       })),
     } as unknown as SessionService;
     const admin = {
       signIn: vi.fn(async () => ({
-        sessionId: 'session-2',
-        user: user(['manage_settings']),
-        record: {},
+        kind: 'signed_in',
+        session: { sessionId: 'session-2', user: user(['manage_settings']), record: {} },
       })),
     } as unknown as SessionService;
 
     expect(await signInWithService(executive, { email: 'a@b.com', password: 'x' })).toEqual({
+      kind: 'signed_in',
       sessionId: 'session-1',
       redirectTo: '/ask',
     });
     expect(await signInWithService(admin, { email: 'a@b.com', password: 'x' })).toEqual({
+      kind: 'signed_in',
       sessionId: 'session-2',
       redirectTo: '/settings',
+    });
+  });
+
+  it('returns a password-reset challenge outcome when the identity provider requires it', async () => {
+    const svc = {
+      signIn: vi.fn(async () => ({ kind: 'new_password_required', username: 'user@example.com' })),
+    } as unknown as SessionService;
+
+    expect(await signInWithService(svc, { email: 'user@example.com', password: 'temp' })).toEqual({  // pragma: allowlist secret
+      kind: 'new_password_required',
+      username: 'user@example.com',
     });
   });
 });

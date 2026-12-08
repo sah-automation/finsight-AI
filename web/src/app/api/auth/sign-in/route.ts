@@ -3,62 +3,24 @@ import 'server-only';
 import { writeSessionCookie } from '@/lib/auth/cookies';
 import { getSessionService } from '@/lib/auth/session-factory';
 import { getServerConfig } from '@/lib/config/server-config';
+import { validateInvitationCode } from '@/lib/auth/invitation-code';
 import {
   mapSignInError,
   parseSignInCredentials,
   signInWithService,
 } from '@/lib/auth/sign-in';
+import { jsonError, readJsonBody } from '@/lib/auth/route-body';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const MAX_BODY_BYTES = 8_192;
-
-function jsonError(code: string, status: number): Response {
-  return Response.json(
-    { error: code },
-    { status, headers: { 'Cache-Control': 'no-store' } },
-  );
-}
-
-async function validateInvitationCode(
-  config: ReturnType<typeof getServerConfig>,
-  invitationCode: string,
-  accessToken: string
-): Promise<void> {
-  try {
-    const response = await fetch(`${config.backendApiUrl}/auth/validate-invitation`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({ invitation_code: invitationCode }),
-      cache: 'no-store',
-    });
-    if (!response.ok) {
-      console.error({ endpoint: '/auth/validate-invitation', status_code: response.status });
-    }
-  } catch {
-    // Backend unreachable; report it as a gateway failure for the BFF.
-    console.error({ endpoint: '/auth/validate-invitation', status_code: 502 });
-  }
-}
-
 export async function POST(request: Request): Promise<Response> {
-  const contentLength = Number(request.headers.get('content-length') ?? '0');
-  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-    return jsonError('invalid_request', 400);
+  const body = await readJsonBody(request);
+  if (!body.ok) {
+    return body.response;
   }
 
-  let payload: unknown;
-  try {
-    payload = await request.json();
-  } catch {
-    return jsonError('invalid_request', 400);
-  }
-
-  const credentials = parseSignInCredentials(payload);
+  const credentials = parseSignInCredentials(body.payload);
   if (!credentials) {
     return jsonError('invalid_request', 400);
   }
@@ -66,6 +28,14 @@ export async function POST(request: Request): Promise<Response> {
   const config = getServerConfig();
   try {
     const outcome = await signInWithService(getSessionService(), credentials);
+
+    if (outcome.kind === 'new_password_required') {
+      return Response.json(
+        { passwordResetRequired: true, username: outcome.username, session: outcome.session },
+        { status: 200, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+
     await writeSessionCookie(config, outcome.sessionId);
 
     // If invitation code was provided, validate it asynchronously

@@ -6,6 +6,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { Input } from '@/components/ui/input';
+import { isSafeRedirect } from '@/lib/auth/redirect';
 import {
   isSignInErrorCode,
   messages,
@@ -13,9 +14,14 @@ import {
   type SignInErrorCode,
 } from '@/lib/messages';
 
+import { NewPasswordForm } from './new-password-form';
+
 interface SignInResponse {
   redirectTo?: unknown;
   error?: unknown;
+  passwordResetRequired?: unknown;
+  username?: unknown;
+  session?: unknown;
 }
 
 interface SignInFormProps {
@@ -25,13 +31,22 @@ interface SignInFormProps {
 export function SignInForm({ invitationCode }: SignInFormProps) {
   const router = useRouter();
   const errorId = useId();
+
   const [submitting, setSubmitting] = useState(false);
   const [errorCode, setErrorCode] = useState<SignInErrorCode | null>(null);
 
+  // New-password challenge (forced reset after sign-in)
+  const [challengeUsername, setChallengeUsername] = useState<string | null>(null);
+  const [challengeSession, setChallengeSession] = useState<string | null>(null);
+
   const errorMessage = signInMessage(errorCode);
   const unavailable = errorCode === 'temporarily_unavailable';
-  const noticeTone =
-    errorCode === 'invalid_credentials' || unavailable ? 'warning' : 'error';
+  const noticeTone = errorCode === 'invalid_credentials' || unavailable ? 'warning' : 'error';
+
+  function goTo(redirectTo: string): void {
+    router.replace(redirectTo);
+    router.refresh();
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,23 +72,34 @@ export function SignInForm({ invitationCode }: SignInFormProps) {
       const body = (await response.json().catch(() => null)) as SignInResponse | null;
       const redirectTo = body?.redirectTo;
 
-      if (
-        response.ok &&
-        typeof redirectTo === 'string' &&
-        /^\/(?!\/)/.test(redirectTo)
-      ) {
-        router.replace(redirectTo);
-        router.refresh();
+      if (response.ok && isSafeRedirect(redirectTo)) {
+        goTo(redirectTo);
         return;
       }
-      setErrorCode(
-        isSignInErrorCode(body?.error) ? body.error : 'temporarily_unavailable',
-      );
+
+      if (response.ok && body?.passwordResetRequired === true && typeof body.username === 'string') {
+        setChallengeUsername(body.username);
+        setChallengeSession(typeof body.session === 'string' ? body.session : null);
+        return;
+      }
+
+      setErrorCode(isSignInErrorCode(body?.error) ? body.error : 'temporarily_unavailable');
     } catch {
       setErrorCode('temporarily_unavailable');
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (challengeUsername) {
+    return (
+      <NewPasswordForm
+        username={challengeUsername}
+        session={challengeSession}
+        invitationCode={invitationCode}
+        onSuccess={goTo}
+      />
+    );
   }
 
   return (
@@ -133,12 +159,7 @@ export function SignInForm({ invitationCode }: SignInFormProps) {
           {messages.signIn.tryAgain}
         </Button>
       ) : (
-        <Button
-          type="submit"
-          className="w-full"
-          disabled={submitting}
-          aria-busy={submitting}
-        >
+        <Button type="submit" className="w-full" disabled={submitting} aria-busy={submitting}>
           {submitting ? messages.signIn.submitting : messages.signIn.submit}
         </Button>
       )}

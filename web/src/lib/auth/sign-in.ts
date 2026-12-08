@@ -3,45 +3,78 @@ import 'server-only';
 import { BackendUnavailableError, SignInError } from '@/lib/auth/types';
 import type { SessionService } from '@/lib/auth/session-service';
 import { capabilitiesFor, landingPath } from '@/lib/auth/permissions';
+import {
+  asRecord,
+  isEmailAddress,
+  MAX_PASSWORD_LENGTH,
+  rawField,
+  trimmedField,
+} from '@/lib/auth/route-body';
 import type { SignInErrorCode } from '@/lib/messages';
 
+/** Credentials posted by the sign-in form. */
 export interface SignInCredentials {
   email: string;
   password: string;
   invitation_code?: string;
 }
 
-export interface SignInOutcome {
-  sessionId: string;
-  redirectTo: string;
-}
+/** The outcome of a successful sign-in attempt. */
+export type SignInOutcome =
+  | { kind: 'signed_in'; sessionId: string; redirectTo: string }
+  | { kind: 'new_password_required'; username: string; session?: string };
 
+/** A sign-in failure mapped to a safe, user-facing code and HTTP status. */
 export interface SignInFailure {
   code: SignInErrorCode;
   status: number;
 }
 
-const MAX_EMAIL_LENGTH = 320;
-const MAX_PASSWORD_LENGTH = 1_024;
-
+/** Parse and validate sign-in credentials from an unknown request body. */
 export function parseSignInCredentials(payload: unknown): SignInCredentials | null {
-  if (!payload || typeof payload !== 'object') {
+  const record = asRecord(payload);
+  if (!record) {
     return null;
   }
-  const record = payload as Record<string, unknown>;
-  const email = typeof record.email === 'string' ? record.email.trim() : '';
-  const password = typeof record.password === 'string' ? record.password : '';  // pragma: allowlist secret
-  const invitation_code = typeof record.invitation_code === 'string' ? record.invitation_code.trim() : undefined;
-  if (
-    !email ||
-    !password ||
-    email.length > MAX_EMAIL_LENGTH ||
-    password.length > MAX_PASSWORD_LENGTH ||
-    !email.includes('@')
-  ) {
+  const email = trimmedField(record.email);
+  const password = rawField(record.password);  // pragma: allowlist secret
+  const invitation_code = trimmedField(record.invitation_code) || undefined;
+  if (!isEmailAddress(email) || !password || password.length > MAX_PASSWORD_LENGTH) {
     return null;
   }
-  return { email, password, invitation_code };
+  if (invitation_code) {
+    return { email, password, invitation_code };
+  }
+  return { email, password };
+}
+
+/** Request body for completing a forced password change. */
+export interface CompletePasswordResetPayload {
+  username: string;
+  newPassword: string;
+  session?: string;
+  invitation_code?: string;
+}
+
+/** Parse and validate a forced password-change request body. */
+export function parseCompletePasswordResetPayload(
+  payload: unknown,
+): CompletePasswordResetPayload | null {
+  const record = asRecord(payload);
+  if (!record) {
+    return null;
+  }
+  const username = trimmedField(record.username);
+  const newPassword = rawField(record.newPassword);  // pragma: allowlist secret
+  const invitation_code = trimmedField(record.invitation_code) || undefined;
+  if (!isEmailAddress(username) || !newPassword || newPassword.length > MAX_PASSWORD_LENGTH) {
+    return null;
+  }
+  const session = trimmedField(record.session) || undefined;
+  const result: CompletePasswordResetPayload = { username, newPassword };
+  if (session) result.session = session;
+  if (invitation_code) result.invitation_code = invitation_code;
+  return result;
 }
 
 const statusByCode: Record<SignInErrorCode, number> = {
@@ -67,7 +100,22 @@ export async function signInWithService(
   service: SessionService,
   credentials: SignInCredentials,
 ): Promise<SignInOutcome> {
-  const session = await service.signIn(credentials.email, credentials.password);
+  const result = await service.signIn(credentials.email, credentials.password);
+  if (result.kind === 'new_password_required') {
+    return { kind: 'new_password_required', username: result.username, session: result.session };
+  }
+  return {
+    kind: 'signed_in',
+    sessionId: result.session.sessionId,
+    redirectTo: landingPath(capabilitiesFor(result.session.user)),
+  };
+}
+
+export async function completePasswordResetWithService(
+  service: SessionService,
+  payload: CompletePasswordResetPayload,
+): Promise<{ sessionId: string; redirectTo: string }> {
+  const session = await service.completeNewPasswordChallenge(payload.username, payload.newPassword, payload.session);
   return {
     sessionId: session.sessionId,
     redirectTo: landingPath(capabilitiesFor(session.user)),

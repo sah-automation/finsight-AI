@@ -101,6 +101,20 @@ export class MockCurrentUserClient implements CurrentUserClient {
       permissions: ['manage_users', 'manage_settings'],
       category_permissions: {},
     }],
+    // Newly onboarded company admin who must set a new password on first sign-in.
+    ['newadmin@testcompany.com', {
+      company_id: 'aacd404c-30bf-49ec-8675-985b1c308a2e',
+      company_name: 'Test Company',
+      company_display_name: 'Test Company',
+      role: 'company_admin',
+      role_id: 'company_admin',
+      role_name: 'Company Admin',
+      name: 'New Admin',
+      email: 'newadmin@testcompany.com',
+      photo: null,
+      permissions: ['manage_users', 'manage_settings', 'view_audit_log', 'view_documents'],
+      category_permissions: {},
+    }],
   ]);
 
   addUser(email: string, user: CurrentUser): void {

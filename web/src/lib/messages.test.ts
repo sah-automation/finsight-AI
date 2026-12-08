@@ -22,6 +22,12 @@ describe('approved messages', () => {
     expect(signInMessage(null)).toBeNull();
   });
 
+  it('includes the new-password challenge copy', () => {
+    expect(messages.signIn.newPasswordTitle).toBe('Set a new password');
+    expect(messages.signIn.newPasswordSubmit).toBe('Set password and sign in');
+    expect(messages.signIn.newPasswordMismatch).toBe('Passwords do not match.');
+  });
+
   it('rejects unknown error codes so raw API text cannot reach the UI', () => {
     expect(isSignInErrorCode('NotAuthorizedException')).toBe(false);
     expect(isSignInErrorCode('invalid_credentials')).toBe(true);

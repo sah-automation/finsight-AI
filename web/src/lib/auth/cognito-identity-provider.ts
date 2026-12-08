@@ -10,7 +10,7 @@ import {
 } from 'amazon-cognito-identity-js';
 
 import { mapCognitoError } from '@/lib/auth/cognito-errors';
-import { SignInError, type IdentityProvider, type TokenSet } from '@/lib/auth/types';
+import { SignInError, type IdentityProvider, type SignInResult, type TokenSet } from '@/lib/auth/types';
 
 interface CognitoProviderConfig {
   region: string;
@@ -52,6 +52,7 @@ function tokensFromSession(username: string, session: CognitoUserSession): Token
  */
 export class CognitoSrpIdentityProvider implements IdentityProvider {
   private readonly config: CognitoProviderConfig;
+  private readonly pendingNewPasswordChallenges = new Map<string, { user: CognitoUser; session?: string }>();
 
   constructor(config: CognitoProviderConfig) {
     this.config = config;
@@ -65,44 +66,94 @@ export class CognitoSrpIdentityProvider implements IdentityProvider {
     });
   }
 
-  async signIn(email: string, password: string): Promise<TokenSet> {
-    const pool = this.pool();
-    const user = new CognitoUser({ Username: email, Pool: pool });
+  /** Authenticate a user with the Cognito SRP flow. */
+  async signIn(email: string, password: string): Promise<SignInResult> {
+    const user = new CognitoUser({ Username: email, Pool: this.pool(), Storage: memoryStorage() });
     const details = new AuthenticationDetails({ Username: email, Password: password });
+    const rejectUnsupported = (reject: (reason: unknown) => void) => () =>
+      reject(new SignInError('temporarily_unavailable'));
 
-    return new Promise<TokenSet>((resolve, reject) => {
+    return new Promise<SignInResult>((resolve, reject) => {
       user.authenticateUser(details, {
         onSuccess: (session) => {
-          resolve(tokensFromSession(email, session));
+          this.pendingNewPasswordChallenges.delete(email);
+          resolve({ kind: 'success', tokens: tokensFromSession(email, session) });
         },
         onFailure: (error: unknown) => {
+          this.pendingNewPasswordChallenges.delete(email);
           reject(new SignInError(mapCognitoError(error)));
         },
         newPasswordRequired: () => {
-          reject(new SignInError('password_reset_required'));
+          // Keep the CognitoUser and its session string for stateless follow-up.
+          const session = (user as unknown as { Session?: string }).Session;
+          this.pendingNewPasswordChallenges.set(email, { user, session });
+          resolve({ kind: 'new_password_required', username: email, session });
         },
-        mfaRequired: () => {
-          reject(new SignInError('temporarily_unavailable'));
-        },
-        totpRequired: () => {
-          reject(new SignInError('temporarily_unavailable'));
-        },
-        customChallenge: () => {
-          reject(new SignInError('temporarily_unavailable'));
-        },
-        mfaSetup: () => {
-          reject(new SignInError('temporarily_unavailable'));
-        },
-        selectMFAType: () => {
-          reject(new SignInError('temporarily_unavailable'));
-        },
+        mfaRequired: rejectUnsupported(reject),
+        totpRequired: rejectUnsupported(reject),
+        customChallenge: rejectUnsupported(reject),
+        mfaSetup: rejectUnsupported(reject),
+        selectMFAType: rejectUnsupported(reject),
       });
     });
   }
 
+  private challengeUser(username: string, session?: string): CognitoUser {
+    const pending = this.pendingNewPasswordChallenges.get(username);
+    const challengeSession = session ?? pending?.session;
+    if (pending?.user) {
+      if (challengeSession && !(pending.user as unknown as { Session?: string }).Session) {
+        (pending.user as unknown as { Session?: string }).Session = challengeSession;
+      }
+      return pending.user;
+    }
+    if (!challengeSession) {
+      throw new SignInError('invalid_request');
+    }
+    const user = new CognitoUser({ Username: username, Pool: this.pool(), Storage: memoryStorage() });
+    (user as unknown as { Session?: string }).Session = challengeSession;
+    return user;
+  }
+
+  /** Complete a forced new-password challenge and return tokens. */
+  async completeNewPasswordChallenge(
+    username: string,
+    newPassword: string,
+    session?: string,
+  ): Promise<TokenSet> {
+    const user = this.challengeUser(username, session);
+    const clear = () => this.pendingNewPasswordChallenges.delete(username);
+    const rejectUnsupported = (reject: (reason: unknown) => void) => () => {
+      clear();
+      reject(new SignInError('temporarily_unavailable'));
+    };
+
+    return new Promise<TokenSet>((resolve, reject) => {
+      user.completeNewPasswordChallenge(newPassword, {}, {
+        onSuccess: (sessionResult) => {
+          clear();
+          resolve(tokensFromSession(username, sessionResult));
+        },
+        onFailure: (error: unknown) => {
+          const code = mapCognitoError(error);
+          if (code !== 'invalid_request') {
+            clear();
+          }
+          reject(new SignInError(code));
+        },
+        mfaRequired: rejectUnsupported(reject),
+        totpRequired: rejectUnsupported(reject),
+        customChallenge: rejectUnsupported(reject),
+        mfaSetup: rejectUnsupported(reject),
+        selectMFAType: rejectUnsupported(reject),
+      });
+    });
+  }
+
+  /** Refresh an access token using the stored refresh token. */
   async refresh(refreshToken: string, username: string): Promise<TokenSet> {
     const pool = this.pool();
-    const user = new CognitoUser({ Username: username, Pool: pool });
+    const user = new CognitoUser({ Username: username, Pool: pool, Storage: memoryStorage() });
 
     return new Promise<TokenSet>((resolve, reject) => {
       user.refreshSession(
@@ -117,4 +168,5 @@ export class CognitoSrpIdentityProvider implements IdentityProvider {
       );
     });
   }
+
 }
