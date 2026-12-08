@@ -836,6 +836,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/validate-invitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validate Invitation
+         * @description Validate an invitation code and activate the user as company admin.
+         */
+        post: operations["validate_invitation_auth_validate_invitation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/qa/health": {
         parameters: {
             query?: never;
@@ -3103,6 +3123,11 @@ export interface components {
              */
             created_at?: string | null;
         };
+        /** ValidateInvitation */
+        ValidateInvitation: {
+            /** Invitation Code */
+            invitation_code: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -4865,6 +4890,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    validate_invitation_auth_validate_invitation_post: {
+        parameters: {
+            query?: {
+                context?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ValidateInvitation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
