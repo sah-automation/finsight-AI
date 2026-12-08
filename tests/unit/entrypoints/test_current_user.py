@@ -4,13 +4,71 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import Any
 
+import pytest
+
+import finsight.composition.container as container_mod
 from finsight.entrypoints.api import _current_user_profile
 from finsight.entrypoints.api.current_user import CurrentUser, _handle
 
-if TYPE_CHECKING:
-    import pytest
+
+class _Repo:
+    def __init__(self, user: Any) -> None:
+        self.user = user
+        self.calls: list[tuple[str, ...]] = []
+
+    async def resolve_identity(self, identity_id: str) -> Any:
+        self.calls.append(('resolve_identity', identity_id))
+        return self.user
+
+    async def get_user_by_identity_id(self, company_id: str, identity_id: str) -> Any:
+        self.calls.append(('get_user_by_identity_id', company_id, identity_id))
+        return self.user
+
+    async def get_user(self, company_id: str, user_id: str) -> Any:
+        self.calls.append(('get_user', company_id, user_id))
+        return self.user
+
+
+def test_current_user_bootstraps_company_and_role_from_verified_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = SimpleNamespace(
+        id='user-1',
+        company_id='company-1',
+        email='admin@example.com',
+        role='company_admin',
+        name='Alex Admin',
+    )
+    repo = _Repo(user)
+    monkeypatch.setattr(
+        _current_user_profile,
+        'get_container',
+        lambda: SimpleNamespace(identity_directory=None, user_repository=repo),
+    )
+    monkeypatch.setattr(
+        container_mod,
+        'get_container',
+        lambda: SimpleNamespace(identity_directory=None, user_repository=repo),
+    )
+
+    async def run() -> CurrentUser:
+        class Ctx:
+            # Verified token provided identity (sub) but no company/role claims.
+            user_id = 'sub-1'
+            company_id = None
+            role = None
+
+        return await _handle(context=Ctx())
+
+    result = asyncio.run(run())
+    assert result.company_id == 'company-1'
+    assert result.role == 'company_admin'
+    assert result.user_id == 'sub-1'
+    assert result.name == 'Alex Admin'
+    assert result.email == 'admin@example.com'
+    assert repo.calls[0] == ('resolve_identity', 'sub-1')
 
 
 def test_current_user_returns_permissions_from_context() -> None:
@@ -48,6 +106,28 @@ def test_current_user_returns_profile_fields_from_claims() -> None:
     assert result.name == 'Priya Nair'
     assert result.email == 'priya@example.com'
     assert result.photo == 'https://example.test/avatar.png'
+
+
+def test_current_user_missing_identity_link_fails_safely(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _EmptyRepo:
+        async def resolve_identity(self, identity_id: str) -> None:
+            return None
+
+    monkeypatch.setattr(
+        container_mod, 'get_container', lambda: SimpleNamespace(user_repository=_EmptyRepo())
+    )
+
+    async def run() -> CurrentUser:
+        class Ctx:
+            user_id = 'sub-unknown'
+            company_id = None
+            role = None
+
+        return await _handle(context=Ctx())
+
+    with pytest.raises(Exception) as exc:
+        asyncio.run(run())
+    assert 'company context' in str(exc.value).lower() or '403' in str(exc.value)
 
 
 def test_current_user_falls_back_to_identity_directory(

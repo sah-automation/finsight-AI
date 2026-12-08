@@ -500,6 +500,35 @@ class UserRepository(UserRepositoryPort, BaseRepository):
         )
         return _row_to_user(await self._fetchone(result))
 
+    async def resolve_identity(self, identity_id: str) -> User | None:
+        """Resolve the caller's own linked record by verified identity id.
+
+        Session-bootstrap only: used when a verified token has no company/role
+        claims. Identity ids are expected to be globally unique (a Cognito sub),
+        so this should return at most the caller's own record. No company_id is
+        accepted because the caller's company is what we are resolving.
+
+        If multiple records match, fail closed and return None.
+        """
+        if self._session is None:
+            matches = [
+                user
+                for company_users in self._memory.values()
+                for user in company_users.values()
+                if user.identity_id == identity_id
+            ]
+            if len(matches) != 1:
+                return None
+            return matches[0]
+        # No RLS context set: users table is not RLS-partitioned and the lookup
+        # is constrained to the caller's own verified identity id.
+        query = f'SELECT {_SELECT_COLUMNS} FROM {_TABLE} WHERE identity_id = :identity_id LIMIT 2'
+        result = await self._execute(query, {'identity_id': identity_id})
+        rows = await self._fetchall(result)
+        if len(rows) != 1:
+            return None
+        return _row_to_user(rows[0])
+
     async def _set_profile_field(
         self,
         company_id: CompanyId,

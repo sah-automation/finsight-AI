@@ -162,6 +162,14 @@ class _FakeUserRepository:
         self.users[str(user_id)] = updated
         return updated
 
+    async def resolve_identity(self, identity_id: str) -> User | None:
+        matches = [
+            user
+            for user in self.users.values()
+            if getattr(user, 'identity_id', None) == identity_id
+        ]
+        return matches[0] if len(matches) == 1 else None
+
 
 class _FakeObjectStorage:
     def __init__(self, *, head_metadata: dict[str, Any] | None = None) -> None:

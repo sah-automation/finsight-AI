@@ -235,6 +235,27 @@ class TestUserRepositoryContract:
         assert second is not None
         assert second.identity_id == 'sub-1'
 
+    async def test_resolve_identity_for_session_bootstrap(self, repository: UserRepository) -> None:
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
+        assert await repository.resolve_identity('sub-boot') is None
+
+        linked = await repository.link_identity(COMPANY, USER, 'sub-boot')
+        assert linked is not None
+
+        resolved = await repository.resolve_identity('sub-boot')
+        assert resolved is not None
+        assert resolved.id == USER
+        assert resolved.company_id == COMPANY
+        assert resolved.role == Role('company_admin')
+
+        # Different company record with different identity is not returned.
+        await repository.create_user(
+            OTHER_COMPANY, OTHER_USER, 'bob@example.com', Role('company_admin')
+        )
+        await repository.link_identity(OTHER_COMPANY, OTHER_USER, 'sub-other')
+        assert (await repository.resolve_identity('sub-other')).company_id == OTHER_COMPANY
+        assert await repository.resolve_identity('sub-missing') is None
+
     async def test_profile_fields_persist(self, repository: UserRepository) -> None:
         await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
 

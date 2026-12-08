@@ -149,6 +149,22 @@ class _FakeUserRepository:
         company_key = self._get_company_key(company_id)
         return sum(1 for u in self._users.values() if str(u.company_id) == company_key)
 
+    async def get_user_by_identity_id(self, company_id: Any, identity_id: str) -> User | None:
+        company_key = self._get_company_key(company_id)
+        for user in self._users.values():
+            if (
+                str(user.company_id) == company_key
+                and getattr(user, 'identity_id', None) == identity_id
+            ):
+                return user
+        return None
+
+    async def resolve_identity(self, identity_id: str) -> User | None:
+        matches = [
+            u for u in self._users.values() if getattr(u, 'identity_id', None) == identity_id
+        ]
+        return matches[0] if len(matches) == 1 else None
+
 
 class _FakeEmailSender:
     """Records invitations handed to the email delivery port."""

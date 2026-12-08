@@ -54,6 +54,18 @@ class UserRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def resolve_identity(self, identity_id: str) -> User | None:
+        """Resolve a user by verified identity id.
+
+        Used only for session bootstrap when a verified token carries an identity
+        (sub) but no company/role claims. Returns only the caller's own linked
+        record; callers must not treat this as a cross-tenant listing API.
+        Implementations must fail closed (return None) when the identity cannot
+        be uniquely resolved.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
     async def get_user_by_invitation_code(
         self,
         company_id: CompanyId,
