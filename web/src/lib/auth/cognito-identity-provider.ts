@@ -9,8 +9,8 @@ import {
   type ICognitoStorage,
 } from 'amazon-cognito-identity-js';
 
-import { mapCognitoError } from '@/lib/auth/cognito-errors';
-import { SignInError, type IdentityProvider, type SignInResult, type TokenSet } from '@/lib/auth/types';
+import { mapCognitoError, mapForgotPasswordCognitoError } from '@/lib/auth/cognito-errors';
+import { ForgotPasswordError, SignInError, type IdentityProvider, type SignInResult, type TokenSet } from '@/lib/auth/types';
 
 interface CognitoProviderConfig {
   region: string;
@@ -169,4 +169,37 @@ export class CognitoSrpIdentityProvider implements IdentityProvider {
     });
   }
 
+  /** Start a password reset by emailing a verification code. */
+  async forgotPassword(email: string): Promise<void> {
+    const pool = this.pool();
+    const user = new CognitoUser({ Username: email, Pool: pool, Storage: memoryStorage() });
+
+    return new Promise<void>((resolve, reject) => {
+      user.forgotPassword({
+        onSuccess: () => resolve(),
+        onFailure: (error: unknown) => {
+          reject(new ForgotPasswordError(mapForgotPasswordCognitoError(error)));
+        },
+        inputVerificationCode: () => {
+          // Cognito is requesting code entry; delivery succeeded.
+          resolve();
+        },
+      });
+    });
+  }
+
+  /** Confirm a password reset with the emailed code and a new password. */
+  async confirmForgotPassword(username: string, code: string, newPassword: string): Promise<void> {
+    const pool = this.pool();
+    const user = new CognitoUser({ Username: username, Pool: pool, Storage: memoryStorage() });
+
+    return new Promise<void>((resolve, reject) => {
+      user.confirmPassword(code, newPassword, {
+        onSuccess: () => resolve(),
+        onFailure: (error: unknown) => {
+          reject(new ForgotPasswordError(mapForgotPasswordCognitoError(error)));
+        },
+      });
+    });
+  }
 }

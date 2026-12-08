@@ -39,13 +39,15 @@ describe('preview session factory', () => {
     await expect(service.signIn('user@testcompany.com', 'password123')).resolves.toBeTruthy();
   });
 
-  it('runs the new-password challenge against the preview identity', async () => {
+  it('runs the forgot-password flow against the preview identity', async () => {
     const service = createSessionService(previewConfig(), {
       store: new MemorySessionStore(),
     });
 
-    const challenge = await service.signIn('newadmin@testcompany.com', 'TempPassword123!');
+    await service.forgotPassword('admin@testcompany.com');
+    await service.confirmForgotPassword('admin@testcompany.com', '123456', 'NewPass123!');
 
-    expect(challenge.kind).toBe('new_password_required');
+    const signedIn = await service.signIn('admin@testcompany.com', 'NewPass123!');
+    expect(signedIn.kind).toBe('signed_in');
   });
 });

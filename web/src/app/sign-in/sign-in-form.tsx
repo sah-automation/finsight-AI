@@ -14,6 +14,10 @@ import {
   type SignInErrorCode,
 } from '@/lib/messages';
 
+import {
+  ForgotPasswordForm,
+  type ForgotPasswordStep,
+} from './forgot-password-form';
 import { NewPasswordForm } from './new-password-form';
 
 interface SignInResponse {
@@ -38,6 +42,10 @@ export function SignInForm({ invitationCode }: SignInFormProps) {
   // New-password challenge (forced reset after sign-in)
   const [challengeUsername, setChallengeUsername] = useState<string | null>(null);
   const [challengeSession, setChallengeSession] = useState<string | null>(null);
+
+  // Forgot-password flow
+  const [forgotStep, setForgotStep] = useState<ForgotPasswordStep | null>(null);
+  const [forgotEmail, setForgotEmail] = useState('');
 
   const errorMessage = signInMessage(errorCode);
   const unavailable = errorCode === 'temporarily_unavailable';
@@ -91,6 +99,27 @@ export function SignInForm({ invitationCode }: SignInFormProps) {
     }
   }
 
+  if (forgotStep) {
+    return (
+      <ForgotPasswordForm
+        step={forgotStep}
+        email={forgotEmail}
+        onEmailChange={setForgotEmail}
+        onStepChange={setForgotStep}
+        onSuccess={(redirectTo) => {
+          // The reset is done: follow the path the API asked for. The success
+          // panel stays until the user returns to the sign-in form.
+          goTo(redirectTo);
+        }}
+        onBackToSignIn={() => {
+          setForgotStep(null);
+          setForgotEmail('');
+          setErrorCode(null);
+        }}
+      />
+    );
+  }
+
   if (challengeUsername) {
     return (
       <NewPasswordForm
@@ -138,6 +167,12 @@ export function SignInForm({ invitationCode }: SignInFormProps) {
           <a
             href="#forgot-password"
             className="text-13 font-medium text-accent underline underline-offset-2 hover:text-primary"
+            onClick={(event) => {
+              // The link opens the inline reset flow instead of jumping away.
+              event.preventDefault();
+              setForgotStep('email');
+              setErrorCode(null);
+            }}
           >
             {messages.signIn.forgotPassword}
           </a>

@@ -38,6 +38,8 @@ function provider(overrides: Partial<IdentityProvider> = {}): IdentityProvider {
     signIn: vi.fn(async () => ({ kind: 'success' as const, tokens: tokens() })),
     refresh: vi.fn(async () => tokens({ accessToken: 'access-2', refreshToken: 'refresh-2' })),
     completeNewPasswordChallenge: vi.fn(async () => tokens()),
+    forgotPassword: vi.fn(async () => {}),
+    confirmForgotPassword: vi.fn(async () => {}),
     ...overrides,
   };
 }
@@ -122,6 +124,30 @@ describe('SessionService', () => {
       accessToken: 'access-new',
       refreshToken: 'refresh-new',
     });
+  });
+
+  it('asks the identity provider for a reset code without creating a session', async () => {
+    const identityProvider = provider();
+    const { service: sessions, store } = service({ now: 1_000, identityProvider });
+
+    await sessions.forgotPassword('user@example.com');
+
+    expect(identityProvider.forgotPassword).toHaveBeenCalledWith('user@example.com');
+    expect(await store.get('any')).toBeNull();
+  });
+
+  it('confirms a reset code with the identity provider without creating a session', async () => {
+    const identityProvider = provider();
+    const { service: sessions, store } = service({ now: 1_000, identityProvider });
+
+    await sessions.confirmForgotPassword('user@example.com', '123456', 'NewPass123!');
+
+    expect(identityProvider.confirmForgotPassword).toHaveBeenCalledWith(
+      'user@example.com',
+      '123456',
+      'NewPass123!',
+    );
+    expect(await store.get('any')).toBeNull();
   });
 
   it('returns the stored record while the access token is fresh', async () => {

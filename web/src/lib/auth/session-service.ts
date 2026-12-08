@@ -86,6 +86,20 @@ export class SessionService {
     return this.establishSession(tokens);
   }
 
+  /** Ask the identity provider to email a reset code. No session is created. */
+  async forgotPassword(email: string): Promise<void> {
+    await this.identityProvider.forgotPassword(email);
+  }
+
+  /** Complete a password reset with the emailed code. No session is created. */
+  async confirmForgotPassword(
+    username: string,
+    code: string,
+    newPassword: string,
+  ): Promise<void> {
+    await this.identityProvider.confirmForgotPassword(username, code, newPassword);
+  }
+
   async resolve(sessionId: string): Promise<SessionRecord> {
     const record = await this.store.get(sessionId);
     if (!record) {

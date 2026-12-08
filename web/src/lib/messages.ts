@@ -15,6 +15,13 @@ export type SignInErrorCode =
   | 'temporarily_unavailable'
   | 'invalid_request';
 
+export type ForgotPasswordErrorCode =
+  | 'invalid_code'
+  | 'expired_code'
+  | 'password_policy_violation'
+  | 'temporarily_unavailable'
+  | 'invalid_request';
+
 export type SessionReason = 'expired';
 
 const COST_MONTH_NAMES = [
@@ -66,6 +73,28 @@ export const messages = {
       'Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number and a symbol.', // pragma: allowlist secret
     newPasswordRequired: 'Enter and confirm your new password.', // pragma: allowlist secret
     newPasswordInvalid: 'That password does not meet the requirements. Use at least 8 characters and try a stronger password.', // pragma: allowlist secret
+    forgotPasswordTitle: 'Reset your password', // pragma: allowlist secret
+    forgotPasswordSubtitle: 'Enter your work email and we’ll send a reset code.', // pragma: allowlist secret
+    forgotPasswordEmailLabel: 'Work email', // pragma: allowlist secret
+    forgotPasswordSendCode: 'Send reset code', // pragma: allowlist secret
+    forgotPasswordSending: 'Sending code', // pragma: allowlist secret
+    forgotPasswordCodeTitle: 'Enter reset code', // pragma: allowlist secret
+    forgotPasswordCodeSubtitle: 'Enter the code sent to your email and choose a new password.', // pragma: allowlist secret
+    forgotPasswordCodeLabel: 'Reset code', // pragma: allowlist secret
+    forgotPasswordCodePlaceholder: '6-digit code', // pragma: allowlist secret
+    forgotPasswordNewPasswordLabel: 'New password', // pragma: allowlist secret
+    forgotPasswordConfirmPasswordLabel: 'Confirm new password', // pragma: allowlist secret
+    forgotPasswordReset: 'Reset password', // pragma: allowlist secret
+    forgotPasswordResetting: 'Resetting password', // pragma: allowlist secret
+    forgotPasswordRequestNewCode: 'Request a new code', // pragma: allowlist secret
+    forgotPasswordBackToSignIn: 'Back to sign in', // pragma: allowlist secret
+    forgotPasswordCheckEmail: 'If an account exists for that email, a reset code has been sent. Check your inbox.', // pragma: allowlist secret
+    forgotPasswordCodeSentApi: 'If the account exists, a reset code has been sent.', // pragma: allowlist secret
+    forgotPasswordResetDone: 'Password reset.', // pragma: allowlist secret
+    forgotPasswordSuccess: 'Your password has been reset. Sign in with your new password.', // pragma: allowlist secret
+    forgotPasswordInvalidCode: 'That code is not valid. Check the code and try again, or request a new one.', // pragma: allowlist secret
+    forgotPasswordExpiredCode: 'That code has expired. Request a new code to continue.', // pragma: allowlist secret
+    forgotPasswordPasswordPolicy: 'That password does not meet the requirements. Use at least 8 characters and try a stronger password.', // pragma: allowlist secret
     invalidCredentials:
       'That email or password doesn’t match. Check both and try again.',
     accountLocked: 'This account is locked. Please contact your administrator.',
@@ -638,6 +667,24 @@ export function signInMessage(code: SignInErrorCode | null | undefined): string 
 
 export function isSignInErrorCode(value: unknown): value is SignInErrorCode {
   return typeof value === 'string' && value in signInMessageByCode;
+}
+
+const forgotPasswordMessageByCode: Record<ForgotPasswordErrorCode, string> = {
+  invalid_code: messages.signIn.forgotPasswordInvalidCode,
+  expired_code: messages.signIn.forgotPasswordExpiredCode,
+  password_policy_violation: messages.signIn.forgotPasswordPasswordPolicy,
+  temporarily_unavailable: messages.signIn.temporarilyUnavailable,
+  invalid_request: messages.signIn.invalidRequest,
+};
+
+export function forgotPasswordMessage(
+  code: ForgotPasswordErrorCode | null | undefined,
+): string | null {
+  return code ? forgotPasswordMessageByCode[code] : null;
+}
+
+export function isForgotPasswordErrorCode(value: unknown): value is ForgotPasswordErrorCode {
+  return typeof value === 'string' && value in forgotPasswordMessageByCode;
 }
 
 const roleLabels: Record<string, string> = {

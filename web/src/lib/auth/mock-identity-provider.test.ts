@@ -1,23 +1,54 @@
 import { describe, expect, it } from 'vitest';
 
 import { MockIdentityProvider } from '@/lib/auth/mock-identity-provider';
+import { ForgotPasswordError } from '@/lib/auth/types';
 
-describe('MockIdentityProvider new-password challenge', () => {
-  it('reports that a temporary password must be changed', async () => {
+describe('MockIdentityProvider forgot-password flow', () => {
+  it('accepts a reset request for a known address', async () => {
     const provider = new MockIdentityProvider();
 
-    const result = await provider.signIn('newadmin@testcompany.com', 'TempPassword123!');
-
-    expect(result.kind).toBe('new_password_required');
+    await expect(provider.forgotPassword('admin@testcompany.com')).resolves.toBeUndefined();
   });
 
-  it('signs the user in once the new password is set', async () => {
+  it('accepts a reset request for an unknown address without revealing it', async () => {
     const provider = new MockIdentityProvider();
-    await provider.signIn('newadmin@testcompany.com', 'TempPassword123!');
 
-    await provider.completeNewPasswordChallenge('newadmin@testcompany.com', 'NewPass123!');
+    await expect(provider.forgotPassword('nobody@example.com')).resolves.toBeUndefined();
+  });
 
-    const result = await provider.signIn('newadmin@testcompany.com', 'NewPass123!');
-    expect(result.kind).toBe('success');
+  it('resets the password with the emailed code', async () => {
+    const provider = new MockIdentityProvider();
+    await provider.forgotPassword('admin@testcompany.com');
+
+    await provider.confirmForgotPassword('admin@testcompany.com', '123456', 'NewPass123!');
+
+    const signedIn = await provider.signIn('admin@testcompany.com', 'NewPass123!');
+    expect(signedIn.kind).toBe('success');
+  });
+
+  it('rejects a wrong code', async () => {
+    const provider = new MockIdentityProvider();
+    await provider.forgotPassword('admin@testcompany.com');
+
+    await expect(
+      provider.confirmForgotPassword('admin@testcompany.com', '000000', 'NewPass123!'),
+    ).rejects.toBeInstanceOf(ForgotPasswordError);
+  });
+
+  it('rejects a reset for an address that never asked for a code', async () => {
+    const provider = new MockIdentityProvider();
+
+    await expect(
+      provider.confirmForgotPassword('nobody@example.com', '123456', 'NewPass123!'),
+    ).rejects.toBeInstanceOf(ForgotPasswordError);
+  });
+
+  it('rejects a password that is too short', async () => {
+    const provider = new MockIdentityProvider();
+    await provider.forgotPassword('admin@testcompany.com');
+
+    await expect(
+      provider.confirmForgotPassword('admin@testcompany.com', '123456', 'short'),
+    ).rejects.toBeInstanceOf(ForgotPasswordError);
   });
 });

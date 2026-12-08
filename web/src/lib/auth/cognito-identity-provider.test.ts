@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const cognitoMocks = vi.hoisted(() => ({
   authenticateUser: vi.fn(),
   completeNewPasswordChallenge: vi.fn(),
+  confirmPassword: vi.fn(),
+  forgotPassword: vi.fn(),
   refreshSession: vi.fn(),
 }));
 
@@ -12,57 +14,60 @@ vi.mock('amazon-cognito-identity-js', () => ({
   CognitoUser: class {
     authenticateUser = cognitoMocks.authenticateUser;
     completeNewPasswordChallenge = cognitoMocks.completeNewPasswordChallenge;
+    confirmPassword = cognitoMocks.confirmPassword;
+    forgotPassword = cognitoMocks.forgotPassword;
     refreshSession = cognitoMocks.refreshSession;
   },
   CognitoUserPool: class {},
 }));
 
 import { CognitoSrpIdentityProvider } from '@/lib/auth/cognito-identity-provider';
-import { SignInError } from '@/lib/auth/types';
+import { ForgotPasswordError } from '@/lib/auth/types';
 
 const CONFIG = { region: 'us-east-1', userPoolId: 'pool', clientId: 'client' };
 
-describe('CognitoSrpIdentityProvider new-password challenge', () => {
+describe('CognitoSrpIdentityProvider forgot-password flow', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('completes the challenge and returns the tokens of the new session', async () => {
-    cognitoMocks.completeNewPasswordChallenge.mockImplementation(
-      (
-        _newPassword: string,
-        _attributes: unknown,
-        callbacks: { onSuccess: (session: unknown) => void },
-      ) => {
-        callbacks.onSuccess({
-          getAccessToken: () => ({ getJwtToken: () => 'access', getExpiration: () => 1_700_000_000 }),
-          getIdToken: () => ({ getJwtToken: () => 'id' }),
-          getRefreshToken: () => ({ getToken: () => 'refresh' }),
-        });
-      },
-    );
+  it('resolves when Cognito accepts the reset request', async () => {
+    cognitoMocks.forgotPassword.mockImplementation((callbacks: { onSuccess: () => void }) => {
+      callbacks.onSuccess();
+    });
     const provider = new CognitoSrpIdentityProvider(CONFIG);
 
-    const tokens = await provider.completeNewPasswordChallenge(
-      'user@example.com',
-      'NewPass123!',
-      'session-token',
-    );
+    await expect(provider.forgotPassword('user@example.com')).resolves.toBeUndefined();
+    expect(cognitoMocks.forgotPassword).toHaveBeenCalledTimes(1);
+  });
 
-    expect(tokens).toEqual({
-      username: 'user@example.com',
-      accessToken: 'access',
-      idToken: 'id',
-      refreshToken: 'refresh',
-      accessTokenExpiresAt: 1_700_000_000_000,
+  it('maps a Cognito code failure to the approved code', async () => {
+    cognitoMocks.forgotPassword.mockImplementation((callbacks: { onFailure: (error: unknown) => void }) => {
+      callbacks.onFailure({ code: 'CodeMismatchException' });
+    });
+    const provider = new CognitoSrpIdentityProvider(CONFIG);
+
+    await expect(provider.forgotPassword('user@example.com')).rejects.toMatchObject({
+      code: 'invalid_code',
     });
   });
 
-  it('rejects a password the provider refuses', async () => {
-    cognitoMocks.completeNewPasswordChallenge.mockImplementation(
+  it('maps an expired code to the approved code', async () => {
+    cognitoMocks.forgotPassword.mockImplementation((callbacks: { onFailure: (error: unknown) => void }) => {
+      callbacks.onFailure({ code: 'ExpiredCodeException' });
+    });
+    const provider = new CognitoSrpIdentityProvider(CONFIG);
+
+    await expect(provider.forgotPassword('user@example.com')).rejects.toMatchObject({
+      code: 'expired_code',
+    });
+  });
+
+  it('maps a rejected password to the approved policy code', async () => {
+    cognitoMocks.confirmPassword.mockImplementation(
       (
+        _code: string,
         _newPassword: string,
-        _attributes: unknown,
         callbacks: { onFailure: (error: unknown) => void },
       ) => {
         callbacks.onFailure({ code: 'InvalidPasswordException' });
@@ -71,7 +76,27 @@ describe('CognitoSrpIdentityProvider new-password challenge', () => {
     const provider = new CognitoSrpIdentityProvider(CONFIG);
 
     await expect(
-      provider.completeNewPasswordChallenge('user@example.com', 'weak', 'session-token'),
-    ).rejects.toBeInstanceOf(SignInError);
+      provider.confirmForgotPassword('user@example.com', '123456', 'short'),
+    ).rejects.toBeInstanceOf(ForgotPasswordError);
+    await expect(
+      provider.confirmForgotPassword('user@example.com', '123456', 'short'),
+    ).rejects.toMatchObject({ code: 'password_policy_violation' });
+  });
+
+  it('resolves when Cognito confirms the reset', async () => {
+    cognitoMocks.confirmPassword.mockImplementation(
+      (
+        _code: string,
+        _newPassword: string,
+        callbacks: { onSuccess: () => void },
+      ) => {
+        callbacks.onSuccess();
+      },
+    );
+    const provider = new CognitoSrpIdentityProvider(CONFIG);
+
+    await expect(
+      provider.confirmForgotPassword('user@example.com', '123456', 'NewPass123!'),
+    ).resolves.toBeUndefined();
   });
 });

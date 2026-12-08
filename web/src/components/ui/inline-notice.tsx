@@ -1,19 +1,21 @@
-import { CircleAlert, Info, TriangleAlert } from 'lucide-react';
+import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
 
 import { cn } from '@/lib/cn';
 
-export type NoticeTone = 'info' | 'warning' | 'error';
+export type NoticeTone = 'info' | 'warning' | 'error' | 'success';
 
 const toneClasses: Record<NoticeTone, string> = {
   info: 'bg-info-subtle text-info',
   warning: 'bg-warning-subtle text-warning',
   error: 'bg-negative-subtle text-negative',
+  success: 'bg-positive-subtle text-positive',
 };
 
 const toneIcon = {
   info: Info,
   warning: TriangleAlert,
   error: CircleAlert,
+  success: CircleCheck,
 } as const;
 
 export interface InlineNoticeProps {

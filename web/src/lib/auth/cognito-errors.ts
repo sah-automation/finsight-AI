@@ -1,4 +1,4 @@
-import type { SignInErrorCode } from '@/lib/messages';
+import type { ForgotPasswordErrorCode, SignInErrorCode } from '@/lib/messages';
 
 interface CognitoErrorLike {
   code?: unknown;
@@ -56,6 +56,36 @@ export function mapCognitoError(error: unknown): SignInErrorCode {
     return 'invalid_credentials';
   }
   if (code === 'InvalidParameterException' || code === 'InvalidPasswordException') {
+    return 'invalid_request';
+  }
+  return 'temporarily_unavailable';
+}
+
+/**
+ * Map forgot-password failures onto the approved codes.
+ *
+ * An unknown address and a wrong code both answer `invalid_code`: the
+ * confirm endpoint must never tell a caller whether an address is registered.
+ */
+export function mapForgotPasswordCognitoError(error: unknown): ForgotPasswordErrorCode {
+  const code = errorCode(error);
+
+  if (temporaryCodes.has(code)) {
+    return 'temporarily_unavailable';
+  }
+  if (code === 'CodeMismatchException') {
+    return 'invalid_code';
+  }
+  if (code === 'ExpiredCodeException') {
+    return 'expired_code';
+  }
+  if (code === 'InvalidPasswordException') {
+    return 'password_policy_violation';
+  }
+  if (code === 'UserNotFoundException' || code === 'NotAuthorizedException') {
+    return 'invalid_code';
+  }
+  if (code === 'InvalidParameterException') {
     return 'invalid_request';
   }
   return 'temporarily_unavailable';

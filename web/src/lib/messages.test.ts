@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  forgotPasswordMessage,
+  isForgotPasswordErrorCode,
   isSignInErrorCode,
   messages,
   roleDisplayName,
@@ -26,6 +28,30 @@ describe('approved messages', () => {
     expect(messages.signIn.newPasswordTitle).toBe('Set a new password');
     expect(messages.signIn.newPasswordSubmit).toBe('Set password and sign in');
     expect(messages.signIn.newPasswordMismatch).toBe('Passwords do not match.');
+  });
+
+  it('includes the forgot-password flow copy', () => {
+    expect(messages.signIn.forgotPasswordTitle).toBe('Reset your password');
+    expect(messages.signIn.forgotPasswordSendCode).toBe('Send reset code');
+    expect(messages.signIn.forgotPasswordCodeLabel).toBe('Reset code');
+    expect(messages.signIn.forgotPasswordReset).toBe('Reset password');
+    expect(messages.signIn.forgotPasswordRequestNewCode).toBe('Request a new code');
+    expect(messages.signIn.forgotPasswordBackToSignIn).toBe('Back to sign in');
+  });
+
+  it('maps every forgot-password error code to approved copy', () => {
+    expect(forgotPasswordMessage('invalid_code')).toBe(messages.signIn.forgotPasswordInvalidCode);
+    expect(forgotPasswordMessage('expired_code')).toBe(messages.signIn.forgotPasswordExpiredCode);
+    expect(forgotPasswordMessage('password_policy_violation')).toBe(
+      messages.signIn.forgotPasswordPasswordPolicy,
+    );
+    expect(forgotPasswordMessage('temporarily_unavailable')).toBe(
+      messages.signIn.temporarilyUnavailable,
+    );
+    expect(forgotPasswordMessage('invalid_request')).toBe(messages.signIn.invalidRequest);
+    expect(forgotPasswordMessage(null)).toBeNull();
+    expect(isForgotPasswordErrorCode('invalid_code')).toBe(true);
+    expect(isForgotPasswordErrorCode('CodeMismatchException')).toBe(false);
   });
 
   it('rejects unknown error codes so raw API text cannot reach the UI', () => {
