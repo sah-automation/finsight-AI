@@ -14,7 +14,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = '0014_add_invitation_code'
-down_revision: str | None = '0013_notif_prefs_uid_text'
+down_revision: str = '0013_notif_prefs_uid_text'
 branch_labels: str | None = None
 depends_on: str | None = None
 

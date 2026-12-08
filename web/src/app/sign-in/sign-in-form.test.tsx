@@ -113,4 +113,205 @@ describe('SignInForm', () => {
     expect(window.localStorage.length).toBe(0);
     expect(window.sessionStorage.length).toBe(0);
   });
+
+  it('shows set-new-password form when sign-in requires a password reset', async () => {
+    global.fetch = vi.fn(async () =>
+      Response.json({ passwordResetRequired: true, username: 'newadmin@testcompany.com' }, { status: 200 }),
+    ) as typeof fetch;
+
+    render(<SignInForm />);
+    fill('newadmin@testcompany.com', 'TempPassword123!');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByText('Set a new password')).toBeInTheDocument();
+    expect(screen.getByLabelText('New password')).toBeInTheDocument();
+    expect(screen.getByLabelText('Confirm new password')).toBeInTheDocument();
+  });
+
+  it('submits new password and redirects on success', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ passwordResetRequired: true, username: 'newadmin@testcompany.com' }, { status: 200 }))
+      .mockResolvedValueOnce(Response.json({ redirectTo: '/settings' }, { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+
+    render(<SignInForm />);
+    fill('newadmin@testcompany.com', 'TempPassword123!');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    await screen.findByText('Set a new password');
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'NewPass123!' } }); // pragma: allowlist secret
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'NewPass123!' } }); // pragma: allowlist secret
+    fireEvent.click(screen.getByRole('button', { name: 'Set password and sign in' }));
+
+    await waitFor(() => {
+      expect(router.replace).toHaveBeenCalledWith('/settings');
+    });
+    const body = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+    expect(body).toEqual({ username: 'newadmin@testcompany.com', newPassword: 'NewPass123!' }); // pragma: allowlist secret
+  });
+
+  it('shows mismatch error without calling API', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ passwordResetRequired: true, username: 'newadmin@testcompany.com' }, { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+
+    render(<SignInForm />);
+    fill('newadmin@testcompany.com', 'TempPassword123!');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByText('Set a new password');
+
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'NewPass123!' } });
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'Different123!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set password and sign in' }));
+
+    expect(await screen.findByText('Passwords do not match.')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs forgot-password flow: request code, confirm, then shows success', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ success: true, message: 'ok' }, { status: 200 }))
+      .mockResolvedValueOnce(Response.json({ success: true, redirectTo: '/sign-in' }, { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+
+    render(<SignInForm />);
+    fireEvent.click(screen.getByRole('link', { name: 'Forgot password?' }));
+
+    expect(await screen.findByText('Reset your password')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Work email'), { target: { value: 'user@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send reset code' }));
+
+    expect(await screen.findByText(/reset code has been sent/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Reset code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'NewPass123!' } }); // pragma: allowlist secret
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'NewPass123!' } }); // pragma: allowlist secret
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
+
+    expect(await screen.findByText(/password has been reset/i)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(router.replace).toHaveBeenCalledWith('/sign-in');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/api/auth/forgot-password');
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('/api/auth/confirm-forgot-password');
+  });
+
+  it('shows forgot-password code error and allows requesting a new code', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ success: true, message: 'ok' }, { status: 200 }))
+      .mockResolvedValueOnce(Response.json({ error: 'invalid_code' }, { status: 400 }))
+      .mockResolvedValueOnce(Response.json({ success: true, message: 'ok' }, { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+
+    render(<SignInForm />);
+    fireEvent.click(screen.getByRole('link', { name: 'Forgot password?' }));
+    await screen.findByText('Reset your password');
+    fireEvent.change(screen.getByLabelText('Work email'), { target: { value: 'user@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send reset code' }));
+    await screen.findByText(/reset code has been sent/i);
+
+    fireEvent.change(screen.getByLabelText('Reset code'), { target: { value: '000000' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'NewPass123!' } }); // pragma: allowlist secret
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'NewPass123!' } }); // pragma: allowlist secret
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
+
+    expect(await screen.findByText(/code is not valid/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Request a new code' }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  it('shows an expired-code error and can request a new code', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ success: true, message: 'ok' }, { status: 200 }))
+      .mockResolvedValueOnce(Response.json({ error: 'expired_code' }, { status: 400 }));
+    global.fetch = fetchMock as typeof fetch;
+
+    render(<SignInForm />);
+    fireEvent.click(screen.getByRole('link', { name: 'Forgot password?' }));
+    await screen.findByText('Reset your password');
+    fireEvent.change(screen.getByLabelText('Work email'), { target: { value: 'user@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send reset code' }));
+    await screen.findByText(/reset code has been sent/i);
+
+    fireEvent.change(screen.getByLabelText('Reset code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'NewPass123!' } }); // pragma: allowlist secret
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'NewPass123!' } }); // pragma: allowlist secret
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
+
+    expect(await screen.findByText(/code has expired/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Request a new code' })).toBeInTheDocument();
+  });
+
+  it('shows a password-policy error before sending the request', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      Response.json({ success: true, message: 'ok' }, { status: 200 }),
+    );
+    global.fetch = fetchMock as typeof fetch;
+
+    render(<SignInForm />);
+    fireEvent.click(screen.getByRole('link', { name: 'Forgot password?' }));
+    await screen.findByText('Reset your password');
+    fireEvent.change(screen.getByLabelText('Work email'), { target: { value: 'user@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send reset code' }));
+    await screen.findByText(/reset code has been sent/i);
+
+    fireEvent.change(screen.getByLabelText('Reset code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'weakpassword' } }); // pragma: allowlist secret
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'weakpassword' } }); // pragma: allowlist secret
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
+
+    expect(
+      await screen.findByText(/uppercase letter, a lowercase letter, a number and a symbol/i),
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the password-policy error returned by the server', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ success: true, message: 'ok' }, { status: 200 }))
+      .mockResolvedValueOnce(Response.json({ error: 'password_policy_violation' }, { status: 400 }));
+    global.fetch = fetchMock as typeof fetch;
+
+    render(<SignInForm />);
+    fireEvent.click(screen.getByRole('link', { name: 'Forgot password?' }));
+    await screen.findByText('Reset your password');
+    fireEvent.change(screen.getByLabelText('Work email'), { target: { value: 'user@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send reset code' }));
+    await screen.findByText(/reset code has been sent/i);
+
+    fireEvent.change(screen.getByLabelText('Reset code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'NewPass123!' } }); // pragma: allowlist secret
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'NewPass123!' } }); // pragma: allowlist secret
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
+
+    expect(await screen.findByText(/does not meet the requirements/i)).toBeInTheDocument();
+  });
+
+  it('shows the same message for an unregistered email so accounts cannot be probed', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      Response.json({ success: true, message: 'ok' }, { status: 200 }),
+    );
+    global.fetch = fetchMock as typeof fetch;
+
+    render(<SignInForm />);
+    fireEvent.click(screen.getByRole('link', { name: 'Forgot password?' }));
+    await screen.findByText('Reset your password');
+    fireEvent.change(screen.getByLabelText('Work email'), { target: { value: 'nobody@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send reset code' }));
+
+    expect(await screen.findByText(/reset code has been sent/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('Reset code')).toBeInTheDocument();
+  });
+
+  it('returns to the sign-in form from the forgot-password flow', async () => {
+    global.fetch = vi.fn() as typeof fetch;
+
+    render(<SignInForm />);
+    fireEvent.click(screen.getByRole('link', { name: 'Forgot password?' }));
+    await screen.findByText('Reset your password');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }));
+
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
 });

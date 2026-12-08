@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: messages.signIn.title };
 
 interface SignInPageProps {
-  searchParams: Promise<{ reason?: string | string[] }>;
+  searchParams: Promise<{ reason?: string | string[]; invitation_code?: string }>;
 }
 
 export default async function SignInPage({ searchParams }: SignInPageProps) {
@@ -25,6 +25,7 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
 
   const params = await searchParams;
   const expired = params.reason === 'expired';
+  const invitationCode = params.invitation_code;
 
   return (
     <main className="grid min-h-screen place-items-center px-6 py-6 max-[480px]:px-4 max-[480px]:py-4">
@@ -51,8 +52,17 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
             </InlineNotice>
           ) : null}
 
+          {invitationCode ? (
+            <InlineNotice tone="info" role="status" className="mt-5">
+              <p className="text-sm">
+                Signing in via an invitation. After signing in, your account will be activated as a
+                company admin.
+              </p>
+            </InlineNotice>
+          ) : null}
+
           <div className="mt-5">
-            <SignInForm />
+            <SignInForm invitationCode={invitationCode} />
           </div>
         </div>
 

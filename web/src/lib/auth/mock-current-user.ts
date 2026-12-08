@@ -44,6 +44,23 @@ export class MockCurrentUserClient implements CurrentUserClient {
         bank_statement: ['read', 'upload'],
       },
     }],
+    // The identity the forgot-password walk resets, kept apart from the
+    // others so the local flows keep their passwords.
+    ['reset@testcompany.com', {
+      company_id: 'aacd404c-30bf-49ec-8675-985b1c308a2e',
+      company_name: 'Test Company',
+      company_display_name: 'Test Company',
+      role: 'corporate_finance_planners',
+      role_id: 'corporate_finance_planners',
+      name: 'Daniel Okoye',
+      email: 'reset@testcompany.com',
+      photo: null,
+      permissions: ['chart_export', 'dashboard_edit_layout', 'dashboard_view', 'document_purge', 'kpi_export', 'kpi_view', 'read', 'upload'],
+      category_permissions: {
+        invoice: ['read', 'upload'],
+        bank_statement: ['read', 'upload'],
+      },
+    }],
     // Company Admin: `config/permissions.yaml` role_actions for company_admin.
     // Seeded so the capability-gated Settings panes (Users, Audit log) are
     // reachable locally — Cost view is executive-only and therefore hidden.
@@ -99,6 +116,20 @@ export class MockCurrentUserClient implements CurrentUserClient {
       email: 'manager@testcompany.com',
       photo: null,
       permissions: ['manage_users', 'manage_settings'],
+      category_permissions: {},
+    }],
+    // Newly onboarded company admin who must set a new password on first sign-in.
+    ['newadmin@testcompany.com', {
+      company_id: 'aacd404c-30bf-49ec-8675-985b1c308a2e',
+      company_name: 'Test Company',
+      company_display_name: 'Test Company',
+      role: 'company_admin',
+      role_id: 'company_admin',
+      role_name: 'Company Admin',
+      name: 'New Admin',
+      email: 'newadmin@testcompany.com',
+      photo: null,
+      permissions: ['manage_users', 'manage_settings', 'view_audit_log', 'view_documents'],
       category_permissions: {},
     }],
   ]);

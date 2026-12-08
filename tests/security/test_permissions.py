@@ -65,11 +65,14 @@ def _migration_order(path: Path) -> int:
 
 
 def _latest_migration_role_ids() -> set[str]:
-    """Return the role values from the newest migration that defines the check."""
+    """Return the role values from the newest migration's UPGRADE check constraint."""
     for path in sorted(MIGRATIONS_DIR.glob('*.py'), key=_migration_order, reverse=True):
-        matches = _ROLE_CHECK_PATTERN.findall(path.read_text())
+        text = path.read_text()
+        matches = _ROLE_CHECK_PATTERN.findall(text)
         if matches:
-            return {value.strip().strip('\'"') for value in matches[-1].split(',')}
+            # Prefer the UPGRADE constraint (first one in the file) over DOWNGRADE
+            # The upgrade constraint represents the current schema state
+            return {value.strip().strip('\'"') for value in matches[0].split(',')}
     raise AssertionError(f'No users.role check found in {MIGRATIONS_DIR}')
 
 

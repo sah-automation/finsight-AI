@@ -1,6 +1,17 @@
 import 'server-only';
 
-import { SignInError, type IdentityProvider, type TokenSet } from '@/lib/auth/types';
+import { ForgotPasswordError, SignInError, type IdentityProvider, type SignInResult, type TokenSet } from '@/lib/auth/types';
+
+/** A local identity: credentials, permissions and any pending password reset. */
+interface MockUser {
+  password: string;
+  permissions: string[];
+  newPasswordRequired?: boolean;
+  resetCode?: string;
+}
+
+/** The fixed code the mock provider accepts so local flows can be walked through. */
+const MOCK_RESET_CODE = '123456';
 
 /**
  * Mock identity provider for local development.
@@ -8,7 +19,7 @@ import { SignInError, type IdentityProvider, type TokenSet } from '@/lib/auth/ty
  * ONLY use in development - never in production.
  */
 export class MockIdentityProvider implements IdentityProvider {
-  private readonly users = new Map<string, { password: string; permissions: string[] }>();
+  private readonly users = new Map<string, MockUser>();
 
   constructor() {
     // Pre-seed a test user
@@ -18,6 +29,12 @@ export class MockIdentityProvider implements IdentityProvider {
     });
     this.users.set('user@testcompany.com', {
       password: 'password123',  // pragma: allowlist secret
+      permissions: ['finance_manager'],
+    });
+    // A dedicated identity for the forgot-password walk: resetting its
+    // password must not disturb the passwords the other local flows use.
+    this.users.set('reset@testcompany.com', {
+      password: 'YourPassword123!',  // pragma: allowlist secret
       permissions: ['finance_manager'],
     });
     // The only local identity holding `manage_users` and `view_audit_log`,
@@ -43,13 +60,20 @@ export class MockIdentityProvider implements IdentityProvider {
       password: 'YourPassword123!',  // pragma: allowlist secret
       permissions: ['company_admin'],
     });
+    // Simulates a newly onboarded company admin who must change a temporary password.
+    this.users.set('newadmin@testcompany.com', {
+      password: 'TempPassword123!',  // pragma: allowlist secret
+      permissions: ['company_admin'],
+      newPasswordRequired: true,
+    });
   }
 
+  /** Add a local user (development and tests only). */
   addUser(email: string, password: string, permissions: string[] = []): void {
     this.users.set(email.toLowerCase(), { password, permissions });
   }
 
-  async signIn(email: string, password: string): Promise<TokenSet> {
+  async signIn(email: string, password: string): Promise<SignInResult> {
     const normalizedEmail = email.toLowerCase().trim();
     const user = this.users.get(normalizedEmail);
 
@@ -57,17 +81,54 @@ export class MockIdentityProvider implements IdentityProvider {
       throw new SignInError('invalid_credentials');
     }
 
+    if (user.newPasswordRequired) {
+      return { kind: 'new_password_required', username: normalizedEmail };
+    }
+
+    const now = Date.now();
+    return {
+      kind: 'success',
+      tokens: {
+        username: normalizedEmail,
+        accessToken: `mock-access-token-${normalizedEmail}-${now}`,
+        idToken: `mock-id-token-${normalizedEmail}-${now}`,
+        refreshToken: `mock-refresh-token-${normalizedEmail}-${now}`,
+        accessTokenExpiresAt: now + 24 * 60 * 60 * 1000, // 24 hours
+      },
+    };
+  }
+
+  /** Complete the forced new-password challenge for a mock user. */
+  async completeNewPasswordChallenge(
+    username: string,
+    newPassword: string,
+    session?: string,
+  ): Promise<TokenSet> {
+    void session;
+    const normalizedEmail = username.toLowerCase().trim();
+    const user = this.users.get(normalizedEmail);
+    if (!user || !user.newPasswordRequired) {
+      throw new SignInError('invalid_request');
+    }
+    if (!newPassword || newPassword.length < 8) {
+      throw new SignInError('invalid_request');
+    }
+    // Clear the challenge and update password.
+    user.newPasswordRequired = false;
+    user.password = newPassword;
     const now = Date.now();
     return {
       username: normalizedEmail,
       accessToken: `mock-access-token-${normalizedEmail}-${now}`,
       idToken: `mock-id-token-${normalizedEmail}-${now}`,
       refreshToken: `mock-refresh-token-${normalizedEmail}-${now}`,
-      accessTokenExpiresAt: now + 24 * 60 * 60 * 1000, // 24 hours
+      accessTokenExpiresAt: now + 24 * 60 * 60 * 1000,
     };
   }
 
-  async refresh(refreshToken: string, username: string): Promise<TokenSet> {
+  /** Issue a fresh mock token set. */
+  async refresh(_refreshToken: string, username: string): Promise<TokenSet> {
+    void _refreshToken;
     const normalizedEmail = username.toLowerCase().trim();
     const user = this.users.get(normalizedEmail);
 
@@ -83,6 +144,32 @@ export class MockIdentityProvider implements IdentityProvider {
       refreshToken: `mock-refresh-token-${normalizedEmail}-${now}`,
       accessTokenExpiresAt: now + 24 * 60 * 60 * 1000,
     };
+  }
+
+  /** Record a fixed reset code for a known address (unknown addresses are silent). */
+  async forgotPassword(email: string): Promise<void> {
+    const normalizedEmail = email.toLowerCase().trim();
+    const user = this.users.get(normalizedEmail);
+    // Anti-enumeration: an unknown address is not reported differently.
+    if (user) {
+      user.resetCode = MOCK_RESET_CODE;
+    }
+  }
+
+  /** Confirm a reset when the fixed code matches the pending reset. */
+  async confirmForgotPassword(username: string, code: string, newPassword: string): Promise<void> {
+    const normalizedEmail = username.toLowerCase().trim();
+    const user = this.users.get(normalizedEmail);
+    if (!user?.resetCode || code !== user.resetCode) {
+      // An unknown address and a wrong code look the same to the caller.
+      throw new ForgotPasswordError('invalid_code');
+    }
+    if (!newPassword || newPassword.length < 8) {
+      throw new ForgotPasswordError('password_policy_violation');
+    }
+    user.password = newPassword;
+    user.newPasswordRequired = false;
+    delete user.resetCode;
   }
 }
 

@@ -30,6 +30,7 @@ from finsight.entrypoints.api import (
     threads,
     upload,
     users,
+    validate_invitation,
 )
 from finsight.entrypoints.api.auth_middleware import AuthMiddleware
 from finsight.entrypoints.api.correlation_middleware import CorrelationMiddleware
@@ -142,6 +143,7 @@ def _include_routers(app: FastAPI) -> None:
         current_user.router,
         threads.router,
         users.router,
+        validate_invitation.router,
     )
     for router_obj in primary_routers:
         app.include_router(router_obj)

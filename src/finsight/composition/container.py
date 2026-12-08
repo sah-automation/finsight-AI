@@ -14,7 +14,11 @@ from finsight.core.config.price_table import PriceTable, load_price_table
 from finsight.application.onboarding import CreateCompany
 
 from .composition_container import CompositionContainer
-from .identity_directory import build_email_sender, build_identity_directory
+from .identity_directory import (
+    build_cognito_user_provisioning,
+    build_email_sender,
+    build_identity_directory,
+)
 
 _SESSION_KEYS = (
     'session',
@@ -327,6 +331,10 @@ def _build_onboarding_use_case_impl(*args: Any, **kwargs: Any) -> Any:
             'stamp_repository',
         ),
         'unit_of_work': ('unit_of_work', 'uow', 'transaction', 'tx'),
+        'cognito_user_provisioning': (
+            'cognito_user_provisioning',
+            'cognito_user_provisioning_adapter',
+        ),
     }
     canonical: dict[str, Any] = {}
     for key, keys in aliases.items():
@@ -396,6 +404,7 @@ def _build_onboarding_use_case_impl(*args: Any, **kwargs: Any) -> Any:
         'metering',
         'document_stamp',
         'unit_of_work',
+        'cognito_user_provisioning',
     ):
         value = canonical.get(key)
         if value is not None:
@@ -417,7 +426,14 @@ def _build_onboarding_use_case_impl(*args: Any, **kwargs: Any) -> Any:
         if alias in kwargs and kwargs.get(alias) is not None and name not in ctor_kwargs:
             ctor_kwargs[name] = kwargs.get(alias)
 
-    for optional in ('audit_log', 'role_cache', 'metering', 'document_stamp', 'unit_of_work'):
+    for optional in (
+        'audit_log',
+        'role_cache',
+        'metering',
+        'document_stamp',
+        'unit_of_work',
+        'cognito_user_provisioning',
+    ):
         if ctor_kwargs.get(optional) is None:
             ctor_kwargs.pop(optional, None)
     if config is None:
@@ -692,6 +708,11 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
     )
     if identity_directory is None:
         identity_directory = build_identity_directory(config=config)
+    cognito_user_provisioning = provided_deps.get('cognito_user_provisioning') or _existing(
+        kwargs, 'cognito_user_provisioning', 'cognito_user_provisioning_adapter'
+    )
+    if cognito_user_provisioning is None:
+        cognito_user_provisioning = build_cognito_user_provisioning(config=config)
     verification_code_sender = provided_deps.get('verification_code_sender') or _existing(
         kwargs, 'verification_code_sender', 'email_sender'
     )
@@ -724,6 +745,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         partition_manager=partition_manager,
         partition_metadata_repository=partition_metadata_repository,
         metering=metering,
+        cognito_user_provisioning=cognito_user_provisioning,
         **{
             k: v
             for k, v in _extra.items()

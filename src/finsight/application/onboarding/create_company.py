@@ -34,6 +34,80 @@ _DEFAULT_PARTITION_TABLES = (
 _EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 
 
+_COGNITO_MIN_PASSWORD_LENGTH = 8
+
+
+def _generate_cognito_compliant_password(length: int = 20) -> str:
+    """Generate a password that guarantees compliance with Cognito default password policy.
+
+    Cognito default policy requires:
+    - Minimum 8 characters
+    - At least 1 uppercase letter
+    - At least 1 lowercase letter
+    - At least 1 number
+    - At least 1 special character
+
+    We generate by ensuring at least one of each required character class,
+    then filling the rest randomly from all allowed characters.
+    """
+    if length < _COGNITO_MIN_PASSWORD_LENGTH:
+        raise ValueError(f'Password length must be at least {_COGNITO_MIN_PASSWORD_LENGTH}')
+
+    lowercase = 'abcdefghijklmnopqrstuvwxyz'
+    uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+    digits = '0123456789'
+    special = '!@#$%^&*'
+    all_chars = lowercase + uppercase + digits + special
+
+    # Ensure at least one of each required class
+    password_chars = [
+        secrets.choice(lowercase),
+        secrets.choice(uppercase),
+        secrets.choice(digits),
+        secrets.choice(special),
+    ]
+
+    # Fill remaining length with random choices from all allowed chars
+    password_chars.extend(secrets.choice(all_chars) for _ in range(length - 4))
+
+    # Shuffle to avoid predictable pattern
+    secrets.SystemRandom().shuffle(password_chars)
+
+    return ''.join(password_chars)
+
+
+def _validate_cognito_password(password: str) -> None:
+    """Validate password meets Cognito default password policy.
+
+    Raises:
+        ValidationError: If password doesn't meet policy requirements.
+    """
+    if len(password) < _COGNITO_MIN_PASSWORD_LENGTH:
+        raise ValidationError(
+            f'Password must be at least {_COGNITO_MIN_PASSWORD_LENGTH} characters'
+        )
+
+    has_lower = any(c.islower() for c in password)
+    has_upper = any(c.isupper() for c in password)
+    has_digit = any(c.isdigit() for c in password)
+    has_special = any(c in '!@#$%^&*' for c in password)
+
+    missing = []
+    if not has_lower:
+        missing.append('lowercase letter')
+    if not has_upper:
+        missing.append('uppercase letter')
+    if not has_digit:
+        missing.append('number')
+    if not has_special:
+        missing.append('special character (!@#$%^&*)')
+
+    if missing:
+        raise ValidationError(
+            f'Password does not meet Cognito policy. Missing: {", ".join(missing)}'
+        )
+
+
 async def _await(value: Any) -> Any:
     if inspect.isawaitable(value):
         return await value
@@ -123,6 +197,12 @@ class CreateCompany:
         self._config = _get_attr(
             kwargs, 'config', 'settings', 'configuration', 'app_config', default=None
         )
+        self._cognito_user_provisioning = _get_attr(
+            kwargs,
+            'cognito_user_provisioning',
+            'cognito_user_provisioning_adapter',
+            default=None,
+        )
         self._tracing = _get_attr(
             kwargs,
             'tracing',
@@ -146,6 +226,7 @@ class CreateCompany:
             '_document_stamp',
             '_unit_of_work',
             '_config',
+            '_cognito_user_provisioning',
         ]
         for index, value in enumerate(args):
             if index < len(positional):
@@ -281,6 +362,7 @@ class CreateCompany:
         user = None
         invitation_code: str | None = None
         invitation_expires_at: datetime | None = None
+        temporary_password: str | None = None
         if self._user_repository is not None:
             user = await _await(
                 self._user_repository.create_user(
@@ -297,6 +379,15 @@ class CreateCompany:
                     company_id, user_id, invitation_code, invitation_expires_at
                 )
             )
+
+            # Generate temporary password for Cognito user (guaranteed to meet policy)
+            temporary_password = _generate_cognito_compliant_password()
+
+            # Validate password meets Cognito policy before attempting creation
+            _validate_cognito_password(temporary_password)
+
+            # Create user in Cognito if config is available
+            await self._create_cognito_user(admin_email, company_id, temporary_password)
 
         await self._initialise_document_stamp(company_id)
         await self._seed_role_cache(company_id, admin_email, user_id)
@@ -317,6 +408,7 @@ class CreateCompany:
             cells=cells,
             invitation_code=invitation_code,
             invitation_expires_at=invitation_expires_at,
+            temporary_password=temporary_password,
         )
 
         if tx is not None:
@@ -614,6 +706,25 @@ class CreateCompany:
         if callable(method):
             with contextlib.suppress(Exception):
                 await _await(method())
+
+    async def _create_cognito_user(
+        self, admin_email: str, company_id: CompanyId, temporary_password: str | None
+    ) -> None:
+        """Create the admin user in Cognito with a temporary password."""
+        if self._cognito_user_provisioning is None:
+            return
+        try:
+            await self._cognito_user_provisioning.create_user(
+                email=admin_email,
+                company_id=company_id,
+                temporary_password=temporary_password,
+            )
+        except Exception as exc:  # pragma: no cover - best effort
+            import logging
+
+            logging.getLogger(__name__).warning(
+                'Cognito user creation failed for %s: %s', admin_email, exc
+            )
 
 
 # Backwards-compatible aliases

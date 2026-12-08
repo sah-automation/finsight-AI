@@ -6,6 +6,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { Input } from '@/components/ui/input';
+import { isSafeRedirect } from '@/lib/auth/redirect';
 import {
   isSignInErrorCode,
   messages,
@@ -13,21 +14,47 @@ import {
   type SignInErrorCode,
 } from '@/lib/messages';
 
+import {
+  ForgotPasswordForm,
+  type ForgotPasswordStep,
+} from './forgot-password-form';
+import { NewPasswordForm } from './new-password-form';
+
 interface SignInResponse {
   redirectTo?: unknown;
   error?: unknown;
+  passwordResetRequired?: unknown;
+  username?: unknown;
+  session?: unknown;
 }
 
-export function SignInForm() {
+interface SignInFormProps {
+  invitationCode?: string;
+}
+
+export function SignInForm({ invitationCode }: SignInFormProps) {
   const router = useRouter();
   const errorId = useId();
+
   const [submitting, setSubmitting] = useState(false);
   const [errorCode, setErrorCode] = useState<SignInErrorCode | null>(null);
 
+  // New-password challenge (forced reset after sign-in)
+  const [challengeUsername, setChallengeUsername] = useState<string | null>(null);
+  const [challengeSession, setChallengeSession] = useState<string | null>(null);
+
+  // Forgot-password flow
+  const [forgotStep, setForgotStep] = useState<ForgotPasswordStep | null>(null);
+  const [forgotEmail, setForgotEmail] = useState('');
+
   const errorMessage = signInMessage(errorCode);
   const unavailable = errorCode === 'temporarily_unavailable';
-  const noticeTone =
-    errorCode === 'invalid_credentials' || unavailable ? 'warning' : 'error';
+  const noticeTone = errorCode === 'invalid_credentials' || unavailable ? 'warning' : 'error';
+
+  function goTo(redirectTo: string): void {
+    router.replace(redirectTo);
+    router.refresh();
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,28 +75,60 @@ export function SignInForm() {
         credentials: 'same-origin',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, invitation_code: invitationCode }),
       });
       const body = (await response.json().catch(() => null)) as SignInResponse | null;
       const redirectTo = body?.redirectTo;
 
-      if (
-        response.ok &&
-        typeof redirectTo === 'string' &&
-        /^\/(?!\/)/.test(redirectTo)
-      ) {
-        router.replace(redirectTo);
-        router.refresh();
+      if (response.ok && isSafeRedirect(redirectTo)) {
+        goTo(redirectTo);
         return;
       }
-      setErrorCode(
-        isSignInErrorCode(body?.error) ? body.error : 'temporarily_unavailable',
-      );
+
+      if (response.ok && body?.passwordResetRequired === true && typeof body.username === 'string') {
+        setChallengeUsername(body.username);
+        setChallengeSession(typeof body.session === 'string' ? body.session : null);
+        return;
+      }
+
+      setErrorCode(isSignInErrorCode(body?.error) ? body.error : 'temporarily_unavailable');
     } catch {
       setErrorCode('temporarily_unavailable');
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (forgotStep) {
+    return (
+      <ForgotPasswordForm
+        step={forgotStep}
+        email={forgotEmail}
+        onEmailChange={setForgotEmail}
+        onStepChange={setForgotStep}
+        onSuccess={(redirectTo) => {
+          // The reset is done: follow the path the API asked for. The success
+          // panel stays until the user returns to the sign-in form.
+          goTo(redirectTo);
+        }}
+        onBackToSignIn={() => {
+          setForgotStep(null);
+          setForgotEmail('');
+          setErrorCode(null);
+        }}
+      />
+    );
+  }
+
+  if (challengeUsername) {
+    return (
+      <NewPasswordForm
+        username={challengeUsername}
+        session={challengeSession}
+        invitationCode={invitationCode}
+        onSuccess={goTo}
+      />
+    );
   }
 
   return (
@@ -108,6 +167,12 @@ export function SignInForm() {
           <a
             href="#forgot-password"
             className="text-13 font-medium text-accent underline underline-offset-2 hover:text-primary"
+            onClick={(event) => {
+              // The link opens the inline reset flow instead of jumping away.
+              event.preventDefault();
+              setForgotStep('email');
+              setErrorCode(null);
+            }}
           >
             {messages.signIn.forgotPassword}
           </a>
@@ -129,12 +194,7 @@ export function SignInForm() {
           {messages.signIn.tryAgain}
         </Button>
       ) : (
-        <Button
-          type="submit"
-          className="w-full"
-          disabled={submitting}
-          aria-busy={submitting}
-        >
+        <Button type="submit" className="w-full" disabled={submitting} aria-busy={submitting}>
           {submitting ? messages.signIn.submitting : messages.signIn.submit}
         </Button>
       )}

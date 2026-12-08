@@ -22,9 +22,11 @@ describe('preview session factory', () => {
 
     const signedIn = await service.signIn('admin@testcompany.com', 'YourPassword123!');
 
-    expect(signedIn.user.company_id).toBe(MOCK_COMPANY_ID);
-    expect(signedIn.user.company_name).toBe('Preview Company');
-    expect(signedIn.record.companyId).toBe(MOCK_COMPANY_ID);
+    expect(signedIn.kind).toBe('signed_in');
+    if (signedIn.kind !== 'signed_in') throw new Error('expected signed_in');
+    expect(signedIn.session.user.company_id).toBe(MOCK_COMPANY_ID);
+    expect(signedIn.session.user.company_name).toBe('Preview Company');
+    expect(signedIn.session.record.companyId).toBe(MOCK_COMPANY_ID);
   });
 
   it('does not call Cognito or the production API when the target is mock', async () => {
@@ -35,5 +37,17 @@ describe('preview session factory', () => {
 
     const service = createSessionService(config, { store: new MemorySessionStore() });
     await expect(service.signIn('user@testcompany.com', 'password123')).resolves.toBeTruthy();
+  });
+
+  it('runs the forgot-password flow against the preview identity', async () => {
+    const service = createSessionService(previewConfig(), {
+      store: new MemorySessionStore(),
+    });
+
+    await service.forgotPassword('admin@testcompany.com');
+    await service.confirmForgotPassword('admin@testcompany.com', '123456', 'NewPass123!');
+
+    const signedIn = await service.signIn('admin@testcompany.com', 'NewPass123!');
+    expect(signedIn.kind).toBe('signed_in');
   });
 });
