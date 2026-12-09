@@ -168,6 +168,38 @@ class AuthStack(Stack):
             role=post_confirmation_role,
         )
 
+        # Pre-token-generation Lambda: injects Company and Role custom attributes
+        # into access token and ID token claims so verified claims carry Company on every request.
+        # Least privilege: only needs CloudWatch Logs permissions (no Cognito or DB access).
+        pre_token_generation_role = iam.Role(
+            self,
+            f'PreTokenGenerationLambdaRole{env_name}',
+            assumed_by=iam.ServicePrincipal('lambda.amazonaws.com'),
+            inline_policies={
+                'LoggingPermissions': iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=[
+                                'logs:CreateLogGroup',
+                                'logs:CreateLogStream',
+                                'logs:PutLogEvents',
+                            ],
+                            resources=['*'],
+                        ),
+                    ]
+                ),
+            },
+        )
+
+        pre_token_generation_lambda = lambda_.Function(
+            self,
+            f'PreTokenGenerationLambda{env_name}',
+            code=lambda_.Code.from_asset('lambdas/auth/pre_token_generation'),
+            handler='handler.handler',
+            runtime=lambda_.Runtime.PYTHON_3_12,
+            role=pre_token_generation_role,
+        )
+
         # Configure Lambda triggers on UserPool using L1 construct to avoid circular dependency
         # between UserPool -> Lambda (via LambdaConfig) -> LambdaRole -> Policy -> UserPool
         # Use add_property_override on the L1 CfnUserPool to set LambdaConfig
@@ -177,6 +209,7 @@ class AuthStack(Stack):
             {
                 'PreSignUp': pre_signup_lambda.function_arn,
                 'PostConfirmation': post_confirmation_lambda.function_arn,
+                'PreTokenGeneration': pre_token_generation_lambda.function_arn,
             },
         )
 
