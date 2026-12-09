@@ -116,22 +116,14 @@ class AuthStack(Stack):
 
         # Create custom IAM roles for Lambdas to avoid circular dependency
         # between UserPool -> Lambda (via LambdaConfig) -> LambdaRole -> Policy -> UserPool
-        # Use wildcard resource to avoid referencing UserPool ARN directly
+        # Least privilege: handlers only need CloudWatch Logs permissions (no Cognito API calls)
         pre_signup_role = iam.Role(
             self,
             f'PreSignUpLambdaRole{env_name}',
             assumed_by=iam.ServicePrincipal('lambda.amazonaws.com'),
             inline_policies={
-                'CognitoPermissions': iam.PolicyDocument(
+                'LoggingPermissions': iam.PolicyDocument(
                     statements=[
-                        iam.PolicyStatement(
-                            actions=[
-                                'cognito-idp:AdminGetUser',
-                                'cognito-idp:AdminUpdateUserAttributes',
-                            ],
-                            # Use wildcard to avoid circular dependency on UserPool ARN
-                            resources=['*'],
-                        ),
                         iam.PolicyStatement(
                             actions=[
                                 'logs:CreateLogGroup',
@@ -150,16 +142,8 @@ class AuthStack(Stack):
             f'PostConfirmationLambdaRole{env_name}',
             assumed_by=iam.ServicePrincipal('lambda.amazonaws.com'),
             inline_policies={
-                'CognitoPermissions': iam.PolicyDocument(
+                'LoggingPermissions': iam.PolicyDocument(
                     statements=[
-                        iam.PolicyStatement(
-                            actions=[
-                                'cognito-idp:AdminGetUser',
-                                'cognito-idp:AdminUpdateUserAttributes',
-                            ],
-                            # Use wildcard to avoid circular dependency on UserPool ARN
-                            resources=['*'],
-                        ),
                         iam.PolicyStatement(
                             actions=[
                                 'logs:CreateLogGroup',

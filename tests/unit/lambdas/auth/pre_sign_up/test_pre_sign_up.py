@@ -13,10 +13,18 @@ from __future__ import annotations
 import os
 import sys
 from datetime import UTC, datetime, timedelta
-from typing import Any
+
+# Add shared_config to path so handler can import it
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+SHARED_CONFIG_PATH = Path(__file__).resolve().parents[5] / 'infra' / 'cdk' / 'lambdas' / 'auth'
+sys.path.insert(0, str(SHARED_CONFIG_PATH))
+
+from shared_config import DatabaseConfig, DeploymentConfig
 
 
 # Mock psycopg2 before importing handler
@@ -31,7 +39,9 @@ sys.modules['psycopg2.extensions'] = MagicMock()
 
 # Import the handler module using importlib to avoid sys.modules conflicts
 import importlib.util
-from pathlib import Path
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 HANDLER_PATH = (
     Path(__file__).resolve().parents[3].parents[1]
@@ -97,7 +107,7 @@ class FakeCursor:
         return None
 
 
-def make_fake_factory(rows: list[tuple] | None = None) -> callable:
+def make_fake_factory(rows: list[tuple] | None = None) -> Callable[[], FakeConnection]:
     """Create a fake connection factory that returns a FakeConnection."""
 
     def factory() -> FakeConnection:
@@ -120,46 +130,39 @@ def deployed_env() -> None:
         },
         clear=True,
     ):
-        handler._DB_CONFIG = None
-        handler._IS_DEPLOYED = False
-        handler._connection_factory = None
         yield
 
 
-class TestResolveConfig:
-    """Tests for the _resolve_config internal function."""
+class TestDeploymentConfig:
+    """Tests for DeploymentConfig from shared_config."""
 
     def test_deployed_mode_when_env_not_set(self) -> None:
         """Default (no ENVIRONMENT) is deployed mode."""
         with patch.dict(os.environ, {}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            _db_config, is_deployed = handler._resolve_config()
-            assert is_deployed is True
+            config = DeploymentConfig.from_env()
+            assert config.is_deployed is True
 
     def test_deployed_mode_when_env_production(self) -> None:
         """ENVIRONMENT=production is deployed mode."""
         with patch.dict(os.environ, {'ENVIRONMENT': 'production'}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            _db_config, is_deployed = handler._resolve_config()
-            assert is_deployed is True
+            config = DeploymentConfig.from_env()
+            assert config.is_deployed is True
 
     def test_local_mode_when_env_local(self) -> None:
         """ENVIRONMENT=local is local/test mode (bypass enabled)."""
         with patch.dict(os.environ, {'ENVIRONMENT': 'local'}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            _db_config, is_deployed = handler._resolve_config()
-            assert is_deployed is False
+            config = DeploymentConfig.from_env()
+            assert config.is_deployed is False
 
     def test_test_mode_when_env_test(self) -> None:
         """ENVIRONMENT=test is local/test mode (bypass enabled)."""
         with patch.dict(os.environ, {'ENVIRONMENT': 'test'}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            _db_config, is_deployed = handler._resolve_config()
-            assert is_deployed is False
+            config = DeploymentConfig.from_env()
+            assert config.is_deployed is False
+
+
+class TestDatabaseConfig:
+    """Tests for DatabaseConfig from shared_config."""
 
     def test_db_config_reads_from_env(self) -> None:
         """Database config is read from environment variables."""
@@ -172,15 +175,21 @@ class TestResolveConfig:
             'DB_SSL_MODE': 'verify-full',
         }
         with patch.dict(os.environ, env, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            db_config, _ = handler._resolve_config()
-            assert db_config['host'] == 'test-host'
-            assert db_config['port'] == '5433'
-            assert db_config['name'] == 'test-db'
-            assert db_config['user'] == 'test-user'
-            assert db_config['password'] == 'test-pass'
-            assert db_config['sslmode'] == 'verify-full'
+            db_config = DatabaseConfig.from_env()
+            assert db_config.host == 'test-host'
+            assert db_config.port == 5433
+            assert db_config.name == 'test-db'
+            assert db_config.user == 'test-user'
+            assert db_config.password == 'test-pass'
+            assert db_config.sslmode == 'verify-full'
+
+    def test_validate_for_deployed_raises_when_missing(self) -> None:
+        """validate_for_deployed raises when required fields missing."""
+        db_config = DatabaseConfig(
+            host='', port=5432, name='', user='', password='', sslmode='require'
+        )
+        with pytest.raises(RuntimeError, match='Missing database configuration'):
+            db_config.validate_for_deployed()
 
 
 class TestValidateInvitationCode:
@@ -198,7 +207,7 @@ class TestValidateInvitationCode:
         factory = make_fake_factory(rows)
 
         is_valid, returned_company_id = handler.validate_invitation_code(
-            email, invitation_code, connection_factory=factory
+            email, invitation_code, factory, True
         )
 
         assert is_valid is True
@@ -221,7 +230,7 @@ class TestValidateInvitationCode:
         factory = make_fake_factory(rows)
 
         is_valid, company_id = handler.validate_invitation_code(
-            email, invitation_code, connection_factory=factory
+            email, invitation_code, factory, True
         )
 
         assert is_valid is False
@@ -237,7 +246,7 @@ class TestValidateInvitationCode:
         factory = make_fake_factory(rows)
 
         is_valid, company_id = handler.validate_invitation_code(
-            email, invitation_code, connection_factory=factory
+            email, invitation_code, factory, True
         )
 
         assert is_valid is False
@@ -260,7 +269,7 @@ class TestValidateInvitationCode:
         factory = make_fake_factory(rows)
 
         is_valid, company_id = handler.validate_invitation_code(
-            email, invitation_code, connection_factory=factory
+            email, invitation_code, factory, True
         )
 
         assert is_valid is False
@@ -271,7 +280,7 @@ class TestValidateInvitationCode:
         factory = make_fake_factory([])
 
         is_valid, company_id = handler.validate_invitation_code(
-            'user@example.com', 'any-code', connection_factory=factory
+            'user@example.com', 'any-code', factory, True
         )
 
         assert is_valid is False
@@ -284,9 +293,7 @@ class TestValidateInvitationCode:
             raise Psycopg2Error('connection failed')
 
         with pytest.raises(RuntimeError, match='Database error during invitation validation'):
-            handler.validate_invitation_code(
-                'user@example.com', 'code', connection_factory=failing_factory
-            )
+            handler.validate_invitation_code('user@example.com', 'code', failing_factory, True)
 
     def test_database_error_in_local_mode_returns_false(self) -> None:
         """Database error in local mode (with DB config) returns (False, None) without raising."""
@@ -302,12 +309,10 @@ class TestValidateInvitationCode:
             'DB_PASSWORD': 'test-pass',
         }
         with patch.dict(os.environ, env, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            handler._connection_factory = None
+            deploy_config = DeploymentConfig(environment='local', is_deployed=False)
 
             is_valid, company_id = handler.validate_invitation_code(
-                'user@example.com', 'code', connection_factory=failing_factory
+                'user@example.com', 'code', failing_factory, deploy_config.is_deployed
             )
 
             assert is_valid is False
@@ -316,23 +321,29 @@ class TestValidateInvitationCode:
     def test_missing_config_in_deployed_mode_raises(self) -> None:
         """Missing database config in deployed mode raises RuntimeError."""
         with patch.dict(os.environ, {'ENVIRONMENT': 'production'}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            handler._connection_factory = None
+            # Use a factory that will fail validation
+            def failing_factory() -> FakeConnection:
+                raise Psycopg2Error('connection failed')
 
             with pytest.raises(
                 RuntimeError, match='Missing database configuration in deployed environment'
             ):
-                handler.validate_invitation_code('user@example.com', 'code')
+                # The handler will validate config and raise before calling factory
+                handler.validate_invitation_code('user@example.com', 'code', failing_factory, True)
 
     def test_missing_config_in_local_mode_allows_bypass(self) -> None:
         """Missing database config in local mode allows bypass (returns True)."""
-        with patch.dict(os.environ, {'ENVIRONMENT': 'local'}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            handler._connection_factory = None
+        env = {'ENVIRONMENT': 'local'}
+        with patch.dict(os.environ, env, clear=True):
+            deploy_config = DeploymentConfig.from_env()
 
-            is_valid, company_id = handler.validate_invitation_code('user@example.com', 'code')
+            # In local mode with no DB config, validate_invitation_code returns True
+            def failing_factory() -> FakeConnection:
+                raise Psycopg2Error('connection failed')
+
+            is_valid, company_id = handler.validate_invitation_code(
+                'user@example.com', 'code', failing_factory, deploy_config.is_deployed
+            )
 
             assert is_valid is True
             assert company_id is None
@@ -359,11 +370,16 @@ class TestHandler:
             'response': {},
         }
 
+    def make_factory(self, rows: list[tuple] | None = None) -> callable:
+        """Create a fake factory for testing."""
+        return make_fake_factory(rows)
+
     def test_admin_create_user_bypasses_invitation(self) -> None:
         """AdminCreateUser trigger source allows sign-up without invitation code."""
         event = self.base_event('PreSignUp_AdminCreateUser')
+        factory = self.make_factory()
 
-        result = handler.handler(event, None)
+        result = handler.handler(event, None, factory=factory)
 
         assert result['response']['autoConfirmUser'] is True
         assert result['response']['autoVerifyEmail'] is True
@@ -372,8 +388,9 @@ class TestHandler:
         """AdminCreateUser trigger source allows sign-up even with invitation code."""
         event = self.base_event('PreSignUp_AdminCreateUser')
         event['request']['userAttributes']['custom:invitation_code'] = 'some-code'
+        factory = self.make_factory()
 
-        result = handler.handler(event, None)
+        result = handler.handler(event, None, factory=factory)
 
         assert result['response']['autoConfirmUser'] is True
         assert result['response']['autoVerifyEmail'] is True
@@ -381,32 +398,42 @@ class TestHandler:
     def test_self_service_signup_requires_invitation_code(self) -> None:
         """Self-service sign-up without invitation code raises InvitationValidationError."""
         event = self.base_event('PreSignUp_SignUp')
+        factory = self.make_factory()
 
         with pytest.raises(
             handler.InvitationValidationError, match='Invalid or missing invitation code'
         ):
-            handler.handler(event, None)
+            handler.handler(event, None, factory=factory)
 
     def test_self_service_signup_with_invalid_code_raises(self) -> None:
         """Self-service sign-up with invalid code raises InvitationValidationError."""
         event = self.base_event('PreSignUp_SignUp')
         event['request']['userAttributes']['custom:invitation_code'] = 'invalid-code'
+        factory = self.make_factory()
 
-        with (
-            patch.object(handler, 'validate_invitation_code', return_value=(False, None)),
-            pytest.raises(
-                handler.InvitationValidationError, match='Invalid or expired invitation code'
-            ),
+        with pytest.raises(
+            handler.InvitationValidationError, match='Invalid or expired invitation code'
         ):
-            handler.handler(event, None)
+            handler.handler(event, None, factory=factory)
 
     def test_self_service_signup_with_valid_code_allows(self) -> None:
         """Self-service sign-up with valid code allows (returns event)."""
         event = self.base_event('PreSignUp_SignUp')
         event['request']['userAttributes']['custom:invitation_code'] = 'valid-code'
 
-        with patch.object(handler, 'validate_invitation_code', return_value=(True, 'company-123')):
-            result = handler.handler(event, None)
+        # Create a factory that returns a valid user
+        rows = [
+            (
+                'user-456',
+                'company-123',
+                'user@example.com',
+                'valid-code',
+                datetime.now(UTC) + timedelta(days=1),
+            )
+        ]
+        factory = self.make_factory(rows)
+
+        result = handler.handler(event, None, factory=factory)
 
         assert result['response']['autoConfirmUser'] is False
         assert result['response']['autoVerifyEmail'] is True
@@ -416,31 +443,44 @@ class TestHandler:
         event = self.base_event('PreSignUp_SignUp')
         event['request']['validationData']['invitation_code'] = 'valid-code'
 
-        with patch.object(handler, 'validate_invitation_code', return_value=(True, 'company-123')):
-            result = handler.handler(event, None)
+        rows = [
+            (
+                'user-456',
+                'company-123',
+                'user@example.com',
+                'valid-code',
+                datetime.now(UTC) + timedelta(days=1),
+            )
+        ]
+        factory = self.make_factory(rows)
+
+        result = handler.handler(event, None, factory=factory)
 
         assert result['response']['autoConfirmUser'] is False
 
     def test_unknown_trigger_source_rejects(self) -> None:
         """Unknown trigger source raises InvitationValidationError."""
         event = self.base_event('PreSignUp_UnknownSource')
+        factory = self.make_factory()
 
         with pytest.raises(handler.InvitationValidationError, match='Unsupported sign-up method'):
-            handler.handler(event, None)
+            handler.handler(event, None, factory=factory)
 
     def test_external_provider_rejects(self) -> None:
         """ExternalProvider trigger source rejects by default."""
         event = self.base_event('PreSignUp_ExternalProvider')
+        factory = self.make_factory()
 
         with pytest.raises(handler.InvitationValidationError, match='Unsupported sign-up method'):
-            handler.handler(event, None)
+            handler.handler(event, None, factory=factory)
 
     def test_missing_email_passes_through(self) -> None:
         """Missing email lets Cognito handle it (returns event unchanged)."""
         event = self.base_event('PreSignUp_SignUp')
         event['request']['userAttributes'] = {}
+        factory = self.make_factory()
 
-        result = handler.handler(event, None)
+        result = handler.handler(event, None, factory=factory)
 
         assert result == event
 
@@ -465,12 +505,10 @@ class TestFailClosedBehavior:
         }
 
         with patch.dict(os.environ, {'ENVIRONMENT': 'production'}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            handler._connection_factory = None
+            factory = make_fake_factory()
 
             with pytest.raises(RuntimeError, match='Missing database configuration'):
-                handler.handler(event, None)
+                handler.handler(event, None, factory=factory)
 
 
 if __name__ == '__main__':

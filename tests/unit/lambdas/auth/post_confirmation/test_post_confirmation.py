@@ -13,10 +13,18 @@ from __future__ import annotations
 
 import os
 import sys
+
+# Add shared_config to path so handler can import it
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+SHARED_CONFIG_PATH = Path(__file__).resolve().parents[5] / 'infra' / 'cdk' / 'lambdas' / 'auth'
+sys.path.insert(0, str(SHARED_CONFIG_PATH))
+
+from shared_config import DatabaseConfig, DeploymentConfig
 
 
 # Mock psycopg2 before importing handler
@@ -31,7 +39,6 @@ sys.modules['psycopg2.extensions'] = MagicMock()
 
 # Import the handler module using importlib to avoid sys.modules conflicts
 import importlib.util
-from pathlib import Path
 
 HANDLER_PATH = (
     Path(__file__).resolve().parents[3].parents[1]
@@ -80,6 +87,7 @@ class FakeCursor:
         self._connection = connection
         self.executed_query = None
         self.executed_params = None
+        self.rowcount = 0
 
     def __enter__(self) -> FakeCursor:
         return self
@@ -91,6 +99,11 @@ class FakeCursor:
         self.executed_query = query
         self.executed_params = params
         self._connection.executed_queries.append((query, params))
+        # Simulate rowcount for UPDATE queries
+        if query.strip().upper().startswith('UPDATE'):
+            self.rowcount = 1
+        else:
+            self.rowcount = len(self._rows)
 
     def fetchone(self) -> tuple | None:
         if self._index < len(self._rows):
@@ -132,46 +145,39 @@ def deployed_env() -> None:
         },
         clear=True,
     ):
-        handler._DB_CONFIG = None
-        handler._IS_DEPLOYED = False
-        handler._connection_factory = None
         yield
 
 
-class TestResolveConfig:
-    """Tests for the _resolve_config internal function."""
+class TestDeploymentConfig:
+    """Tests for DeploymentConfig from shared_config."""
 
     def test_deployed_mode_when_env_not_set(self) -> None:
         """Default (no ENVIRONMENT) is deployed mode."""
         with patch.dict(os.environ, {}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            _db_config, is_deployed = handler._resolve_config()
-            assert is_deployed is True
+            config = DeploymentConfig.from_env()
+            assert config.is_deployed is True
 
     def test_deployed_mode_when_env_production(self) -> None:
         """ENVIRONMENT=production is deployed mode."""
         with patch.dict(os.environ, {'ENVIRONMENT': 'production'}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            _db_config, is_deployed = handler._resolve_config()
-            assert is_deployed is True
+            config = DeploymentConfig.from_env()
+            assert config.is_deployed is True
 
     def test_local_mode_when_env_local(self) -> None:
         """ENVIRONMENT=local is local/test mode (bypass enabled)."""
         with patch.dict(os.environ, {'ENVIRONMENT': 'local'}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            _db_config, is_deployed = handler._resolve_config()
-            assert is_deployed is False
+            config = DeploymentConfig.from_env()
+            assert config.is_deployed is False
 
     def test_test_mode_when_env_test(self) -> None:
         """ENVIRONMENT=test is local/test mode (bypass enabled)."""
         with patch.dict(os.environ, {'ENVIRONMENT': 'test'}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            _db_config, is_deployed = handler._resolve_config()
-            assert is_deployed is False
+            config = DeploymentConfig.from_env()
+            assert config.is_deployed is False
+
+
+class TestDatabaseConfig:
+    """Tests for DatabaseConfig from shared_config."""
 
     def test_db_config_reads_from_env(self) -> None:
         """Database config is read from environment variables."""
@@ -184,15 +190,21 @@ class TestResolveConfig:
             'DB_SSL_MODE': 'verify-full',
         }
         with patch.dict(os.environ, env, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            db_config, _ = handler._resolve_config()
-            assert db_config['host'] == 'test-host'
-            assert db_config['port'] == '5433'
-            assert db_config['name'] == 'test-db'
-            assert db_config['user'] == 'test-user'
-            assert db_config['password'] == 'test-pass'
-            assert db_config['sslmode'] == 'verify-full'
+            db_config = DatabaseConfig.from_env()
+            assert db_config.host == 'test-host'
+            assert db_config.port == 5433
+            assert db_config.name == 'test-db'
+            assert db_config.user == 'test-user'
+            assert db_config.password == 'test-pass'
+            assert db_config.sslmode == 'verify-full'
+
+    def test_validate_for_deployed_raises_when_missing(self) -> None:
+        """validate_for_deployed raises when required fields missing."""
+        db_config = DatabaseConfig(
+            host='', port=5432, name='', user='', password='', sslmode='require'
+        )
+        with pytest.raises(RuntimeError, match='Missing database configuration'):
+            db_config.validate_for_deployed()
 
 
 class TestClearInvitationCodeAndActivate:
@@ -206,11 +218,15 @@ class TestClearInvitationCodeAndActivate:
         company_id = 'company-789'
 
         # User exists with NULL identity_id
-        rows = [(user_id, company_id, email, None, 'pending')]
+        rows = [(user_id, company_id, None, 'pending')]
         factory = make_fake_factory(rows)
 
         success, returned_company_id = handler.clear_invitation_code_and_activate(
-            email, cognito_sub, connection_factory=factory
+            email, cognito_sub, factory, True
+        )
+
+        success, returned_company_id = handler.clear_invitation_code_and_activate(
+            email, cognito_sub, factory, True
         )
 
         assert success is True
@@ -234,7 +250,7 @@ class TestClearInvitationCodeAndActivate:
         factory = make_fake_factory([])
 
         success, company_id = handler.clear_invitation_code_and_activate(
-            'user@example.com', 'sub-123', connection_factory=factory
+            'user@example.com', 'sub-123', factory, True
         )
 
         assert success is False
@@ -248,11 +264,11 @@ class TestClearInvitationCodeAndActivate:
         company_id = 'company-789'
 
         # User exists with same identity_id
-        rows = [(user_id, company_id, email, cognito_sub, 'active')]
+        rows = [(user_id, company_id, cognito_sub, 'active')]
         factory = make_fake_factory(rows)
 
         success, returned_company_id = handler.clear_invitation_code_and_activate(
-            email, cognito_sub, connection_factory=factory
+            email, cognito_sub, factory, True
         )
 
         assert success is True
@@ -272,11 +288,11 @@ class TestClearInvitationCodeAndActivate:
         existing_identity = 'sub-old-456'
 
         # User exists with different identity_id
-        rows = [(user_id, company_id, email, existing_identity, 'active')]
+        rows = [(user_id, company_id, existing_identity, 'active')]
         factory = make_fake_factory(rows)
 
         success, returned_company_id = handler.clear_invitation_code_and_activate(
-            email, cognito_sub, connection_factory=factory
+            email, cognito_sub, factory, True
         )
 
         assert success is False
@@ -298,7 +314,7 @@ class TestClearInvitationCodeAndActivate:
 
         with pytest.raises(RuntimeError, match='Database error during post-confirmation'):
             handler.clear_invitation_code_and_activate(
-                'user@example.com', 'sub-123', connection_factory=failing_factory
+                'user@example.com', 'sub-123', failing_factory, True
             )
 
     def test_database_error_in_local_mode_returns_false(self) -> None:
@@ -315,12 +331,10 @@ class TestClearInvitationCodeAndActivate:
             'DB_PASSWORD': 'test-pass',
         }
         with patch.dict(os.environ, env, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            handler._connection_factory = None
+            deploy_config = DeploymentConfig(environment='local', is_deployed=False)
 
             success, company_id = handler.clear_invitation_code_and_activate(
-                'user@example.com', 'sub-123', connection_factory=failing_factory
+                'user@example.com', 'sub-123', failing_factory, deploy_config.is_deployed
             )
 
             assert success is False
@@ -328,25 +342,31 @@ class TestClearInvitationCodeAndActivate:
 
     def test_missing_config_in_deployed_mode_raises(self) -> None:
         """Missing database config in deployed mode raises RuntimeError."""
-        with patch.dict(os.environ, {'ENVIRONMENT': 'production'}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            handler._connection_factory = None
-
-            with pytest.raises(
+        with (
+            patch.dict(os.environ, {'ENVIRONMENT': 'production'}, clear=True),
+            pytest.raises(
                 RuntimeError, match='Missing database configuration in deployed environment'
-            ):
-                handler.clear_invitation_code_and_activate('user@example.com', 'sub-123')
+            ),
+        ):
+            # The handler will validate config and raise before calling factory
+            def failing_factory() -> FakeConnection:
+                raise Psycopg2Error('connection failed')
+
+            handler.clear_invitation_code_and_activate(
+                'user@example.com', 'sub-123', failing_factory, True
+            )
 
     def test_missing_config_in_local_mode_allows_bypass(self) -> None:
         """Missing database config in local mode allows bypass (returns True)."""
-        with patch.dict(os.environ, {'ENVIRONMENT': 'local'}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            handler._connection_factory = None
+        env = {'ENVIRONMENT': 'local'}
+        with patch.dict(os.environ, env, clear=True):
+            deploy_config = DeploymentConfig.from_env()
+
+            def failing_factory() -> FakeConnection:
+                raise Psycopg2Error('connection failed')
 
             success, company_id = handler.clear_invitation_code_and_activate(
-                'user@example.com', 'sub-123'
+                'user@example.com', 'sub-123', failing_factory, deploy_config.is_deployed
             )
 
             assert success is True
@@ -374,36 +394,34 @@ class TestHandler:
             'response': {},
         }
 
+    def make_factory(self, rows: list[tuple] | None = None) -> callable:
+        """Create a fake factory for testing."""
+        return make_fake_factory(rows)
+
     def test_confirm_sign_up_success(self) -> None:
         """ConfirmSignUp trigger source processes successfully."""
         event = self.base_event('PostConfirmation_ConfirmSignUp')
+        factory = self.make_factory([('user-456', 'company-123', None, 'pending')])
 
-        with patch.object(
-            handler, 'clear_invitation_code_and_activate', return_value=(True, 'company-123')
-        ):
-            result = handler.handler(event, None)
+        result = handler.handler(event, None, factory=factory)
 
         assert result == event
 
     def test_admin_create_user_success(self) -> None:
         """AdminCreateUser trigger source processes successfully."""
         event = self.base_event('PostConfirmation_AdminCreateUser')
+        factory = self.make_factory([('user-456', 'company-123', None, 'pending')])
 
-        with patch.object(
-            handler, 'clear_invitation_code_and_activate', return_value=(True, 'company-123')
-        ):
-            result = handler.handler(event, None)
+        result = handler.handler(event, None, factory=factory)
 
         assert result == event
 
     def test_external_provider_success(self) -> None:
         """ExternalProvider trigger source processes successfully."""
         event = self.base_event('PostConfirmation_ExternalProvider')
+        factory = self.make_factory([('user-456', 'company-123', None, 'pending')])
 
-        with patch.object(
-            handler, 'clear_invitation_code_and_activate', return_value=(True, 'company-123')
-        ):
-            result = handler.handler(event, None)
+        result = handler.handler(event, None, factory=factory)
 
         assert result == event
 
@@ -411,21 +429,19 @@ class TestHandler:
         """Missing email in deployed mode raises RuntimeError."""
         event = self.base_event()
         event['request']['userAttributes'] = {'sub': 'sub-123'}
+        factory = self.make_factory()
 
         with pytest.raises(RuntimeError, match='Missing email in post-confirmation event'):
-            handler.handler(event, None)
+            handler.handler(event, None, factory=factory)
 
     def test_missing_email_in_local_returns_event(self) -> None:
         """Missing email in local mode returns event (fail-open for local)."""
         event = self.base_event()
         event['request']['userAttributes'] = {'sub': 'sub-123'}
+        factory = self.make_factory()
 
         with patch.dict(os.environ, {'ENVIRONMENT': 'local'}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            handler._connection_factory = None
-
-            result = handler.handler(event, None)
+            result = handler.handler(event, None, factory=factory)
             assert result == event
 
     def test_missing_sub_in_deployed_raises(self) -> None:
@@ -433,59 +449,52 @@ class TestHandler:
         event = self.base_event()
         event['request']['userAttributes'] = {'email': 'user@example.com'}
         event['userName'] = ''
+        factory = self.make_factory()
 
         with pytest.raises(RuntimeError, match='Missing Cognito sub in post-confirmation event'):
-            handler.handler(event, None)
+            handler.handler(event, None, factory=factory)
 
     def test_missing_sub_in_local_returns_event(self) -> None:
         """Missing sub in local mode returns event (fail-open for local)."""
         event = self.base_event()
         event['request']['userAttributes'] = {'email': 'user@example.com'}
         event['userName'] = ''
+        factory = self.make_factory()
 
         with patch.dict(os.environ, {'ENVIRONMENT': 'local'}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            handler._connection_factory = None
-
-            result = handler.handler(event, None)
+            result = handler.handler(event, None, factory=factory)
             assert result == event
 
     def test_link_failure_in_deployed_raises(self) -> None:
         """Link failure in deployed mode raises RuntimeError."""
         event = self.base_event()
+        # User with different identity_id - will fail to link
+        factory = self.make_factory([('user-456', 'company-123', 'different-sub', 'active')])
 
-        with (
-            patch.object(handler, 'clear_invitation_code_and_activate', return_value=(False, None)),
-            pytest.raises(RuntimeError, match='Failed to link identity for user'),
-        ):
-            handler.handler(event, None)
+        with pytest.raises(RuntimeError, match='Failed to link identity for user'):
+            handler.handler(event, None, factory=factory)
 
     def test_link_failure_in_local_returns_event(self) -> None:
         """Link failure in local mode returns event."""
         event = self.base_event()
+        # User with different identity_id - will fail to link
+        factory = self.make_factory([('user-456', 'company-123', 'different-sub', 'active')])
 
         with patch.dict(os.environ, {'ENVIRONMENT': 'local'}, clear=True):
-            handler._DB_CONFIG = None
-            handler._IS_DEPLOYED = False
-            handler._connection_factory = None
-
-            with patch.object(
-                handler, 'clear_invitation_code_and_activate', return_value=(False, None)
-            ):
-                result = handler.handler(event, None)
-                assert result == event
+            result = handler.handler(event, None, factory=factory)
+            assert result == event
 
     def test_uses_cognito_sub_from_user_attributes(self) -> None:
         """Handler uses sub from userAttributes, not userName."""
         event = self.base_event()
         event['request']['userAttributes']['sub'] = 'sub-from-attrs'
         event['userName'] = 'sub-from-username'
+        factory = self.make_factory([('user-456', 'company-123', None, 'pending')])
 
         with patch.object(
             handler, 'clear_invitation_code_and_activate', return_value=(True, 'company-123')
         ) as mock_func:
-            handler.handler(event, None)
+            handler.handler(event, None, factory=factory)
 
             mock_func.assert_called_once()
             args, _ = mock_func.call_args

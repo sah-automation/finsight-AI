@@ -352,8 +352,8 @@ def _vendor_auth_layer_deps(deps_dir: Path) -> None:
     )
 
 
-def _write_auth_layer(output_dir: Path, deps_dir: Path) -> Path:
-    """Write the auth Lambda layer zip with psycopg2 dependency.
+def _write_auth_layer(output_dir: Path, deps_dir: Path, source_root: Path) -> Path:
+    """Write the auth Lambda layer zip with psycopg2 dependency and shared_config.
 
     Lambda layers expect the Python packages under 'python/' at the archive root.
     """
@@ -376,6 +376,21 @@ def _write_auth_layer(output_dir: Path, deps_dir: Path) -> Path:
                 continue
             archive_name = 'python/' + path.relative_to(auth_layer_deps).as_posix()
             _add_file(archive, path, archive_name)
+
+        # Add shared_config module (required by auth trigger handlers)
+        shared_config_src = source_root / 'infra' / 'cdk' / 'lambdas' / 'auth' / 'shared_config'
+        if shared_config_src.exists():
+            for path in sorted(shared_config_src.rglob('*')):
+                if not path.is_file():
+                    continue
+                if path.suffix in EXCLUDED_SUFFIXES:
+                    continue
+                if path.name in EXCLUDED_NAMES:
+                    continue
+                if EXCLUDED_DIRS.intersection(path.parts):
+                    continue
+                archive_name = 'python/' + path.relative_to(shared_config_src.parent).as_posix()
+                _add_file(archive, path, archive_name)
 
     # Cleanup
     shutil.rmtree(auth_layer_deps, ignore_errors=True)
@@ -424,7 +439,7 @@ def build_lambda(
     archive_paths = []
     for name in packages:
         if name == 'auth_layer':
-            archive_path = _write_auth_layer(output_dir, deps_dir)
+            archive_path = _write_auth_layer(output_dir, deps_dir, source_root)
         else:
             archive_path = _write_package(output_dir, source_root, deps_dir, name)
         _enforce_unzipped_size(archive_path)

@@ -20,6 +20,8 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 import psycopg2
+from shared_config import DatabaseConfig, DeploymentConfig
+from shared_config.retry import with_db_retry
 
 
 class DatabaseConnectionFactory(Protocol):
@@ -56,156 +58,302 @@ KNOWN_TRIGGER_SOURCES = (
 )
 
 
-# Module-level configuration (populated by _resolve_config)
-_DB_CONFIG: dict[str, str] | None = None
-_IS_DEPLOYED: bool = False
+def create_connection_factory(db_config: DatabaseConfig) -> DatabaseConnectionFactory:
+    """Create a database connection factory from configuration.
 
-
-def _resolve_config() -> tuple[dict[str, str], bool]:
-    """Resolve database configuration and deployment mode.
+    Args:
+        db_config: Database configuration.
 
     Returns:
-        tuple: (db_config, is_deployed)
-        - db_config: dict with host, port, name, user, password, sslmode
-        - is_deployed: True if running in a deployed environment (not local/test)
+        A callable that creates new database connections.
     """
-    global _DB_CONFIG, _IS_DEPLOYED  # noqa: PLW0603 - module-level config cache
 
-    if _DB_CONFIG is not None:
-        return _DB_CONFIG, _IS_DEPLOYED
-
-    # Check for explicit local/test bypass marker
-    # Only explicit 'local' or 'test' values enable bypass; unset or any other
-    # value means deployed mode (fail-closed).
-    environment = os.environ.get('ENVIRONMENT', '').lower()
-    is_deployed = environment not in ('local', 'test')
-
-    db_config = {
-        'host': os.environ.get('DB_HOST', ''),
-        'port': os.environ.get('DB_PORT', '5432'),
-        'name': os.environ.get('DB_NAME', ''),
-        'user': os.environ.get('DB_USER', ''),
-        'password': os.environ.get('DB_PASSWORD', ''),
-        'sslmode': os.environ.get('DB_SSL_MODE', 'require'),
-    }
-
-    _DB_CONFIG = db_config
-    _IS_DEPLOYED = is_deployed
-    return db_config, is_deployed
-
-
-def _get_db_connection_factory() -> DatabaseConnectionFactory:
-    """Create a database connection factory from resolved configuration."""
-    db_config, is_deployed = _resolve_config()
-
+    @with_db_retry(max_attempts=3, base_delay=1.0, max_delay=5.0)
     def factory() -> psycopg2.extensions.connection:
-        if is_deployed:
-            # In deployed environments, all config must be present
-            missing = [k for k, v in db_config.items() if not v and k != 'port']
-            if missing:
-                raise RuntimeError(
-                    f'Missing database configuration in deployed environment: {missing}'
-                )
         return psycopg2.connect(
-            host=db_config['host'],
-            port=int(db_config['port']),
-            database=db_config['name'],
-            user=db_config['user'],
-            password=db_config['password'],
-            sslmode=db_config['sslmode'],
+            host=db_config.host,
+            port=db_config.port,
+            database=db_config.name,
+            user=db_config.user,
+            password=db_config.password,
+            sslmode=db_config.sslmode,
         )
 
     return factory
 
 
-# Initialize lazily to allow test patching
-_connection_factory: DatabaseConnectionFactory | None = None
+def _get_user_by_invitation_code(
+    factory: DatabaseConnectionFactory,
+    invitation_code: str,
+) -> tuple[str, str, str, str | None, datetime | None] | None:
+    """Look up user by invitation code.
+
+    Args:
+        factory: Database connection factory.
+        invitation_code: Invitation code to look up.
+
+    Returns:
+        Tuple of (user_id, company_id, email, invitation_code,
+        invitation_expires_at) or None if not found.
+    """
+    conn = factory()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT u.id, u.company_id, u.email, u.invitation_code, u.invitation_expires_at
+                FROM users u
+                WHERE u.invitation_code = %s
+                """,
+                (invitation_code,),
+            )
+            row = cur.fetchone()
+            if row:
+                return row  # type: ignore[return-value]
+            return None
+    finally:
+        conn.close()
 
 
-def get_db_connection_factory() -> DatabaseConnectionFactory:
-    """Get or create the database connection factory."""
-    global _connection_factory  # noqa: PLW0603 - module-level singleton
-    if _connection_factory is None:
-        _connection_factory = _get_db_connection_factory()
-    return _connection_factory
+def _is_invitation_valid(
+    user_email: str,
+    db_invitation_code: str,
+    expires_at: datetime | None,
+    email: str,
+    request_invitation_code: str,
+) -> bool:
+    """Check if invitation code is valid for the given email.
+
+    Args:
+        user_email: Email from database.
+        db_invitation_code: Invitation code from database.
+        expires_at: Expiration timestamp.
+        email: Email from sign-up request.
+        request_invitation_code: Invitation code from sign-up request.
+
+    Returns:
+        True if valid, False otherwise.
+    """
+    if db_invitation_code != request_invitation_code:
+        return False
+    if expires_at and expires_at < datetime.now(UTC):
+        return False
+    return user_email.lower() == email.lower()
 
 
-# For backward compatibility and test patching
-def get_db_connection() -> psycopg2.extensions.connection:
-    """Create a database connection (legacy function for test compatibility)."""
-    return get_db_connection_factory()()
+def _validate_deployed_config() -> None:
+    """Validate DB config for deployed environments.
+
+    Raises:
+        RuntimeError: If required configuration is missing.
+    """
+    missing = []
+    if not os.environ.get('DB_HOST'):
+        missing.append('DB_HOST')
+    if not os.environ.get('DB_NAME'):
+        missing.append('DB_NAME')
+    if not os.environ.get('DB_USER'):
+        missing.append('DB_USER')
+    if not os.environ.get('DB_PASSWORD'):
+        missing.append('DB_PASSWORD')
+    if missing:
+        raise RuntimeError(f'Missing database configuration in deployed environment: {missing}')
+
+
+def _check_local_bypass() -> bool:
+    """Check if local/test mode should bypass DB operations.
+
+    Returns:
+        True if bypass should occur (no DB config), False otherwise.
+    """
+    has_db_config = all(
+        [
+            os.environ.get('DB_HOST'),
+            os.environ.get('DB_NAME'),
+            os.environ.get('DB_USER'),
+            os.environ.get('DB_PASSWORD'),
+        ]
+    )
+    return not has_db_config
 
 
 def validate_invitation_code(
     email: str,
     invitation_code: str,
-    connection_factory: DatabaseConnectionFactory | None = None,
+    factory: DatabaseConnectionFactory,
+    is_deployed: bool,
 ) -> tuple[bool, str | None]:
     """Validate the invitation code against the database.
 
     Args:
-        email: User's email address
-        invitation_code: Invitation code to validate
-        connection_factory: Optional factory for testing (uses module default if None)
+        email: User's email address.
+        invitation_code: Invitation code to validate.
+        factory: Database connection factory.
+        is_deployed: Whether running in deployed environment.
 
     Returns:
-        tuple: (is_valid, company_id) - company_id is returned if valid for linking
+        Tuple of (is_valid, company_id) - company_id is returned if valid for linking.
     """
-    factory = connection_factory or get_db_connection_factory()
-    db_config, is_deployed = _resolve_config()
-
-    # In deployed environments, missing config is a hard failure
+    # Validate DB config for deployed environments
     if is_deployed:
-        missing = [k for k, v in db_config.items() if not v and k != 'port']
-        if missing:
-            raise RuntimeError(f'Missing database configuration in deployed environment: {missing}')
+        _validate_deployed_config()
 
     # In local/test mode without DB config, allow for testing (explicit bypass)
-    if not is_deployed and not all(
-        [db_config['host'], db_config['name'], db_config['user'], db_config['password']]
-    ):
+    if not is_deployed and _check_local_bypass():
         return True, None
 
-    is_valid = False
-    company_id: str | None = None
-
     try:
-        conn = factory()
-        try:
-            with conn.cursor() as cur:
-                # Find user by invitation code
-                cur.execute(
-                    """
-                    SELECT u.id, u.company_id, u.email, u.invitation_code, u.invitation_expires_at
-                    FROM users u
-                    WHERE u.invitation_code = %s
-                    """,
-                    (invitation_code,),
-                )
-                row = cur.fetchone()
-                if row:
-                    _user_id, company_id, user_email, code, expires_at = row
-
-                    # Check if code matches, not expired, and email matches
-                    if (
-                        code == invitation_code
-                        and not (expires_at and expires_at < datetime.now(UTC))
-                        and user_email.lower() == email.lower()
-                    ):
-                        is_valid = True
-        finally:
-            conn.close()
+        row = _get_user_by_invitation_code(factory, invitation_code)
     except psycopg2.Error as e:
         # Fail closed - reject if we can't validate
         print(f'Database error during invitation validation: {e}')
         if is_deployed:
             raise RuntimeError(f'Database error during invitation validation: {e}') from e
-        is_valid = False
+        return False, None
 
-    return is_valid, str(company_id) if is_valid and company_id else None
+    if not row:
+        return False, None
+
+    _user_id, company_id, user_email, code, expires_at = row
+
+    # Check if code matches, not expired, and email matches
+    if not _is_invitation_valid(user_email, code, expires_at, email, invitation_code):
+        return False, None
+    return True, str(company_id) if company_id else None
 
 
-def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+def _handle_admin_sign_up(email: str, event: dict[str, Any]) -> dict[str, Any]:
+    """Handle admin-created user sign-up.
+
+    Args:
+        email: User's email address.
+        event: Cognito event.
+
+    Returns:
+        Modified event with auto-confirmation enabled.
+    """
+    print(f'Admin-created user sign-up for email: {email}')
+    response = event.setdefault('response', {})
+    response['autoConfirmUser'] = True  # Admin users are auto-confirmed
+    response['autoVerifyEmail'] = True
+    return event
+
+
+def _handle_self_service_sign_up(
+    email: str,
+    invitation_code: str | None,
+    factory: DatabaseConnectionFactory,
+    is_deployed: bool,
+    event: dict[str, Any],
+) -> dict[str, Any]:
+    """Handle self-service sign-up with invitation validation.
+
+    Args:
+        email: User's email address.
+        invitation_code: Invitation code from request.
+        factory: Database connection factory.
+        is_deployed: Whether running in deployed environment.
+        event: Cognito event.
+
+    Returns:
+        Modified event.
+
+    Raises:
+        InvitationValidationError: If invitation code is missing or invalid.
+    """
+    if not invitation_code:
+        print(f'No invitation code provided for email: {email}')
+        raise InvitationValidationError('Invalid or missing invitation code')
+
+    # Validate invitation code
+    is_valid, company_id = validate_invitation_code(email, invitation_code, factory, is_deployed)
+
+    if not is_valid:
+        print(f'Invalid invitation code for email: {email}')
+        raise InvitationValidationError('Invalid or expired invitation code')
+
+    print(f'Invitation code validated for email: {email}, company_id: {company_id}')
+
+    # Store company_id in user attributes for post-confirmation
+    response = event.setdefault('response', {})
+    response['autoConfirmUser'] = False  # Require email verification
+    response['autoVerifyEmail'] = True
+
+    return event
+
+
+def _handle_unknown_trigger(trigger_source: str, email: str) -> None:
+    """Handle unknown trigger source (fail-closed).
+
+    Args:
+        trigger_source: The trigger source.
+        email: User's email address.
+
+    Raises:
+        InvitationValidationError: Always raised for unknown sources.
+    """
+    print(f'Unknown trigger source: {trigger_source} for email: {email}')
+    raise InvitationValidationError(f'Unsupported sign-up method: {trigger_source}')
+
+
+def _resolve_config() -> tuple[DatabaseConfig, DeploymentConfig]:
+    """Resolve database and deployment configuration from environment.
+
+    Returns:
+        Tuple of (DatabaseConfig, DeploymentConfig).
+    """
+    db_config = DatabaseConfig.from_env()
+    deploy_config = DeploymentConfig.from_env()
+    if deploy_config.is_deployed:
+        db_config.validate_for_deployed()
+    return db_config, deploy_config
+
+
+def _extract_email_and_invitation_code(
+    event: dict[str, Any],
+) -> tuple[str | None, str | None]:
+    """Extract email and invitation code from Cognito event.
+
+    Args:
+        event: Cognito event.
+
+    Returns:
+        Tuple of (email, invitation_code).
+    """
+    request = event.get('request', {})
+    user_attributes = request.get('userAttributes', {})
+    validation_data = request.get('validationData', {})
+
+    email = user_attributes.get('email') or user_attributes.get('custom:email')
+    invitation_code = (
+        user_attributes.get('custom:invitation_code')
+        or validation_data.get('invitation_code')
+        or user_attributes.get('invitation_code')
+    )
+    return email, invitation_code
+
+
+def _create_connection_factory(
+    factory: DatabaseConnectionFactory | None,
+    db_config: DatabaseConfig,
+) -> DatabaseConnectionFactory:
+    """Create connection factory if not provided.
+
+    Args:
+        factory: Optional database connection factory (for testing).
+        db_config: Database configuration.
+
+    Returns:
+        Database connection factory.
+    """
+    return factory or create_connection_factory(db_config)
+
+
+def handler(
+    event: dict[str, Any],
+    context: Any,
+    factory: DatabaseConnectionFactory | None = None,
+) -> dict[str, Any]:
     """Cognito Pre-sign-up Lambda trigger handler.
 
     Expected event structure:
@@ -233,58 +381,36 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             "autoVerifyPhone": false
         }
     }
+
+    Args:
+        event: Cognito event.
+        context: Lambda context.
+        factory: Optional database connection factory (for testing).
+
+    Returns:
+        Modified event.
     """
     print(f'Pre-sign-up event: {json.dumps(event, default=str)}')
 
-    trigger_source = event.get('triggerSource', '')
-    request = event.get('request', {})
-    user_attributes = request.get('userAttributes', {})
-    validation_data = request.get('validationData', {})
-
-    # Get email and invitation code from either userAttributes or validationData
-    email = user_attributes.get('email') or user_attributes.get('custom:email')
-    invitation_code = (
-        user_attributes.get('custom:invitation_code')
-        or validation_data.get('invitation_code')
-        or user_attributes.get('invitation_code')
-    )
+    db_config, deploy_config = _resolve_config()
+    connection_factory = _create_connection_factory(factory, db_config)
+    email, invitation_code = _extract_email_and_invitation_code(event)
 
     if not email:
         print('No email in sign-up request')
-        # Let Cognito handle missing email
         return event
+
+    trigger_source = event.get('triggerSource', '')
 
     # Handle per trigger source
     if trigger_source in ADMIN_TRIGGER_SOURCES:
-        # Administrator-created users bypass invitation validation
-        print(f'Admin-created user sign-up for email: {email} (trigger: {trigger_source})')
-        response = event.setdefault('response', {})
-        response['autoConfirmUser'] = True  # Admin users are auto-confirmed
-        response['autoVerifyEmail'] = True
-        return event
+        return _handle_admin_sign_up(email, event)
 
     if trigger_source in SELF_SERVICE_TRIGGER_SOURCES:
-        # Self-service sign-ups require a valid invitation code
-        if not invitation_code:
-            print(f'No invitation code provided for email: {email}')
-            raise InvitationValidationError('Invalid or missing invitation code')
-
-        # Validate invitation code
-        is_valid, company_id = validate_invitation_code(email, invitation_code)
-
-        if not is_valid:
-            print(f'Invalid invitation code for email: {email}')
-            raise InvitationValidationError('Invalid or expired invitation code')
-
-        print(f'Invitation code validated for email: {email}, company_id: {company_id}')
-
-        # Store company_id in user attributes for post-confirmation
-        response = event.setdefault('response', {})
-        response['autoConfirmUser'] = False  # Require email verification
-        response['autoVerifyEmail'] = True
-
-        return event
+        return _handle_self_service_sign_up(
+            email, invitation_code, connection_factory, deploy_config.is_deployed, event
+        )
 
     # Unknown trigger source - reject by default (fail-closed)
-    print(f'Unknown trigger source: {trigger_source} for email: {email}')
-    raise InvitationValidationError(f'Unsupported sign-up method: {trigger_source}')
+    _handle_unknown_trigger(trigger_source, email)
+    return event

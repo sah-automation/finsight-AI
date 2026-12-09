@@ -21,6 +21,8 @@ import os
 from typing import Any, Protocol
 
 import psycopg2
+from shared_config import DatabaseConfig, DeploymentConfig
+from shared_config.retry import with_db_retry
 
 
 class DatabaseConnectionFactory(Protocol):
@@ -29,90 +31,221 @@ class DatabaseConnectionFactory(Protocol):
     def __call__(self) -> psycopg2.extensions.connection: ...
 
 
-# Module-level configuration (populated by _resolve_config)
-_DB_CONFIG: dict[str, str] | None = None
-_IS_DEPLOYED: bool = False
+def create_connection_factory(db_config: DatabaseConfig) -> DatabaseConnectionFactory:
+    """Create a database connection factory from configuration.
 
-
-def _resolve_config() -> tuple[dict[str, str], bool]:
-    """Resolve database configuration and deployment mode.
+    Args:
+        db_config: Database configuration.
 
     Returns:
-        tuple: (db_config, is_deployed)
-        - db_config: dict with host, port, name, user, password, sslmode
-        - is_deployed: True if running in a deployed environment (not local/test)
+        A callable that creates new database connections.
     """
-    global _DB_CONFIG, _IS_DEPLOYED  # noqa: PLW0603 - module-level config cache
 
-    if _DB_CONFIG is not None:
-        return _DB_CONFIG, _IS_DEPLOYED
-
-    # Check for explicit local/test bypass marker
-    # Only explicit 'local' or 'test' values enable bypass; unset or any other
-    # value means deployed mode (fail-closed).
-    environment = os.environ.get('ENVIRONMENT', '').lower()
-    is_deployed = environment not in ('local', 'test')
-
-    db_config = {
-        'host': os.environ.get('DB_HOST', ''),
-        'port': os.environ.get('DB_PORT', '5432'),
-        'name': os.environ.get('DB_NAME', ''),
-        'user': os.environ.get('DB_USER', ''),
-        'password': os.environ.get('DB_PASSWORD', ''),
-        'sslmode': os.environ.get('DB_SSL_MODE', 'require'),
-    }
-
-    _DB_CONFIG = db_config
-    _IS_DEPLOYED = is_deployed
-    return db_config, is_deployed
-
-
-def _get_db_connection_factory() -> DatabaseConnectionFactory:
-    """Create a database connection factory from resolved configuration."""
-    db_config, is_deployed = _resolve_config()
-
+    @with_db_retry(max_attempts=3, base_delay=1.0, max_delay=5.0)
     def factory() -> psycopg2.extensions.connection:
-        if is_deployed:
-            # In deployed environments, all config must be present
-            missing = [k for k, v in db_config.items() if not v and k != 'port']
-            if missing:
-                raise RuntimeError(
-                    f'Missing database configuration in deployed environment: {missing}'
-                )
         return psycopg2.connect(
-            host=db_config['host'],
-            port=int(db_config['port']),
-            database=db_config['name'],
-            user=db_config['user'],
-            password=db_config['password'],
-            sslmode=db_config['sslmode'],
+            host=db_config.host,
+            port=db_config.port,
+            database=db_config.name,
+            user=db_config.user,
+            password=db_config.password,
+            sslmode=db_config.sslmode,
         )
 
     return factory
 
 
-# Initialize lazily to allow test patching
-_connection_factory: DatabaseConnectionFactory | None = None
+def _get_user_by_email(
+    factory: DatabaseConnectionFactory,
+    email: str,
+) -> tuple[str, str | None, str | None, str | None] | None:
+    """Look up user by email (case-insensitive).
+
+    Args:
+        factory: Database connection factory.
+        email: User's email address.
+
+    Returns:
+        Tuple of (user_id, company_id, identity_id, status) or None if not found.
+    """
+    conn = factory()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT u.id, u.company_id, u.identity_id, u.status
+                FROM users u
+                WHERE LOWER(u.email) = LOWER(%s)
+                """,
+                (email,),
+            )
+            row = cur.fetchone()
+            if row:
+                return row  # type: ignore[return-value]
+            return None
+    finally:
+        conn.close()
 
 
-def get_db_connection_factory() -> DatabaseConnectionFactory:
-    """Get or create the database connection factory."""
-    global _connection_factory  # noqa: PLW0603 - module-level singleton
-    if _connection_factory is None:
-        _connection_factory = _get_db_connection_factory()
-    return _connection_factory
+def _update_user_identity(
+    factory: DatabaseConnectionFactory,
+    user_id: str,
+    cognito_sub: str,
+) -> bool:
+    """Clear invitation code, link identity, and activate user.
+
+    Args:
+        factory: Database connection factory.
+        user_id: User's database ID.
+        cognito_sub: Cognito subject (sub claim).
+
+    Returns:
+        True if update succeeded, False otherwise.
+    """
+    conn = factory()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE users
+                SET invitation_code = NULL,
+                    invitation_expires_at = NULL,
+                    identity_id = %s,
+                    status = 'active',
+                    updated_at = now()
+                WHERE id = %s
+                """,
+                (cognito_sub, user_id),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+    finally:
+        conn.close()
 
 
-# For backward compatibility and test patching
-def get_db_connection() -> psycopg2.extensions.connection:
-    """Create a database connection (legacy function for test compatibility)."""
-    return get_db_connection_factory()()
+def _validate_deployed_config() -> None:
+    """Validate DB config for deployed environments.
+
+    Raises:
+        RuntimeError: If required configuration is missing.
+    """
+    missing = []
+    if not os.environ.get('DB_HOST'):
+        missing.append('DB_HOST')
+    if not os.environ.get('DB_NAME'):
+        missing.append('DB_NAME')
+    if not os.environ.get('DB_USER'):
+        missing.append('DB_USER')
+    if not os.environ.get('DB_PASSWORD'):
+        missing.append('DB_PASSWORD')
+    if missing:
+        raise RuntimeError(f'Missing database configuration in deployed environment: {missing}')
+
+
+def _check_local_bypass() -> bool:
+    """Check if local/test mode should bypass DB operations.
+
+    Returns:
+        True if bypass should occur (no DB config), False otherwise.
+    """
+    has_db_config = all(
+        [
+            os.environ.get('DB_HOST'),
+            os.environ.get('DB_NAME'),
+            os.environ.get('DB_USER'),
+            os.environ.get('DB_PASSWORD'),
+        ]
+    )
+    return not has_db_config
+
+
+def _validate_config_and_bypass(is_deployed: bool) -> bool:
+    """Validate config for deployed environments or check local bypass.
+
+    Args:
+        is_deployed: Whether running in deployed environment.
+
+    Returns:
+        True if should bypass (local mode without DB config), False otherwise.
+    """
+    if is_deployed:
+        _validate_deployed_config()
+        return False
+    return _check_local_bypass()
+
+
+def _find_user_or_return_false(
+    factory: DatabaseConnectionFactory,
+    email: str,
+) -> tuple[str, str | None, str | None] | None:
+    """Find user by email or return None.
+
+    Args:
+        factory: Database connection factory.
+        email: User's email address.
+
+    Returns:
+        Tuple of (user_id, company_id, existing_identity_id) or None if not found.
+    """
+    row = _get_user_by_email(factory, email)
+    if not row:
+        print(f'User not found for email: {email}')
+        return None
+    return row
+
+
+def _check_identity_link(
+    existing_identity_id: str | None,
+    cognito_sub: str,
+    user_id: str,
+    company_id: str | None,
+) -> tuple[bool, str | None] | None:
+    """Check if identity link is valid (idempotent or new).
+
+    Args:
+        existing_identity_id: Existing identity ID from database.
+        cognito_sub: Cognito subject to link.
+        user_id: User's database ID.
+        company_id: Company ID.
+
+    Returns:
+        Tuple of (should_skip, company_id) if should skip, None otherwise.
+    """
+    if existing_identity_id and existing_identity_id != cognito_sub:
+        print(
+            f'User {user_id} already linked to different identity '
+            f'({existing_identity_id}), not overwriting with {cognito_sub}'
+        )
+        return False, str(company_id) if company_id else None
+    return None
+
+
+def _execute_identity_link(
+    factory: DatabaseConnectionFactory,
+    user_id: str,
+    cognito_sub: str,
+) -> bool:
+    """Execute the identity link update.
+
+    Args:
+        factory: Database connection factory.
+        user_id: User's database ID.
+        cognito_sub: Cognito subject.
+
+    Returns:
+        True if update succeeded.
+    """
+    success = _update_user_identity(factory, user_id, cognito_sub)
+    if success:
+        print(f'User {user_id} linked to Cognito identity {cognito_sub} and activated')
+    return success
 
 
 def clear_invitation_code_and_activate(
     email: str,
     cognito_sub: str,
-    connection_factory: DatabaseConnectionFactory | None = None,
+    factory: DatabaseConnectionFactory,
+    is_deployed: bool,
 ) -> tuple[bool, str | None]:
     """Clear invitation code, link Cognito identity, and set user ACTIVE.
 
@@ -120,83 +253,216 @@ def clear_invitation_code_and_activate(
     Never overwrites a different existing identity_id.
 
     Args:
-        email: User's email address
-        cognito_sub: Cognito subject (sub claim) - authoritative identifier
-        connection_factory: Optional factory for testing (uses module default if None)
+        email: User's email address.
+        cognito_sub: Cognito subject (sub claim) - authoritative identifier.
+        factory: Database connection factory.
+        is_deployed: Whether running in deployed environment.
 
     Returns:
-        tuple: (success, company_id)
+        Tuple of (success, company_id).
     """
-    factory = connection_factory or get_db_connection_factory()
-    db_config, is_deployed = _resolve_config()
-
-    # In deployed environments, missing config is a hard failure
-    if is_deployed:
-        missing = [k for k, v in db_config.items() if not v and k != 'port']
-        if missing:
-            raise RuntimeError(f'Missing database configuration in deployed environment: {missing}')
-
-    # In local/test mode without DB config, allow for testing (explicit bypass)
-    if not is_deployed and not all(
-        [db_config['host'], db_config['name'], db_config['user'], db_config['password']]
-    ):
+    # Validate DB config for deployed environments or check local bypass
+    if _validate_config_and_bypass(is_deployed):
         return True, None
 
     try:
-        conn = factory()
-        try:
-            with conn.cursor() as cur:
-                # Find user by email (case-insensitive)
-                cur.execute(
-                    """
-                    SELECT u.id, u.company_id, u.email, u.identity_id, u.status
-                    FROM users u
-                    WHERE LOWER(u.email) = LOWER(%s)
-                    """,
-                    (email,),
-                )
-                row = cur.fetchone()
-                if not row:
-                    print(f'User not found for email: {email}')
-                    return False, None
+        user_data = _find_user_or_return_false(factory, email)
+        if user_data is None:
+            return False, None
 
-                user_id, company_id, _user_email, existing_identity_id, _status = row
+        user_id, company_id, existing_identity_id, _status = user_data
 
-                # Idempotent check: only update if identity_id is NULL or matches
-                if existing_identity_id and existing_identity_id != cognito_sub:
-                    print(
-                        f'User {user_id} already linked to different identity '
-                        f'({existing_identity_id}), not overwriting with {cognito_sub}'
-                    )
-                    return False, str(company_id) if company_id else None
+        # Idempotent check: only update if identity_id is NULL or matches
+        identity_check = _check_identity_link(
+            existing_identity_id, cognito_sub, user_id, company_id
+        )
+        if identity_check is not None:
+            return identity_check
 
-                # Clear invitation code and expiry, link identity, set active
-                cur.execute(
-                    """
-                    UPDATE users
-                    SET invitation_code = NULL,
-                        invitation_expires_at = NULL,
-                        identity_id = %s,
-                        status = 'active',
-                        updated_at = now()
-                    WHERE id = %s
-                    """,
-                    (cognito_sub, user_id),
-                )
+        # Clear invitation code and expiry, link identity, set active
+        success = _execute_identity_link(factory, user_id, cognito_sub)
 
-                conn.commit()
-                print(f'User {user_id} linked to Cognito identity {cognito_sub} and activated')
-                return True, str(company_id) if company_id else None
-        finally:
-            conn.close()
+        return success, str(company_id) if company_id else None
     except psycopg2.Error as e:
         print(f'Database error during post-confirmation: {e}')
         if is_deployed:
             raise RuntimeError(f'Database error during post-confirmation: {e}') from e
+        # In local mode with DB config, fail open on database errors
         return False, None
 
 
-def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+def _get_email_from_event(event: dict[str, Any]) -> str | None:
+    """Extract email from Cognito event.
+
+    Args:
+        event: Cognito event.
+
+    Returns:
+        Email address or None if not present.
+    """
+    request = event.get('request', {})
+    user_attributes = request.get('userAttributes', {})
+    return user_attributes.get('email')
+
+
+def _get_cognito_sub_from_event(event: dict[str, Any]) -> str | None:
+    """Extract Cognito sub from Cognito event.
+
+    Args:
+        event: Cognito event.
+
+    Returns:
+        Cognito sub or None if not present.
+    """
+    request = event.get('request', {})
+    user_attributes = request.get('userAttributes', {})
+    return user_attributes.get('sub') or event.get('userName')
+
+
+def _validate_required_field(
+    value: str | None,
+    field_name: str,
+    is_deployed: bool,
+) -> str:
+    """Validate a required field, raising in deployed mode or returning empty string in local mode.
+
+    Args:
+        value: Field value.
+        field_name: Field name for error message.
+        is_deployed: Whether running in deployed environment.
+
+    Returns:
+        The value if present, empty string in local mode.
+
+    Raises:
+        RuntimeError: If value is missing in deployed environment.
+    """
+    if not value:
+        print(f'No {field_name} in post-confirmation event')
+        if is_deployed:
+            raise RuntimeError(f'Missing {field_name} in post-confirmation event')
+        return ''
+    return value
+
+
+def _validate_event_has_email_and_sub(
+    event: dict[str, Any],
+    is_deployed: bool,
+) -> tuple[str, str]:
+    """Extract and validate email and Cognito sub from event.
+
+    Args:
+        event: Cognito event.
+        is_deployed: Whether running in deployed environment.
+
+    Returns:
+        Tuple of (email, cognito_sub).
+
+    Raises:
+        RuntimeError: If email or sub is missing in deployed environment.
+    """
+    email = _get_email_from_event(event)
+    cognito_sub = _get_cognito_sub_from_event(event)
+
+    email = _validate_required_field(email, 'email', is_deployed)
+    cognito_sub = _validate_required_field(cognito_sub, 'Cognito sub', is_deployed)
+
+    return email, cognito_sub
+
+
+def _handle_link_failure(
+    email: str,
+    success: bool,
+    is_deployed: bool,
+) -> None:
+    """Handle the result of identity linking.
+
+    Args:
+        email: User's email address.
+        success: Whether linking succeeded.
+        is_deployed: Whether running in deployed environment.
+
+    Raises:
+        RuntimeError: If linking failed in deployed environment.
+    """
+    if not success:
+        print(f'Failed to clear invitation code and activate user: {email}')
+        if is_deployed:
+            raise RuntimeError(f'Failed to link identity for user: {email}')
+    else:
+        print(f'User {email} activated and linked to Cognito identity')
+
+
+def _resolve_config() -> tuple[DatabaseConfig, DeploymentConfig]:
+    """Resolve database and deployment configuration from environment.
+
+    Returns:
+        Tuple of (DatabaseConfig, DeploymentConfig).
+    """
+    db_config = DatabaseConfig.from_env()
+    deploy_config = DeploymentConfig.from_env()
+    if deploy_config.is_deployed:
+        db_config.validate_for_deployed()
+    return db_config, deploy_config
+
+
+def _create_connection_factory(
+    factory: DatabaseConnectionFactory | None,
+    db_config: DatabaseConfig,
+) -> DatabaseConnectionFactory:
+    """Create connection factory if not provided.
+
+    Args:
+        factory: Optional database connection factory (for testing).
+        db_config: Database configuration.
+
+    Returns:
+        Database connection factory.
+    """
+    return factory or create_connection_factory(db_config)
+
+
+def _extract_email_and_sub(
+    event: dict[str, Any],
+    is_deployed: bool,
+) -> tuple[str, str]:
+    """Extract email and Cognito sub from event.
+
+    Args:
+        event: Cognito event.
+        is_deployed: Whether running in deployed environment.
+
+    Returns:
+        Tuple of (email, cognito_sub).
+    """
+    return _validate_event_has_email_and_sub(event, is_deployed)
+
+
+def _process_user_activation(
+    email: str,
+    cognito_sub: str,
+    connection_factory: DatabaseConnectionFactory,
+    is_deployed: bool,
+) -> tuple[bool, str | None]:
+    """Process user activation: clear invitation code and link identity.
+
+    Args:
+        email: User's email address.
+        cognito_sub: Cognito subject.
+        connection_factory: Database connection factory.
+        is_deployed: Whether running in deployed environment.
+
+    Returns:
+        Tuple of (success, company_id).
+    """
+    return clear_invitation_code_and_activate(email, cognito_sub, connection_factory, is_deployed)
+
+
+def handler(
+    event: dict[str, Any],
+    context: Any,
+    factory: DatabaseConnectionFactory | None = None,
+) -> dict[str, Any]:
     """Cognito Post-confirmation Lambda trigger handler.
 
     Expected event structure:
@@ -219,41 +485,31 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         },
         "response": {}
     }
+
+    Args:
+        event: Cognito event.
+        context: Lambda context.
+        factory: Optional database connection factory (for testing).
+
+    Returns:
+        The event (unchanged).
     """
     print(f'Post-confirmation event: {json.dumps(event, default=str)}')
 
-    request = event.get('request', {})
-    user_attributes = request.get('userAttributes', {})
+    db_config, deploy_config = _resolve_config()
+    connection_factory = _create_connection_factory(factory, db_config)
+    email, cognito_sub = _extract_email_and_sub(event, deploy_config.is_deployed)
 
-    # Get email and Cognito sub (authoritative subject)
-    email = user_attributes.get('email')
-    cognito_sub = user_attributes.get('sub') or event.get('userName')
-
-    if not email:
-        print('No email in post-confirmation event')
-        # Fail closed in deployed environments
-        _, is_deployed = _resolve_config()
-        if is_deployed:
-            raise RuntimeError('Missing email in post-confirmation event')
-        return event
-
-    if not cognito_sub:
-        print('No Cognito sub in post-confirmation event')
-        _, is_deployed = _resolve_config()
-        if is_deployed:
-            raise RuntimeError('Missing Cognito sub in post-confirmation event')
+    # If missing required fields in local mode, return early
+    if not email or not cognito_sub:
         return event
 
     # Clear invitation code and activate user
-    success, _company_id = clear_invitation_code_and_activate(email, cognito_sub)
+    success, _company_id = _process_user_activation(
+        email, cognito_sub, connection_factory, deploy_config.is_deployed
+    )
 
-    if not success:
-        print(f'Failed to clear invitation code and activate user: {email}')
-        # In deployed environments, this is a hard failure
-        _, is_deployed = _resolve_config()
-        if is_deployed:
-            raise RuntimeError(f'Failed to link identity for user: {email}')
-    else:
-        print(f'User {email} activated and linked to Cognito identity {cognito_sub}')
+    # Handle result
+    _handle_link_failure(email, success, deploy_config.is_deployed)
 
     return event

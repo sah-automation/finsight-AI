@@ -195,8 +195,11 @@ def test_post_confirmation_lambda_has_layer_and_env() -> None:
     assert role_arn is not None, 'PostConfirmationLambda missing Role'
 
 
-def test_auth_trigger_roles_have_cognito_and_logs_permissions() -> None:
-    """Both auth trigger roles have Cognito and CloudWatch Logs permissions."""
+def test_auth_trigger_roles_have_only_logs_permissions() -> None:
+    """Both auth trigger roles have only CloudWatch Logs permissions (least privilege).
+
+    The handlers make zero Cognito API calls, so they should not have Cognito permissions.
+    """
     template = _template('prod')
 
     roles = template.find_resources('AWS::IAM::Role')
@@ -227,7 +230,7 @@ def test_auth_trigger_roles_have_cognito_and_logs_permissions() -> None:
                 if any('logs:' in action for action in actions):
                     has_logs = True
 
-        assert has_cognito, f'{logical_id} missing Cognito permissions'
+        assert not has_cognito, f'{logical_id} should not have Cognito permissions'
         assert has_logs, f'{logical_id} missing CloudWatch Logs permissions'
 
 
