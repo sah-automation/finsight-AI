@@ -1,7 +1,7 @@
 # ruff: noqa: BLE001, PLC0415, PLR0911, PLR0912, PLR0913, PLR0915, PLR0917, PLR2004, RET504, SIM102, SIM110, TRY201, TRY300, TRY301, E501, S110, S112, N815, B004, B007, B023, B025, B904, PGH004, E402, F404, I001, ANN401, F403, F405, F821
 from __future__ import annotations
 
-from typing import Any
+from fastapi import Request  # noqa: TC002 - FastAPI resolves the runtime annotation
 from ._current_user_0 import *
 from ._current_user_1 import *
 
@@ -72,12 +72,12 @@ _root_endpoint_routers = (
 for _r in _root_endpoint_routers:
 
     @_r.get('', operation_id='current_user_root_' + _r.prefix.strip('/'))
-    async def _get_root(context: Any = None) -> CurrentUser:
-        return await _handle(context=context)  # type: ignore[no-any-return]
+    async def _get_root(request: Request) -> CurrentUser:
+        return await _handle(context=_identity_context_from_request(request))  # type: ignore[no-any-return]
 
     @_r.get('/', operation_id='current_user_slash_' + _r.prefix.strip('/'))
-    async def _get_slash(context: Any = None) -> CurrentUser:
-        return await _handle(context=context)  # type: ignore[no-any-return]
+    async def _get_slash(request: Request) -> CurrentUser:
+        return await _handle(context=_identity_context_from_request(request))  # type: ignore[no-any-return]
 
 
 # router_users_me only gets the /me endpoint (not root) to avoid conflict
@@ -85,8 +85,8 @@ for _r in _root_endpoint_routers:
 for _r in (router_users_me, router_user_me, router_auth_me):
 
     @_r.get('/me', operation_id='current_user_nested_me_' + _r.prefix.strip('/'))
-    async def _get_nested_me(context: Any = None) -> CurrentUser:
-        return await _handle(context=context)  # type: ignore[no-any-return]
+    async def _get_nested_me(request: Request) -> CurrentUser:
+        return await _handle(context=_identity_context_from_request(request))  # type: ignore[no-any-return]
 
 
 __all__ = [

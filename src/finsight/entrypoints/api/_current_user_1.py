@@ -1,10 +1,26 @@
 # ruff: noqa: PLR0912, PLR0915, I001, F403, F405
 from __future__ import annotations
 from typing import Any
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from ._current_user_0 import *
 from ._current_user_profile import _profile_fields
+from finsight.entrypoints.api.correlation_identity import extract_identity
 import finsight.composition.container as container_mod
+
+
+def _identity_context_from_request(request: Request) -> dict[str, str]:
+    """Build the handler context from the identity the middleware verified.
+
+    ``extract_identity`` already normalises blank and literal ``null`` /
+    ``none`` values to ``None`` and lets verified state/claims win over
+    client-supplied identity headers, so only present values are passed on.
+    """
+    company_id, user_id, role = extract_identity(request)
+    return {
+        key: str(value)
+        for key, value in (('company_id', company_id), ('user_id', user_id), ('role', role))
+        if value is not None
+    }
 
 
 async def _resolve_identity_bootstrap(identity_id: str | None) -> Any:
@@ -234,6 +250,7 @@ __all__ = [
     'EXTRA_ROUTERS',
     '_handle',
     '_http_current_user',
+    '_identity_context_from_request',
     'router',
     'router_auth_me',
     'router_current_user',
