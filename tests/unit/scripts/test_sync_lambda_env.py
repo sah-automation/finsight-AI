@@ -192,8 +192,8 @@ class TestMergeEnv:
 class TestAuthTriggerEnvVars:
     """Building the secret-backed environment variables for auth triggers."""
 
-    def test_auth_trigger_env_vars_extracts_password(self) -> None:
-        """DB_PASSWORD is extracted from the Neon URL."""
+    def test_auth_trigger_env_vars_decomposes_connection_string(self) -> None:
+        """Every DB_* variable is decomposed from the single Neon URL."""
 
         def fake_fetch(name: str, region: str) -> str:
             assert region == 'us-east-1'
@@ -205,7 +205,14 @@ class TestAuthTriggerEnvVars:
             fetch=fake_fetch, env='prod', region='us-east-1'
         )
 
-        assert env_vars == {'DB_PASSWORD': 'p@ss'}  # pragma: allowlist secret
+        assert env_vars == {
+            'DB_HOST': 'ep-xyz.neon.tech',
+            'DB_PORT': '5432',
+            'DB_NAME': 'finsight',
+            'DB_USER': 'user',
+            'DB_PASSWORD': 'p@ss',  # pragma: allowlist secret
+            'DB_SSL_MODE': 'require',
+        }
 
     def test_auth_trigger_env_vars_missing_param_fails_loudly(self) -> None:
         """A missing parameter must abort the sync."""

@@ -16,7 +16,6 @@ Never overwrites a different existing identity link.
 
 from __future__ import annotations
 
-import json
 import os
 from typing import Any, Protocol
 
@@ -58,33 +57,58 @@ def create_connection_factory(db_config: DatabaseConfig) -> DatabaseConnectionFa
 def _get_user_by_email(
     factory: DatabaseConnectionFactory,
     email: str,
+    company_id: str | None = None,
 ) -> tuple[str, str | None, str | None, str | None] | None:
-    """Look up user by email (case-insensitive).
+    """Look up a user by email (case-insensitive), optionally scoped to a company.
+
+    Exactly one row must match: an email is only unique per company, so an
+    unscoped lookup that returns several companies is ambiguous and must fail
+    closed rather than link the wrong company's record.
 
     Args:
         factory: Database connection factory.
         email: User's email address.
+        company_id: Optional company id from the trigger event's custom attribute.
 
     Returns:
         Tuple of (user_id, company_id, identity_id, status) or None if not found.
+
+    Raises:
+        RuntimeError: If more than one user row matches.
     """
     conn = factory()
     try:
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT u.id, u.company_id, u.identity_id, u.status
-                FROM users u
-                WHERE LOWER(u.email) = LOWER(%s)
-                """,
-                (email,),
-            )
-            row = cur.fetchone()
-            if row:
-                return row  # type: ignore[return-value]
-            return None
+            if company_id:
+                cur.execute(
+                    """
+                    SELECT u.id, u.company_id, u.identity_id, u.status
+                    FROM users u
+                    WHERE LOWER(u.email) = LOWER(%s) AND u.company_id = %s
+                    """,
+                    (email, company_id),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT u.id, u.company_id, u.identity_id, u.status
+                    FROM users u
+                    WHERE LOWER(u.email) = LOWER(%s)
+                    """,
+                    (email,),
+                )
+            rows = cur.fetchall()
     finally:
         conn.close()
+
+    if not rows:
+        return None
+    if len(rows) > 1:
+        raise RuntimeError(
+            'Ambiguous post-confirmation lookup: multiple users match '
+            f'email={email!r} company_id={company_id!r}'
+        )
+    return rows[0]  # type: ignore[return-value]
 
 
 def _update_user_identity(
@@ -177,19 +201,21 @@ def _validate_config_and_bypass(is_deployed: bool) -> bool:
 def _find_user_or_return_false(
     factory: DatabaseConnectionFactory,
     email: str,
+    company_id: str | None = None,
 ) -> tuple[str, str | None, str | None] | None:
     """Find user by email or return None.
 
     Args:
         factory: Database connection factory.
         email: User's email address.
+        company_id: Optional company id from the trigger event.
 
     Returns:
         Tuple of (user_id, company_id, existing_identity_id) or None if not found.
     """
-    row = _get_user_by_email(factory, email)
+    row = _get_user_by_email(factory, email, company_id)
     if not row:
-        print(f'User not found for email: {email}')
+        print('Post-confirmation lookup found no matching user')
         return None
     return row
 
@@ -197,7 +223,6 @@ def _find_user_or_return_false(
 def _check_identity_link(
     existing_identity_id: str | None,
     cognito_sub: str,
-    user_id: str,
     company_id: str | None,
 ) -> tuple[bool, str | None] | None:
     """Check if identity link is valid (idempotent or new).
@@ -205,7 +230,6 @@ def _check_identity_link(
     Args:
         existing_identity_id: Existing identity ID from database.
         cognito_sub: Cognito subject to link.
-        user_id: User's database ID.
         company_id: Company ID.
 
     Returns:
@@ -213,8 +237,8 @@ def _check_identity_link(
     """
     if existing_identity_id and existing_identity_id != cognito_sub:
         print(
-            f'User {user_id} already linked to different identity '
-            f'({existing_identity_id}), not overwriting with {cognito_sub}'
+            'Post-confirmation: existing identity link differs from the trigger sub; '
+            'not overwriting'
         )
         return False, str(company_id) if company_id else None
     return None
@@ -237,7 +261,7 @@ def _execute_identity_link(
     """
     success = _update_user_identity(factory, user_id, cognito_sub)
     if success:
-        print(f'User {user_id} linked to Cognito identity {cognito_sub} and activated')
+        print('Post-confirmation: user linked to Cognito identity and activated')
     return success
 
 
@@ -246,6 +270,7 @@ def clear_invitation_code_and_activate(
     cognito_sub: str,
     factory: DatabaseConnectionFactory,
     is_deployed: bool,
+    company_id: str | None = None,
 ) -> tuple[bool, str | None]:
     """Clear invitation code, link Cognito identity, and set user ACTIVE.
 
@@ -257,6 +282,8 @@ def clear_invitation_code_and_activate(
         cognito_sub: Cognito subject (sub claim) - authoritative identifier.
         factory: Database connection factory.
         is_deployed: Whether running in deployed environment.
+        company_id: Optional company id from the trigger event; scopes the lookup
+            so an email shared across companies cannot link the wrong row.
 
     Returns:
         Tuple of (success, company_id).
@@ -266,16 +293,14 @@ def clear_invitation_code_and_activate(
         return True, None
 
     try:
-        user_data = _find_user_or_return_false(factory, email)
+        user_data = _find_user_or_return_false(factory, email, company_id)
         if user_data is None:
             return False, None
 
         user_id, company_id, existing_identity_id, _status = user_data
 
         # Idempotent check: only update if identity_id is NULL or matches
-        identity_check = _check_identity_link(
-            existing_identity_id, cognito_sub, user_id, company_id
-        )
+        identity_check = _check_identity_link(existing_identity_id, cognito_sub, company_id)
         if identity_check is not None:
             return identity_check
 
@@ -305,8 +330,23 @@ def _get_email_from_event(event: dict[str, Any]) -> str | None:
     return user_attributes.get('email')
 
 
+def _get_company_id_from_event(event: dict[str, Any]) -> str | None:
+    """Extract the custom Company attribute from the event, if present.
+
+    The attribute is set when the user is created. It scopes the database
+    lookup so an email shared by two companies cannot link the wrong row.
+    """
+    request = event.get('request', {})
+    user_attributes = request.get('userAttributes') or {}
+    return user_attributes.get('custom:company_id') or user_attributes.get('company_id')
+
+
 def _get_cognito_sub_from_event(event: dict[str, Any]) -> str | None:
-    """Extract Cognito sub from Cognito event.
+    """Extract the Cognito subject from the event's user attributes.
+
+    ``event['userName']`` is the pool username, and this pool signs in by email,
+    so ``userName`` is an email address — never an identity. Only the ``sub``
+    attribute is authoritative.
 
     Args:
         event: Cognito event.
@@ -316,7 +356,7 @@ def _get_cognito_sub_from_event(event: dict[str, Any]) -> str | None:
     """
     request = event.get('request', {})
     user_attributes = request.get('userAttributes', {})
-    return user_attributes.get('sub') or event.get('userName')
+    return user_attributes.get('sub')
 
 
 def _validate_required_field(
@@ -371,14 +411,12 @@ def _validate_event_has_email_and_sub(
 
 
 def _handle_link_failure(
-    email: str,
     success: bool,
     is_deployed: bool,
 ) -> None:
     """Handle the result of identity linking.
 
     Args:
-        email: User's email address.
         success: Whether linking succeeded.
         is_deployed: Whether running in deployed environment.
 
@@ -386,11 +424,11 @@ def _handle_link_failure(
         RuntimeError: If linking failed in deployed environment.
     """
     if not success:
-        print(f'Failed to clear invitation code and activate user: {email}')
+        print('Post-confirmation: failed to clear invitation code and activate user')
         if is_deployed:
-            raise RuntimeError(f'Failed to link identity for user: {email}')
+            raise RuntimeError('Failed to link identity for post-confirmation user')
     else:
-        print(f'User {email} activated and linked to Cognito identity')
+        print('Post-confirmation: user activated and linked to Cognito identity')
 
 
 def _resolve_config() -> tuple[DatabaseConfig, DeploymentConfig]:
@@ -443,6 +481,7 @@ def _process_user_activation(
     cognito_sub: str,
     connection_factory: DatabaseConnectionFactory,
     is_deployed: bool,
+    company_id: str | None = None,
 ) -> tuple[bool, str | None]:
     """Process user activation: clear invitation code and link identity.
 
@@ -451,11 +490,14 @@ def _process_user_activation(
         cognito_sub: Cognito subject.
         connection_factory: Database connection factory.
         is_deployed: Whether running in deployed environment.
+        company_id: Optional company id from the trigger event.
 
     Returns:
         Tuple of (success, company_id).
     """
-    return clear_invitation_code_and_activate(email, cognito_sub, connection_factory, is_deployed)
+    return clear_invitation_code_and_activate(
+        email, cognito_sub, connection_factory, is_deployed, company_id
+    )
 
 
 def handler(
@@ -473,7 +515,7 @@ def handler(
                          | "PostConfirmation_ExternalProvider",
         "region": "us-east-1",
         "userPoolId": "us-east-1_xxxxxxxx",
-        "userName": "uuid (Cognito sub)",
+        "userName": "<pool username; this pool uses email>",
         "callerContext": {...},
         "request": {
             "userAttributes": {
@@ -494,11 +536,18 @@ def handler(
     Returns:
         The event (unchanged).
     """
-    print(f'Post-confirmation event: {json.dumps(event, default=str)}')
+    # Never log the full event: it contains the user's email address and other
+    # personal data. Log only non-sensitive routing fields.
+    print(
+        f'Post-confirmation trigger received: source={event.get("triggerSource", "")!r} '
+        f'hasEmail={bool(_get_email_from_event(event))!r} '
+        f'hasSub={bool(_get_cognito_sub_from_event(event))!r}'
+    )
 
     db_config, deploy_config = _resolve_config()
     connection_factory = _create_connection_factory(factory, db_config)
     email, cognito_sub = _extract_email_and_sub(event, deploy_config.is_deployed)
+    company_id = _get_company_id_from_event(event)
 
     # If missing required fields in local mode, return early
     if not email or not cognito_sub:
@@ -506,10 +555,10 @@ def handler(
 
     # Clear invitation code and activate user
     success, _company_id = _process_user_activation(
-        email, cognito_sub, connection_factory, deploy_config.is_deployed
+        email, cognito_sub, connection_factory, deploy_config.is_deployed, company_id
     )
 
     # Handle result
-    _handle_link_failure(email, success, deploy_config.is_deployed)
+    _handle_link_failure(success, deploy_config.is_deployed)
 
     return event

@@ -112,6 +112,11 @@ class FakeCursor:
             return row
         return None
 
+    def fetchall(self) -> list[tuple]:
+        rows = self._rows[self._index :]
+        self._index = len(self._rows)
+        return rows
+
 
 class TrackingFactory:
     """Factory that tracks the created connection."""
@@ -119,10 +124,12 @@ class TrackingFactory:
     def __init__(self, rows: list[tuple] | None = None) -> None:
         self.rows = rows
         self.last_connection: FakeConnection | None = None
+        self.connections: list[FakeConnection] = []
 
     def __call__(self) -> FakeConnection:
         conn = FakeConnection(self.rows)
         self.last_connection = conn
+        self.connections.append(conn)
         return conn
 
 
@@ -255,6 +262,42 @@ class TestClearInvitationCodeAndActivate:
 
         assert success is False
         assert company_id is None
+
+    def test_lookup_is_scoped_to_company_when_provided(self) -> None:
+        """The lookup filters by company_id when the event carries it."""
+        email = 'user@example.com'
+        company_id = 'company-789'
+        factory = make_fake_factory([('user-456', company_id, None, 'pending')])
+
+        success, returned_company_id = handler.clear_invitation_code_and_activate(
+            email, 'sub-123', factory, True, company_id
+        )
+
+        assert success is True
+        assert returned_company_id == company_id
+
+        select_queries = [
+            item
+            for connection in factory.connections
+            for item in connection.executed_queries
+            if item[0].lstrip().upper().startswith('SELECT')
+        ]
+        assert len(select_queries) == 1
+        query, params = select_queries[0]
+        assert 'company_id = %s' in query
+        assert params == (email, company_id)
+
+    def test_ambiguous_lookup_fails_closed(self) -> None:
+        """More than one matching user row raises instead of linking the wrong one."""
+        factory = make_fake_factory(
+            [
+                ('user-1', 'company-a', None, 'pending'),
+                ('user-2', 'company-b', None, 'pending'),
+            ]
+        )
+
+        with pytest.raises(RuntimeError, match='Ambiguous post-confirmation lookup'):
+            handler.clear_invitation_code_and_activate('user@example.com', 'sub-123', factory, True)
 
     def test_already_linked_to_same_identity_returns_true_idempotent(self) -> None:
         """User already linked to same cognito_sub returns (True, company_id) - idempotent."""
@@ -407,6 +450,19 @@ class TestHandler:
 
         assert result == event
 
+    def test_does_not_log_email_or_identity_ids(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """The trigger must not print the email address or identity ids."""
+        event = self.base_event()
+        event['request']['userAttributes']['custom:company_id'] = 'company-123'
+        factory = self.make_factory([('user-456', 'company-123', None, 'pending')])
+
+        handler.handler(event, None, factory=factory)
+
+        captured = capsys.readouterr()
+        for secret in ('user@example.com', 'sub-123', 'user-456', 'company-123'):
+            assert secret not in captured.out
+            assert secret not in captured.err
+
     def test_admin_create_user_success(self) -> None:
         """AdminCreateUser trigger source processes successfully."""
         event = self.base_event('PostConfirmation_AdminCreateUser')
@@ -445,10 +501,14 @@ class TestHandler:
             assert result == event
 
     def test_missing_sub_in_deployed_raises(self) -> None:
-        """Missing sub in deployed mode raises RuntimeError."""
+        """Missing sub in deployed mode raises, even when userName is present.
+
+        The pool signs in by email, so userName is an email address. Falling
+        back to it would write an email-shaped identity_id.
+        """
         event = self.base_event()
         event['request']['userAttributes'] = {'email': 'user@example.com'}
-        event['userName'] = ''
+        event['userName'] = 'user@example.com'
         factory = self.make_factory()
 
         with pytest.raises(RuntimeError, match='Missing Cognito sub in post-confirmation event'):
@@ -471,7 +531,9 @@ class TestHandler:
         # User with different identity_id - will fail to link
         factory = self.make_factory([('user-456', 'company-123', 'different-sub', 'active')])
 
-        with pytest.raises(RuntimeError, match='Failed to link identity for user'):
+        with pytest.raises(
+            RuntimeError, match='Failed to link identity for post-confirmation user'
+        ):
             handler.handler(event, None, factory=factory)
 
     def test_link_failure_in_local_returns_event(self) -> None:
@@ -499,6 +561,21 @@ class TestHandler:
             mock_func.assert_called_once()
             args, _ = mock_func.call_args
             assert args[1] == 'sub-from-attrs'
+
+    def test_passes_company_attribute_to_scoped_lookup(self) -> None:
+        """The handler forwards custom:company_id so the lookup is company-scoped."""
+        event = self.base_event()
+        event['request']['userAttributes']['custom:company_id'] = 'company-123'
+        factory = self.make_factory([('user-456', 'company-123', None, 'pending')])
+
+        with patch.object(
+            handler, 'clear_invitation_code_and_activate', return_value=(True, 'company-123')
+        ) as mock_func:
+            handler.handler(event, None, factory=factory)
+
+            mock_func.assert_called_once()
+            args, _ = mock_func.call_args
+            assert args[4] == 'company-123'
 
 
 if __name__ == '__main__':

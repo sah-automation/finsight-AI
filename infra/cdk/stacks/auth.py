@@ -4,7 +4,6 @@ from aws_cdk import RemovalPolicy, Stack
 from aws_cdk import aws_cognito as cognito
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
-from aws_cdk import aws_ssm as ssm
 from constructs import Construct
 
 from stacks.env_config import load_env_config
@@ -158,23 +157,19 @@ class AuthStack(Stack):
         )
 
         # Database configuration environment variables.
-        # Secret values (password) are injected post-deploy by sync_lambda_env.py
-        # from the same SSM parameter used by the API Lambda.
-        # Non-secret settings are set here as CDK-owned defaults.
+        #
+        # The only provisioning step that exists is the single SecureString
+        # ``/finsight/{env}/neon/database_url`` (see docs/deployment.md). There
+        # are no separate ``host`` / ``database`` / ``user`` parameters, so the
+        # stack must not resolve them: CloudFormation would fail at deploy time.
+        #
+        # Every DB_* value (host, port, name, user, password, TLS mode) is
+        # injected post-deploy by ``sync_lambda_env.py --target auth_triggers``
+        # from that one connection string. The injection re-runs after each
+        # deploy because CDK resets a function's environment to the values set
+        # here.
         db_env = {
-            'DB_HOST': ssm.StringParameter.value_for_string_parameter(
-                self, f'/finsight/{env_name}/neon/host'
-            ),
-            'DB_PORT': '5432',
-            'DB_NAME': ssm.StringParameter.value_for_string_parameter(
-                self, f'/finsight/{env_name}/neon/database'
-            ),
-            'DB_USER': ssm.StringParameter.value_for_string_parameter(
-                self, f'/finsight/{env_name}/neon/user'
-            ),
-            # DB_PASSWORD is injected post-deploy from SSM
-            'DB_SSL_MODE': 'require',
-            # Explicit deployment marker for fail-closed behavior
+            # Explicit deployment marker for fail-closed behavior.
             'ENVIRONMENT': env_name,
         }
 
@@ -238,14 +233,33 @@ class AuthStack(Stack):
 
         # Configure Lambda triggers on UserPool using L1 construct to avoid circular dependency
         # between UserPool -> Lambda (via LambdaConfig) -> LambdaRole -> Policy -> UserPool
-        # Use add_property_override on the L1 CfnUserPool to set LambdaConfig
+        # Use add_property_override on the L1 CfnUserPool to set LambdaConfig.
+        #
+        # PreTokenGeneration must use the V2_0 event so the handler can customise
+        # access-token claims (V1_0 can only customise the ID token). The paired
+        # ``PreTokenGeneration`` ARN is kept identical as CloudFormation requires
+        # when both properties are present. Access-token customisation needs the
+        # Essentials or Plus user-pool feature plan; new pools default to
+        # Essentials.
+        pre_token_generation_arn = pre_token_generation_lambda.function_arn
         user_pool_l1 = self.user_pool.node.default_child
+        # Access-token customisation (the V2_0 event) requires the Essentials or
+        # Plus feature plan. New pools default to Essentials, but pin it so a
+        # pool created on the legacy Lite tier cannot silently reject the
+        # trigger attachment. aws-cdk-lib 2.162.1 predates the L2 featurePlan
+        # property, so set the L1 property directly. See
+        # docs/plans/phase1/phase1_as_built_deviations.md for the tier note.
+        user_pool_l1.add_property_override('UserPoolTier', 'ESSENTIALS')
         user_pool_l1.add_property_override(
             'LambdaConfig',
             {
                 'PreSignUp': pre_signup_lambda.function_arn,
                 'PostConfirmation': post_confirmation_lambda.function_arn,
-                'PreTokenGeneration': pre_token_generation_lambda.function_arn,
+                'PreTokenGeneration': pre_token_generation_arn,
+                'PreTokenGenerationConfig': {
+                    'LambdaArn': pre_token_generation_arn,
+                    'LambdaVersion': 'V2_0',
+                },
             },
         )
 

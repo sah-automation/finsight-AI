@@ -366,12 +366,18 @@ class CreateCompany:
         invitation_code: str | None = None
         invitation_expires_at: datetime | None = None
         temporary_password: str | None = None
+        # The repository upserts on (company_id, email) and returns the existing
+        # row for a repeat onboarding request, so its id can differ from the
+        # freshly generated one. Every follow-up write must target the id that
+        # was actually persisted, not the discarded candidate.
+        persisted_user_id = user_id
         if self._user_repository is not None:
             user = await _await(
                 self._user_repository.create_user(
                     company_id, user_id, admin_email, Role.COMPANY_ADMIN
                 )
             )
+            persisted_user_id = UserId(str(_get_attr(user, 'id', default=user_id)))
             # Generate secure invitation code (32-char hex = 256-bit entropy)
             invitation_code = secrets.token_hex(16)  # 32 hex chars
             # 7-day expiry
@@ -379,7 +385,7 @@ class CreateCompany:
             # Store invitation code and expiry on the user
             await _await(
                 self._user_repository.update_invitation_code(
-                    company_id, user_id, invitation_code, invitation_expires_at
+                    company_id, persisted_user_id, invitation_code, invitation_expires_at
                 )
             )
 
@@ -391,13 +397,15 @@ class CreateCompany:
 
             # Create user in Cognito if config is available
             cognito_sub = await self._create_cognito_user(
-                admin_email, company_id, temporary_password, user_id
+                admin_email, company_id, temporary_password, persisted_user_id
             )
             if self._user_repository is not None:
-                user = await self._link_admin_identity(company_id, user_id, cognito_sub, user)
+                user = await self._link_admin_identity(
+                    company_id, persisted_user_id, cognito_sub, user
+                )
 
         await self._initialise_document_stamp(company_id)
-        await self._seed_role_cache(company_id, admin_email, user_id)
+        await self._seed_role_cache(company_id, admin_email, persisted_user_id)
         await self._write_audit_log(company_id, name, region)
         await self._meter_run(start, company_id)
 

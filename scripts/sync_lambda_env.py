@@ -20,9 +20,13 @@ synced from ``/finsight/{env}/<provider>_api_key`` into the conventional
 litellm environment variables (``GROQ_API_KEY``, ``GEMINI_API_KEY``, ...).
 Missing parameters are skipped so a subset of providers can be configured.
 
-For the auth triggers (``--target auth_triggers``) the database password is
-synced from the Neon connection string into ``DB_PASSWORD`` for both the
-pre-sign-up and post-confirmation functions.
+For the auth triggers (``--target auth_triggers``) the whole database
+configuration is synced from the Neon connection string: ``DB_HOST``,
+``DB_PORT``, ``DB_NAME``, ``DB_USER``, ``DB_PASSWORD`` and ``DB_SSL_MODE`` for
+both the pre-sign-up and post-confirmation functions. The stack deliberately
+does not resolve any of these itself, because the only provisioned parameter is
+the single connection string and a CDK deploy would otherwise fail (or reset
+the injected values).
 
 Existing environment variables (CDK-managed buckets, tables, queues, Cognito
 ids) are preserved — only the secret-backed keys are added or overwritten.
@@ -157,14 +161,26 @@ def lambda_env_vars(fetch: ParameterFetcher, env: str, region: str) -> dict[str,
 
 
 def auth_trigger_env_vars(fetch: ParameterFetcher, env: str, region: str) -> dict[str, str]:
-    """Resolve the secret-backed variables the auth trigger Lambdas need.
+    """Resolve the database environment the auth trigger Lambdas need.
 
-    Only DB_PASSWORD is injected (the other DB_* vars are CDK-owned).
+    The single provisioned parameter is the Neon connection string; every
+    ``DB_*`` variable is decomposed from it here. CDK does not set these (there
+    are no ``/neon/host``, ``/neon/database`` or ``/neon/user`` parameters), and
+    this injection re-runs after every deploy because a CDK deploy resets the
+    function environment.
+
     Raises if the backing parameter is missing.
     """
     database_url = fetch(NEON_PARAMETER_PATTERN.format(env=env), region)
     config = parse_database_url(database_url)
-    return {'DB_PASSWORD': config.password}
+    return {
+        'DB_HOST': config.host,
+        'DB_PORT': str(config.port),
+        'DB_NAME': config.database,
+        'DB_USER': config.username,
+        'DB_PASSWORD': config.password,
+        'DB_SSL_MODE': config.sslmode,
+    }
 
 
 def merge_lambda_env(existing: dict[str, str], synced: dict[str, str]) -> dict[str, str]:

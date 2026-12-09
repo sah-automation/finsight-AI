@@ -46,13 +46,30 @@ def test_pre_token_generation_trigger_attached() -> None:
     assert len(user_pools) == 1
     user_pool = next(iter(user_pools.values()))
 
-    # Check LambdaConfig has PreTokenGeneration
+    # Check LambdaConfig has the V2_0 trigger configuration so access-token
+    # claims can be customised (the legacy V1_0 event only customises the ID
+    # token).
     lambda_config = user_pool['Properties'].get('LambdaConfig', {})
     assert 'PreTokenGeneration' in lambda_config, (
         f'LambdaConfig missing PreTokenGeneration: {lambda_config}'
     )
     pre_token_gen_arn = lambda_config['PreTokenGeneration']
     assert pre_token_gen_arn is not None, 'PreTokenGeneration ARN is None'
+
+    config = lambda_config.get('PreTokenGenerationConfig')
+    assert config is not None, 'LambdaConfig missing PreTokenGenerationConfig'
+    assert config['LambdaVersion'] == 'V2_0', config
+    assert config['LambdaArn'] == pre_token_gen_arn, config
+
+
+def test_user_pool_uses_essentials_tier() -> None:
+    """The pool must be Essentials or Plus for V2_0 access-token customisation."""
+    template = _template('prod')
+
+    user_pools = template.find_resources('AWS::Cognito::UserPool')
+    user_pool = next(iter(user_pools.values()))
+
+    assert user_pool['Properties'].get('UserPoolTier') == 'ESSENTIALS'
 
 
 def test_pre_token_generation_lambda_has_logging_permissions() -> None:
@@ -144,14 +161,13 @@ def test_pre_sign_up_lambda_has_layer_and_env() -> None:
         f'PreSignUpLambda missing AuthTriggerLayer: {layer_refs}'
     )
 
-    # Check environment variables
+    # Check environment variables. Only the deployment marker is CDK-owned:
+    # every DB_* value is injected post-deploy from the single Neon connection
+    # string by sync_lambda_env.py --target auth_triggers.
     env = function['Properties'].get('Environment', {}).get('Variables', {})
-    required_env = ['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_SSL_MODE', 'ENVIRONMENT']
-    for key in required_env:
-        assert key in env, f'PreSignUpLambda missing environment variable: {key}'
-    assert env['ENVIRONMENT'] == 'prod'
-    assert env['DB_PORT'] == '5432'
-    assert env['DB_SSL_MODE'] == 'require'
+    assert env.get('ENVIRONMENT') == 'prod'
+    for injected in ('DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'DB_SSL_MODE'):
+        assert injected not in env, f'{injected} must be injected post-deploy, not by CDK'
 
     # Check role has Cognito and logs permissions
     role_arn = function['Properties'].get('Role')
@@ -181,14 +197,12 @@ def test_post_confirmation_lambda_has_layer_and_env() -> None:
         f'PostConfirmationLambda missing AuthTriggerLayer: {layer_refs}'
     )
 
-    # Check environment variables
+    # Check environment variables. See the pre-sign-up test for why only the
+    # deployment marker is CDK-owned.
     env = function['Properties'].get('Environment', {}).get('Variables', {})
-    required_env = ['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_SSL_MODE', 'ENVIRONMENT']
-    for key in required_env:
-        assert key in env, f'PostConfirmationLambda missing environment variable: {key}'
-    assert env['ENVIRONMENT'] == 'prod'
-    assert env['DB_PORT'] == '5432'
-    assert env['DB_SSL_MODE'] == 'require'
+    assert env.get('ENVIRONMENT') == 'prod'
+    for injected in ('DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'DB_SSL_MODE'):
+        assert injected not in env, f'{injected} must be injected post-deploy, not by CDK'
 
     # Check role has Cognito and logs permissions
     role_arn = function['Properties'].get('Role')
@@ -250,3 +264,22 @@ def test_auth_layer_created() -> None:
     # Check compatible runtimes
     runtimes = layer['Properties'].get('CompatibleRuntimes', [])
     assert 'python3.12' in runtimes, f'AuthTriggerLayer missing python3.12 runtime: {runtimes}'
+
+
+def test_auth_stack_does_not_resolve_undeclared_neon_parameters() -> None:
+    """The stack must not reference per-field Neon parameters that do not exist.
+
+    Only ``/finsight/<env>/neon/database_url`` is provisioned. Resolving
+    ``/neon/host``, ``/neon/database`` or ``/neon/user`` makes CloudFormation
+    fail at deploy time, so those references must stay out of the template.
+    """
+    template = _template('prod')
+
+    parameters = template.find_parameters('AWS::SSM::Parameter::Value<String>')
+    defaults = {parameter.get('Default') for parameter in parameters.values()}
+    forbidden = {
+        '/finsight/prod/neon/host',
+        '/finsight/prod/neon/database',
+        '/finsight/prod/neon/user',
+    }
+    assert defaults.isdisjoint(forbidden), defaults & forbidden

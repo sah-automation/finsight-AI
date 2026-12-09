@@ -384,6 +384,25 @@ class TestHandler:
         assert result['response']['autoConfirmUser'] is True
         assert result['response']['autoVerifyEmail'] is True
 
+    def test_does_not_log_invitation_code_or_email(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The trigger must never print the invitation secret or the email address."""
+        invitation_code = 'super-secret-invitation-code'  # pragma: allowlist secret
+        event = self.base_event('PreSignUp_SignUp')
+        event['request']['userAttributes']['custom:invitation_code'] = invitation_code
+        factory = self.make_factory(
+            [('user-1', 'company-1', 'user@example.com', invitation_code, None)]
+        )
+
+        handler.handler(event, None, factory=factory)
+
+        captured = capsys.readouterr()
+        assert invitation_code not in captured.out
+        assert invitation_code not in captured.err
+        assert 'user@example.com' not in captured.out
+        assert 'user@example.com' not in captured.err
+
     def test_admin_create_user_with_invitation_still_allowed(self) -> None:
         """AdminCreateUser trigger source allows sign-up even with invitation code."""
         event = self.base_event('PreSignUp_AdminCreateUser')

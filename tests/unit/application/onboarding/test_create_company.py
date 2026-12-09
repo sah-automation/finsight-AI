@@ -280,6 +280,49 @@ class TestCreateCompanyUseCase:
         assert str(result.user.id) == missing[0]['resource_id']
 
     @pytest.mark.unit
+    def test_repeated_onboarding_links_identity_to_the_persisted_user(self) -> None:
+        """A repeat onboarding must write follow-ups to the persisted user id.
+
+        The repository upserts on (company_id, email) and returns the existing
+        row, whose id differs from the candidate generated for this attempt.
+        Reusing the candidate id silently writes to no row.
+
+        But the identity link must not be overwritten if it already exists and
+        differs - link_identity is idempotent and protects the existing link.
+        """
+        request_key = str(uuid.uuid4())
+        request = {
+            'company_name': 'Test Company',
+            'region': 'us-east-1',
+            'admin_email': 'admin@example.com',
+            'request_key': request_key,
+        }
+
+        repo = UserRepository()  # In-memory mode
+        first = asyncio.run(
+            _build_orchestrator(
+                user_repository=repo,
+                cognito_user_provisioning=_FakeProvisioning('sub-first'),
+            ).run(request)
+        )
+
+        second = asyncio.run(
+            _build_orchestrator(
+                user_repository=repo,
+                cognito_user_provisioning=_FakeProvisioning('sub-second'),
+            ).run(request)
+        )
+
+        assert first.user is not None
+        assert second.user is not None
+        assert second.user.id == first.user.id
+        # The existing identity link must NOT be overwritten
+        assert second.user.identity_id == 'sub-first'
+        resolved = asyncio.run(repo.resolve_identity('sub-first'))
+        assert resolved is not None
+        assert resolved.id == first.user.id
+
+    @pytest.mark.unit
     def test_repeated_onboarding_keeps_an_existing_identity_link(self) -> None:
         """A retried onboarding attempt must not clear or replace a correct link."""
         request_key = str(uuid.uuid4())

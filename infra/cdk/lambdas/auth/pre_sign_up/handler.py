@@ -14,7 +14,6 @@ Local/test bypass is controlled by explicit ENVIRONMENT=local marker.
 
 from __future__ import annotations
 
-import json
 import os
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -222,17 +221,16 @@ def validate_invitation_code(
     return True, str(company_id) if company_id else None
 
 
-def _handle_admin_sign_up(email: str, event: dict[str, Any]) -> dict[str, Any]:
+def _handle_admin_sign_up(event: dict[str, Any]) -> dict[str, Any]:
     """Handle admin-created user sign-up.
 
     Args:
-        email: User's email address.
         event: Cognito event.
 
     Returns:
         Modified event with auto-confirmation enabled.
     """
-    print(f'Admin-created user sign-up for email: {email}')
+    print('Admin-created user sign-up accepted (auto-confirmed)')
     response = event.setdefault('response', {})
     response['autoConfirmUser'] = True  # Admin users are auto-confirmed
     response['autoVerifyEmail'] = True
@@ -262,37 +260,36 @@ def _handle_self_service_sign_up(
         InvitationValidationError: If invitation code is missing or invalid.
     """
     if not invitation_code:
-        print(f'No invitation code provided for email: {email}')
+        print('Self-service sign-up rejected: missing invitation code')
         raise InvitationValidationError('Invalid or missing invitation code')
 
     # Validate invitation code
-    is_valid, company_id = validate_invitation_code(email, invitation_code, factory, is_deployed)
+    is_valid, _company_id = validate_invitation_code(email, invitation_code, factory, is_deployed)
 
     if not is_valid:
-        print(f'Invalid invitation code for email: {email}')
+        print('Self-service sign-up rejected: invalid or expired invitation code')
         raise InvitationValidationError('Invalid or expired invitation code')
 
-    print(f'Invitation code validated for email: {email}, company_id: {company_id}')
+    print('Invitation code validated for self-service sign-up')
 
-    # Store company_id in user attributes for post-confirmation
+    # Require email verification; do not auto-confirm a self-service sign-up.
     response = event.setdefault('response', {})
-    response['autoConfirmUser'] = False  # Require email verification
+    response['autoConfirmUser'] = False
     response['autoVerifyEmail'] = True
 
     return event
 
 
-def _handle_unknown_trigger(trigger_source: str, email: str) -> None:
+def _handle_unknown_trigger(trigger_source: str) -> None:
     """Handle unknown trigger source (fail-closed).
 
     Args:
         trigger_source: The trigger source.
-        email: User's email address.
 
     Raises:
         InvitationValidationError: Always raised for unknown sources.
     """
-    print(f'Unknown trigger source: {trigger_source} for email: {email}')
+    print(f'Unknown trigger source rejected: {trigger_source!r}')
     raise InvitationValidationError(f'Unsupported sign-up method: {trigger_source}')
 
 
@@ -390,11 +387,17 @@ def handler(
     Returns:
         Modified event.
     """
-    print(f'Pre-sign-up event: {json.dumps(event, default=str)}')
+    # Never log the full event: userAttributes/validationData carry the
+    # invitation code (a 256-bit onboarding secret) and the user's email.
+    # Log only non-sensitive routing fields.
+    email, invitation_code = _extract_email_and_invitation_code(event)
+    print(
+        f'Pre-sign-up trigger received: source={event.get("triggerSource", "")!r} '
+        f'hasEmail={bool(email)!r} hasInvitationCode={bool(invitation_code)!r}'
+    )
 
     db_config, deploy_config = _resolve_config()
     connection_factory = _create_connection_factory(factory, db_config)
-    email, invitation_code = _extract_email_and_invitation_code(event)
 
     if not email:
         print('No email in sign-up request')
@@ -404,7 +407,7 @@ def handler(
 
     # Handle per trigger source
     if trigger_source in ADMIN_TRIGGER_SOURCES:
-        return _handle_admin_sign_up(email, event)
+        return _handle_admin_sign_up(event)
 
     if trigger_source in SELF_SERVICE_TRIGGER_SOURCES:
         return _handle_self_service_sign_up(
@@ -412,5 +415,5 @@ def handler(
         )
 
     # Unknown trigger source - reject by default (fail-closed)
-    _handle_unknown_trigger(trigger_source, email)
+    _handle_unknown_trigger(trigger_source)
     return event

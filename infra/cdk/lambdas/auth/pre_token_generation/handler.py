@@ -1,15 +1,22 @@
-"""Pre-token-generation Lambda trigger for Cognito.
+"""Pre-token-generation Lambda trigger for Cognito (V2_0 event).
 
-Copies the user's Company and Role custom attributes into the access token
-and ID token claims so that verified claims carry the Company on every request.
+Copies the user's Company and Role custom attributes into the access-token and
+ID-token claims so that verified claims carry the Company on every request. The
+backend authenticates requests with the Cognito *access* token, so the
+``accessTokenGeneration`` override is the part that matters: the legacy V1_0
+event can only customise the ID token, which is why the user pool attaches this
+function with ``LambdaVersion: V2_0``.
 
-Trigger sources handled:
-- TokenRefresh_Authentication
-- Authentication
-- NewPasswordChallenge
+Trigger sources handled (V2_0 names):
+- TokenGeneration_Authentication
+- TokenGeneration_RefreshTokens
+- TokenGeneration_NewPasswordChallenge
+- TokenGeneration_HostedAuth
 
 Fail-open: missing attributes or malformed events return the event unchanged
-with a warning log; the trigger must never block sign-in.
+with a warning log; the trigger must never block sign-in. Fail-open is safe
+here because the backend treats unverified Company/Role claims as absent and
+falls back to the database bootstrap path.
 """
 
 from __future__ import annotations
@@ -28,12 +35,15 @@ CUSTOM_ROLE = 'custom:role'
 CLAIM_COMPANY_ID = 'custom:company_id'
 CLAIM_ROLE = 'custom:role'
 
-# Trigger sources that should have claims injected
+# V2_0 trigger sources that should have claims injected. Anything else
+# (including client-credentials flows, which carry no user attributes) passes
+# through unchanged.
 HANDLED_TRIGGER_SOURCES = frozenset(
     {
-        'TokenRefresh_Authentication',
-        'Authentication',
-        'NewPasswordChallenge',
+        'TokenGeneration_Authentication',
+        'TokenGeneration_RefreshTokens',
+        'TokenGeneration_NewPasswordChallenge',
+        'TokenGeneration_HostedAuth',
     }
 )
 
@@ -41,18 +51,19 @@ HANDLED_TRIGGER_SOURCES = frozenset(
 def _get_user_attributes(event: dict[str, Any]) -> dict[str, Any]:
     """Extract user attributes from the trigger event."""
     request = event.get('request', {})
-    return request.get('userAttributes', {})
+    return request.get('userAttributes') or {}
 
 
-def _get_response_claims(event: dict[str, Any]) -> dict[str, Any]:
-    """Get or create the response claims object for both access and ID tokens."""
+def _claims_override_details(event: dict[str, Any]) -> dict[str, Any]:
+    """Get or create the V2_0 ``claimsAndScopeOverrideDetails`` container."""
     response = event.setdefault('response', {})
-    claims = response.setdefault('claimsOverrideDetails', {})
-    # Ensure both token types get the claims
-    claims.setdefault('claimsToAddOrOverride', {})
-    claims.setdefault('idTokenGeneration', {})
-    claims['idTokenGeneration'].setdefault('claimsToAddOrOverride', {})
-    return claims
+    return response.setdefault('claimsAndScopeOverrideDetails', {})
+
+
+def _token_claims(claims_override: dict[str, Any], token_generation: str) -> dict[str, Any]:
+    """Get or create one token generation's ``claimsToAddOrOverride`` map."""
+    generation = claims_override.setdefault(token_generation, {})
+    return generation.setdefault('claimsToAddOrOverride', {})
 
 
 def _inject_claims(
@@ -68,12 +79,13 @@ def _inject_claims(
 
 
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
-    """Cognito Pre-token-generation Lambda trigger handler.
+    """Cognito Pre-token-generation (V2_0) Lambda trigger handler.
 
-    Expected event structure:
+    Expected event structure (abridged; Cognito includes additional fields):
+
     {
-        "version": "1",
-        "triggerSource": "TokenRefresh_Authentication",
+        "version": "2",
+        "triggerSource": "TokenGeneration_Authentication",
         "region": "us-east-1",
         "userPoolId": "us-east-1_xxxxxxxx",
         "userName": "uuid",
@@ -83,19 +95,14 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 "sub": "uuid",
                 "email": "user@example.com",
                 "custom:company_id": "company-uuid",
-                "custom:role": "company_admin",
-                "cognito:groups": ["company_admin"]
+                "custom:role": "company_admin"
             }
         },
-        "response": {
-            "claimsOverrideDetails": {
-                "claimsToAddOrOverride": {},
-                "idTokenGeneration": {
-                    "claimsToAddOrOverride": {}
-                }
-            }
-        }
+        "response": {}
     }
+
+    The handler adds ``response.claimsAndScopeOverrideDetails`` with
+    ``accessTokenGeneration`` and ``idTokenGeneration`` claim maps.
     """
     trigger_source = event.get('triggerSource', '')
 
@@ -120,8 +127,9 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         if not role:
             role = user_attributes.get('role')
 
-        # If neither attribute is present, log warning and return unchanged
-        # This is the fail-open path - user may be platform-only or not yet linked
+        # If neither attribute is present, log warning and return unchanged.
+        # This is the fail-open path - user may be platform-only or not yet
+        # linked; the backend bootstrap path resolves identity from the DB.
         if not company_id and not role:
             logger.warning(
                 'Pre-token-generation: user %s missing Company and Role attributes; '
@@ -131,16 +139,12 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             )
             return event
 
-        # Inject claims into both access token and ID token
-        claims_override = _get_response_claims(event)
-
-        # Access token claims
-        access_claims = claims_override['claimsToAddOrOverride']
-        _inject_claims(access_claims, company_id, role)
-
-        # ID token claims
-        id_token_claims = claims_override['idTokenGeneration']['claimsToAddOrOverride']
-        _inject_claims(id_token_claims, company_id, role)
+        # Inject claims into both the access token and the ID token. The access
+        # token is the credential the backend verifies, so this is the important
+        # one; the ID token keeps the two consistent for the web client.
+        claims_override = _claims_override_details(event)
+        _inject_claims(_token_claims(claims_override, 'accessTokenGeneration'), company_id, role)
+        _inject_claims(_token_claims(claims_override, 'idTokenGeneration'), company_id, role)
 
         logger.info(
             'Pre-token-generation: injected Company=%s, Role=%s for user %s (trigger: %s)',
