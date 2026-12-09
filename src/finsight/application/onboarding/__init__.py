@@ -1,5 +1,6 @@
 """Onboarding (company creation) application package."""
 
+from .backfill_identity_links import BackfillIdentityLinks
 from .create_company import (
     CompanyOnboardingUseCase,
     CreateCompany,
@@ -21,6 +22,7 @@ from .models import (
     CreateCompanyResponse,
     CreateCompanyResult,
     CreateCompanyStatus,
+    IdentityLinkRepairEntry,
     OnboardingCommand,
     OnboardingInput,
     OnboardingRequest,
@@ -32,6 +34,7 @@ from .models import (
 )
 
 __all__ = [
+    'BackfillIdentityLinks',
     'CompanyOnboardingRequest',
     'CompanyOnboardingResult',
     'CompanyOnboardingStatus',
@@ -47,6 +50,7 @@ __all__ = [
     'CreateCompanyService',
     'CreateCompanyStatus',
     'CreateCompanyUseCase',
+    'IdentityLinkRepairEntry',
     'OnboardingCommand',
     'OnboardingInput',
     'OnboardingOrchestrator',

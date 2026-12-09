@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import inspect
+import logging
 import re
 import secrets
 import time
@@ -392,8 +393,8 @@ class CreateCompany:
             cognito_sub = await self._create_cognito_user(
                 admin_email, company_id, temporary_password, user_id
             )
-            if cognito_sub and self._user_repository is not None:
-                await _await(self._user_repository.link_identity(company_id, user_id, cognito_sub))
+            if self._user_repository is not None:
+                user = await self._link_admin_identity(company_id, user_id, cognito_sub, user)
 
         await self._initialise_document_stamp(company_id)
         await self._seed_role_cache(company_id, admin_email, user_id)
@@ -731,12 +732,61 @@ class CreateCompany:
                 role=str(Role.COMPANY_ADMIN),
             )
         except Exception as exc:  # pragma: no cover - best effort
-            import logging
-
             logging.getLogger(__name__).warning(
                 'Cognito user creation failed for %s: %s', admin_email, exc
             )
             return None
+
+    async def _link_admin_identity(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+        cognito_sub: str | None,
+        current_user: Any,
+    ) -> Any:
+        """Link the admin to the verified subject, or record why it is missing."""
+        if cognito_sub:
+            linked = await _await(
+                self._user_repository.link_identity(company_id, user_id, cognito_sub)
+            )
+            if _get_attr(linked, 'identity_id', default=None) == cognito_sub:
+                return linked
+            await self._record_identity_link_gap(company_id, user_id)
+            return linked if linked is not None else current_user
+        if _get_attr(current_user, 'identity_id', default=None) is None:
+            await self._record_identity_link_gap(company_id, user_id)
+        return current_user
+
+    async def _record_identity_link_gap(self, company_id: CompanyId, user_id: UserId) -> None:
+        """Record a Company Admin who could not be linked to a Cognito subject."""
+        logger = logging.getLogger(__name__)
+        logger.warning(
+            'Company admin identity link is missing after onboarding (company=%s user=%s)',
+            company_id,
+            user_id,
+        )
+        append = getattr(self._audit_log, 'append', None)
+        if not callable(append):
+            return
+        details = {'company_id': str(company_id), 'user_id': str(user_id)}
+        try:
+            await _await(
+                append(
+                    company_id=company_id,
+                    action='company_admin_identity_link_missing',
+                    event='company_admin_identity_link_missing',
+                    actor_type='platform',
+                    resource_type='user',
+                    resource_id=str(user_id),
+                    details=details,
+                    metadata=details,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - the missing link is the primary failure
+            logger.warning(
+                'Failed to record the identity-link gap audit entry (%s).',
+                type(exc).__name__,
+            )
 
 
 # Backwards-compatible aliases
