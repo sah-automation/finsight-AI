@@ -63,7 +63,7 @@ class CognitoUserProvisioningAdapter(CognitoUserProvisioning):
             )
         except Exception as exc:
             raise CognitoError(f'Failed to look up Cognito user: {exc}') from exc
-        return _read_subject(response.get('UserAttributes'))
+        return self._read_subject(response.get('UserAttributes'))
 
     def _create_cognito_user(
         self, email: str, company_id: CompanyId, temporary_password: str, role: str | None
@@ -86,7 +86,16 @@ class CognitoUserProvisioningAdapter(CognitoUserProvisioning):
         # The username is the email address in this pool, so it is not an identity.
         # Read the authoritative subject from the created user's attributes.
         user = response.get('User', {})
-        return _read_subject(user.get('Attributes'))
+        return self._read_subject(user.get('Attributes'))
+
+    @staticmethod
+    def _read_subject(attributes: Any) -> str | None:
+        """Read the Cognito subject from an attribute list."""
+        for attribute in attributes or []:
+            if isinstance(attribute, dict) and attribute.get('Name') == 'sub':
+                value = attribute.get('Value')
+                return str(value) if value else None
+        return None
 
     def _confirm_user(self, email: str) -> None:
         self._client.admin_confirm_sign_up(
@@ -107,12 +116,3 @@ class CognitoUserProvisioningAdapter(CognitoUserProvisioning):
             )
         except Exception as exc:
             raise CognitoError(f'Failed to assign Cognito role group: {exc}') from exc
-
-
-def _read_subject(attributes: Any) -> str | None:
-    """Read the Cognito subject from an attribute list."""
-    for attribute in attributes or []:
-        if isinstance(attribute, dict) and attribute.get('Name') == 'sub':
-            value = attribute.get('Value')
-            return str(value) if value else None
-    return None

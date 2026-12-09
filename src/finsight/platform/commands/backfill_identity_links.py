@@ -12,7 +12,6 @@ from rich.table import Table
 
 from finsight.adapters.audit.postgres_audit_log import PostgresAuditLog
 from finsight.application.onboarding import BackfillIdentityLinks
-from finsight.composition import create_onboarding_use_case
 from finsight.composition.identity_directory import build_cognito_user_provisioning
 from finsight.platform.platform_audit_log import build_platform_audit_log
 from finsight.platform.platform_cli_settings import load_platform_config
@@ -70,16 +69,14 @@ async def _execute_backfill(
     """Execute the identity link backfill."""
     async with PlatformDatabase(config) as db, db.session() as session:
         base_audit_log = PostgresAuditLog(session=session, config=config)
-        platform_audit_log = build_platform_audit_log(base_audit_log, 'platform-admin-cli')
+        build_platform_audit_log(base_audit_log, 'platform-admin-cli')
         cognito_user_provisioning = build_cognito_user_provisioning(config=config)
-        use_case = create_onboarding_use_case(
-            config=config,
-            session=session,
-            audit_log=platform_audit_log,
-            cognito_user_provisioning=cognito_user_provisioning,
-        )
+        # Build user repository directly from composition (avoids reaching into private field)
+        from finsight.composition.container import build_user_repository
+
+        user_repository = build_user_repository(config=config, session=session)
         backfill = BackfillIdentityLinks(
-            user_repository=use_case._user_repository,
+            user_repository=user_repository,
             cognito_user_provisioning=cognito_user_provisioning,
         )
         company_obj = None
