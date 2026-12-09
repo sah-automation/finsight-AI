@@ -197,7 +197,9 @@ class CreateCompany:
         self._config = _get_attr(
             kwargs, 'config', 'settings', 'configuration', 'app_config', default=None
         )
-        self._cognito_user_provisioning = _get_attr(
+        from finsight.domain.ports.cognito_user_provisioning import CognitoUserProvisioning
+
+        self._cognito_user_provisioning: CognitoUserProvisioning | None = _get_attr(
             kwargs,
             'cognito_user_provisioning',
             'cognito_user_provisioning_adapter',
@@ -387,7 +389,11 @@ class CreateCompany:
             _validate_cognito_password(temporary_password)
 
             # Create user in Cognito if config is available
-            await self._create_cognito_user(admin_email, company_id, temporary_password)
+            cognito_sub = await self._create_cognito_user(
+                admin_email, company_id, temporary_password, user_id
+            )
+            if cognito_sub and self._user_repository is not None:
+                await _await(self._user_repository.link_identity(company_id, user_id, cognito_sub))
 
         await self._initialise_document_stamp(company_id)
         await self._seed_role_cache(company_id, admin_email, user_id)
@@ -708,13 +714,17 @@ class CreateCompany:
                 await _await(method())
 
     async def _create_cognito_user(
-        self, admin_email: str, company_id: CompanyId, temporary_password: str | None
-    ) -> None:
-        """Create the admin user in Cognito with a temporary password."""
+        self,
+        admin_email: str,
+        company_id: CompanyId,
+        temporary_password: str | None,
+        user_id: UserId,
+    ) -> str | None:
+        """Create the admin user in Cognito with a temporary password and return the Cognito sub."""
         if self._cognito_user_provisioning is None:
-            return
+            return None
         try:
-            await self._cognito_user_provisioning.create_user(
+            return await self._cognito_user_provisioning.create_user(
                 email=admin_email,
                 company_id=company_id,
                 temporary_password=temporary_password,
@@ -726,6 +736,7 @@ class CreateCompany:
             logging.getLogger(__name__).warning(
                 'Cognito user creation failed for %s: %s', admin_email, exc
             )
+            return None
 
 
 # Backwards-compatible aliases
