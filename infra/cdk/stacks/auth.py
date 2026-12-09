@@ -4,6 +4,7 @@ from aws_cdk import RemovalPolicy, Stack
 from aws_cdk import aws_cognito as cognito
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
+from aws_cdk import aws_ssm as ssm
 from constructs import Construct
 
 from stacks.env_config import load_env_config
@@ -35,7 +36,14 @@ BUSINESS_ROLES: tuple[str, ...] = (
 class AuthStack(Stack):
     """Cognito user pool, app client, business-role groups, and context attributes."""
 
-    def __init__(self, scope: Construct, construct_id: str, env_name: str, **kwargs) -> None:
+    def __init__(
+        self,
+        scope: Construct,
+        construct_id: str,
+        env_name: str,
+        auth_layer_zip: str | None = None,
+        **kwargs,
+    ) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
         self.env_name = env_name
@@ -87,6 +95,23 @@ class AuthStack(Stack):
             auth_flows=cognito.AuthFlow(user_srp=True, admin_user_password=True),
             read_attributes=exposed_attributes,
             write_attributes=writable_attributes,
+        )
+
+        # Shared Lambda layer for auth triggers (psycopg2 dependency)
+        # The layer is built by scripts/build_lambda.py --package auth_layer
+        # and published as an asset zip.
+        if auth_layer_zip:
+            layer_code = lambda_.Code.from_asset(auth_layer_zip)
+        else:
+            # Test placeholder: minimal layer structure for synthesis tests
+            layer_code = lambda_.Code.from_asset('lambdas/auth/test_layer')
+        auth_layer = lambda_.LayerVersion(
+            self,
+            f'AuthTriggerLayer{env_name}',
+            code=layer_code,
+            compatible_runtimes=[lambda_.Runtime.PYTHON_3_12],
+            description='Shared dependencies for Cognito auth triggers (psycopg2)',
+            removal_policy=_removal_policy(env_name),
         )
 
         # Create custom IAM roles for Lambdas to avoid circular dependency
@@ -148,24 +173,51 @@ class AuthStack(Stack):
             },
         )
 
+        # Database configuration environment variables.
+        # Secret values (password) are injected post-deploy by sync_lambda_env.py
+        # from the same SSM parameter used by the API Lambda.
+        # Non-secret settings are set here as CDK-owned defaults.
+        db_env = {
+            'DB_HOST': ssm.StringParameter.value_for_string_parameter(
+                self, f'/finsight/{env_name}/neon/host'
+            ),
+            'DB_PORT': '5432',
+            'DB_NAME': ssm.StringParameter.value_for_string_parameter(
+                self, f'/finsight/{env_name}/neon/database'
+            ),
+            'DB_USER': ssm.StringParameter.value_for_string_parameter(
+                self, f'/finsight/{env_name}/neon/user'
+            ),
+            # DB_PASSWORD is injected post-deploy from SSM
+            'DB_SSL_MODE': 'require',
+            # Explicit deployment marker for fail-closed behavior
+            'ENVIRONMENT': env_name,
+        }
+
         # Pre-sign-up Lambda: validates invitation code exists, not expired, matches email
         pre_signup_lambda = lambda_.Function(
             self,
             f'PreSignUpLambda{env_name}',
+            function_name=f'finsight-{env_name}-pre-sign-up',
             code=lambda_.Code.from_asset('lambdas/auth/pre_sign_up'),
             handler='handler.handler',
             runtime=lambda_.Runtime.PYTHON_3_12,
             role=pre_signup_role,
+            layers=[auth_layer],
+            environment=db_env,
         )
 
         # Post-confirmation Lambda: deletes invitation code, calls link_identity, sets user ACTIVE
         post_confirmation_lambda = lambda_.Function(
             self,
             f'PostConfirmationLambda{env_name}',
+            function_name=f'finsight-{env_name}-post-confirmation',
             code=lambda_.Code.from_asset('lambdas/auth/post_confirmation'),
             handler='handler.handler',
             runtime=lambda_.Runtime.PYTHON_3_12,
             role=post_confirmation_role,
+            layers=[auth_layer],
+            environment=db_env,
         )
 
         # Pre-token-generation Lambda: injects Company and Role custom attributes

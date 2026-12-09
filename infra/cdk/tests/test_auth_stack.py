@@ -119,3 +119,131 @@ def test_existing_triggers_still_attached() -> None:
     assert 'PreSignUp' in lambda_config, 'PreSignUp trigger missing'
     assert 'PostConfirmation' in lambda_config, 'PostConfirmation trigger missing'
     assert 'PreTokenGeneration' in lambda_config, 'PreTokenGeneration trigger missing'
+
+
+def test_pre_sign_up_lambda_has_layer_and_env() -> None:
+    """PreSignUp Lambda has the auth layer and database environment variables."""
+    template = _template('prod')
+
+    functions = template.find_resources('AWS::Lambda::Function')
+    pre_signup_functions = [
+        (logical_id, fn)
+        for logical_id, fn in functions.items()
+        if 'PreSignUpLambda' in logical_id and 'Role' not in logical_id
+    ]
+    assert len(pre_signup_functions) == 1, (
+        f'Expected exactly one PreSignUpLambda, found {len(pre_signup_functions)}'
+    )
+    _, function = pre_signup_functions[0]
+
+    # Check layers
+    layers = function['Properties'].get('Layers', [])
+    assert len(layers) >= 1, 'PreSignUpLambda missing layers'
+    layer_refs = [layer.get('Ref') for layer in layers if 'Ref' in layer]
+    assert any('AuthTriggerLayer' in ref for ref in layer_refs), (
+        f'PreSignUpLambda missing AuthTriggerLayer: {layer_refs}'
+    )
+
+    # Check environment variables
+    env = function['Properties'].get('Environment', {}).get('Variables', {})
+    required_env = ['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_SSL_MODE', 'ENVIRONMENT']
+    for key in required_env:
+        assert key in env, f'PreSignUpLambda missing environment variable: {key}'
+    assert env['ENVIRONMENT'] == 'prod'
+    assert env['DB_PORT'] == '5432'
+    assert env['DB_SSL_MODE'] == 'require'
+
+    # Check role has Cognito and logs permissions
+    role_arn = function['Properties'].get('Role')
+    assert role_arn is not None, 'PreSignUpLambda missing Role'
+
+
+def test_post_confirmation_lambda_has_layer_and_env() -> None:
+    """PostConfirmation Lambda has the auth layer and database environment variables."""
+    template = _template('prod')
+
+    functions = template.find_resources('AWS::Lambda::Function')
+    post_confirmation_functions = [
+        (logical_id, fn)
+        for logical_id, fn in functions.items()
+        if 'PostConfirmationLambda' in logical_id and 'Role' not in logical_id
+    ]
+    assert len(post_confirmation_functions) == 1, (
+        f'Expected exactly one PostConfirmationLambda, found {len(post_confirmation_functions)}'
+    )
+    _, function = post_confirmation_functions[0]
+
+    # Check layers
+    layers = function['Properties'].get('Layers', [])
+    assert len(layers) >= 1, 'PostConfirmationLambda missing layers'
+    layer_refs = [layer.get('Ref') for layer in layers if 'Ref' in layer]
+    assert any('AuthTriggerLayer' in ref for ref in layer_refs), (
+        f'PostConfirmationLambda missing AuthTriggerLayer: {layer_refs}'
+    )
+
+    # Check environment variables
+    env = function['Properties'].get('Environment', {}).get('Variables', {})
+    required_env = ['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_SSL_MODE', 'ENVIRONMENT']
+    for key in required_env:
+        assert key in env, f'PostConfirmationLambda missing environment variable: {key}'
+    assert env['ENVIRONMENT'] == 'prod'
+    assert env['DB_PORT'] == '5432'
+    assert env['DB_SSL_MODE'] == 'require'
+
+    # Check role has Cognito and logs permissions
+    role_arn = function['Properties'].get('Role')
+    assert role_arn is not None, 'PostConfirmationLambda missing Role'
+
+
+def test_auth_trigger_roles_have_cognito_and_logs_permissions() -> None:
+    """Both auth trigger roles have Cognito and CloudWatch Logs permissions."""
+    template = _template('prod')
+
+    roles = template.find_resources('AWS::IAM::Role')
+    trigger_roles = [
+        (logical_id, role)
+        for logical_id, role in roles.items()
+        if 'PreSignUpLambdaRole' in logical_id or 'PostConfirmationLambdaRole' in logical_id
+    ]
+    expected_trigger_role_count = 2
+    assert len(trigger_roles) == expected_trigger_role_count, (
+        f'Expected {expected_trigger_role_count} trigger roles, found {len(trigger_roles)}'
+    )
+
+    for logical_id, role in trigger_roles:
+        policies = role['Properties'].get('Policies', [])
+        assert len(policies) >= 1, f'{logical_id} missing policies'
+
+        has_cognito = False
+        has_logs = False
+        for policy in policies:
+            statements = policy['PolicyDocument'].get('Statement', [])
+            for stmt in statements:
+                actions = stmt.get('Action', [])
+                if isinstance(actions, str):
+                    actions = [actions]
+                if any('cognito-idp:' in action for action in actions):
+                    has_cognito = True
+                if any('logs:' in action for action in actions):
+                    has_logs = True
+
+        assert has_cognito, f'{logical_id} missing Cognito permissions'
+        assert has_logs, f'{logical_id} missing CloudWatch Logs permissions'
+
+
+def test_auth_layer_created() -> None:
+    """AuthTriggerLayer Lambda layer is created."""
+    template = _template('prod')
+
+    layers = template.find_resources('AWS::Lambda::LayerVersion')
+    auth_layers = [
+        (logical_id, layer)
+        for logical_id, layer in layers.items()
+        if 'AuthTriggerLayer' in logical_id
+    ]
+    assert len(auth_layers) == 1, f'Expected exactly one AuthTriggerLayer, found {len(auth_layers)}'
+
+    _, layer = auth_layers[0]
+    # Check compatible runtimes
+    runtimes = layer['Properties'].get('CompatibleRuntimes', [])
+    assert 'python3.12' in runtimes, f'AuthTriggerLayer missing python3.12 runtime: {runtimes}'

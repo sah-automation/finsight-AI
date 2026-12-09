@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Inject secret-backed runtime environment variables into the API Lambda.
+"""Inject secret-backed runtime environment variables into Lambda functions.
 
 CDK must not own secret values: the Neon database URL, the model-gateway
 master key, and the source-viewer signing key are SecureStrings in SSM and
-never flow through CDK synthesis,
-GitHub secrets, or workflow logs. Because ``update-function-configuration``
-during a CDK deploy resets the function's environment to the CDK-owned set,
-this script re-injects the secret-backed variables after every deploy:
+never flow through CDK synthesis, GitHub secrets, or workflow logs. Because
+``update-function-configuration`` during a CDK deploy resets the function's
+environment to the CDK-owned set, this script re-injects the secret-backed
+variables after every deploy:
 
 1. ``/finsight/{env}/neon/database_url`` → ``VECTOR_DB_*`` (the same parsing
    the migration script uses, matching the config loader's expectations).
@@ -20,11 +20,19 @@ synced from ``/finsight/{env}/<provider>_api_key`` into the conventional
 litellm environment variables (``GROQ_API_KEY``, ``GEMINI_API_KEY``, ...).
 Missing parameters are skipped so a subset of providers can be configured.
 
+For the auth triggers (``--target auth_triggers``) the database password is
+synced from the Neon connection string into ``DB_PASSWORD`` for both the
+pre-sign-up and post-confirmation functions.
+
 Existing environment variables (CDK-managed buckets, tables, queues, Cognito
 ids) are preserved — only the secret-backed keys are added or overwritten.
 
 Usage:
     uv run python scripts/sync_lambda_env.py --environment prod --region us-east-1
+    uv run python scripts/sync_lambda_env.py \
+        --environment prod --region us-east-1 --target gateway
+    uv run python scripts/sync_lambda_env.py \
+        --environment prod --region us-east-1 --target auth_triggers
 """
 
 from __future__ import annotations
@@ -88,6 +96,14 @@ def default_gateway_function_name(env: str) -> str:
     return f'finsight-{env}-gateway'
 
 
+def default_auth_trigger_function_names(env: str) -> tuple[str, str]:
+    """Return the pre-sign-up and post-confirmation function names."""
+    return (
+        f'finsight-{env}-pre-sign-up',
+        f'finsight-{env}-post-confirmation',
+    )
+
+
 def gateway_lambda_env_vars(fetch: ParameterFetcher, env: str, region: str) -> dict[str, str]:
     """Resolve the LLM provider API keys the gateway Lambda needs.
 
@@ -140,6 +156,17 @@ def lambda_env_vars(fetch: ParameterFetcher, env: str, region: str) -> dict[str,
     return env_vars
 
 
+def auth_trigger_env_vars(fetch: ParameterFetcher, env: str, region: str) -> dict[str, str]:
+    """Resolve the secret-backed variables the auth trigger Lambdas need.
+
+    Only DB_PASSWORD is injected (the other DB_* vars are CDK-owned).
+    Raises if the backing parameter is missing.
+    """
+    database_url = fetch(NEON_PARAMETER_PATTERN.format(env=env), region)
+    config = parse_database_url(database_url)
+    return {'DB_PASSWORD': config.password}
+
+
 def merge_lambda_env(existing: dict[str, str], synced: dict[str, str]) -> dict[str, str]:
     """Merge secret-backed variables into the function's current environment.
 
@@ -184,13 +211,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         '--target',
-        choices=('api', 'gateway'),
+        choices=('api', 'gateway', 'auth_triggers'),
         default='api',
-        help='Which Lambda function to sync: "api" (default) or "gateway".',
+        help='Which Lambda function(s) to sync: "api" (default), "gateway", or "auth_triggers".',
     )
     parser.add_argument(
         '--function-name',
-        help='Override the target function name.',
+        help='Override the target function name (for api/gateway targets only).',
     )
     args = parser.parse_args(argv)
 
@@ -204,6 +231,25 @@ def main(argv: list[str] | None = None) -> int:
             print('⚠️  No provider API keys found in SSM; gateway will run without them.')
         sync_lambda_env(function_name, env_vars, args.region)
         print(f'✓ Environment sync complete for {function_name} in {args.region}')
+        return 0
+
+    if args.target == 'auth_triggers':
+        pre_signup_name, post_confirmation_name = default_auth_trigger_function_names(
+            args.environment
+        )
+        if args.function_name:
+            # Allow overriding both with a comma-separated list
+            names = args.function_name.split(',')
+            expected_trigger_count = 2
+            if len(names) == expected_trigger_count:
+                pre_signup_name, post_confirmation_name = names[0].strip(), names[1].strip()
+        print(f'🔐 Resolving database password for {args.environment} auth triggers from SSM')
+        env_vars = auth_trigger_env_vars(
+            fetch=fetch_parameter, env=args.environment, region=args.region
+        )
+        sync_lambda_env(pre_signup_name, env_vars, args.region)
+        sync_lambda_env(post_confirmation_name, env_vars, args.region)
+        print(f'✓ Environment sync complete for auth triggers in {args.region}')
         return 0
 
     function_name = args.function_name or default_function_name(args.environment)

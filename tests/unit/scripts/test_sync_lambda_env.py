@@ -187,3 +187,37 @@ class TestMergeEnv:
         )
 
         assert env_vars == {}
+
+
+class TestAuthTriggerEnvVars:
+    """Building the secret-backed environment variables for auth triggers."""
+
+    def test_auth_trigger_env_vars_extracts_password(self) -> None:
+        """DB_PASSWORD is extracted from the Neon URL."""
+
+        def fake_fetch(name: str, region: str) -> str:
+            assert region == 'us-east-1'
+            if name == '/finsight/prod/neon/database_url':
+                return 'postgresql://user:p%40ss@ep-xyz.neon.tech:5432/finsight?sslmode=require'  # pragma: allowlist secret
+            raise AssertionError(f'unexpected parameter {name}')
+
+        env_vars = sync_lambda_env.auth_trigger_env_vars(
+            fetch=fake_fetch, env='prod', region='us-east-1'
+        )
+
+        assert env_vars == {'DB_PASSWORD': 'p@ss'}  # pragma: allowlist secret
+
+    def test_auth_trigger_env_vars_missing_param_fails_loudly(self) -> None:
+        """A missing parameter must abort the sync."""
+
+        def fake_fetch(name: str, region: str) -> str:
+            raise KeyError(name)
+
+        with pytest.raises(KeyError):
+            sync_lambda_env.auth_trigger_env_vars(fetch=fake_fetch, env='prod', region='us-east-1')
+
+    def test_default_auth_trigger_function_names_match_stack(self) -> None:
+        """The auth trigger function names mirror the AuthStack naming."""
+        pre_signup, post_confirmation = sync_lambda_env.default_auth_trigger_function_names('prod')
+        assert pre_signup == 'finsight-prod-pre-sign-up'
+        assert post_confirmation == 'finsight-prod-post-confirmation'
