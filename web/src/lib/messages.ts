@@ -12,6 +12,7 @@ export type SignInErrorCode =
   | 'account_locked'
   | 'account_not_confirmed'
   | 'password_reset_required'
+  | 'session_rejected'
   | 'temporarily_unavailable'
   | 'invalid_request';
 
@@ -101,6 +102,8 @@ export const messages = {
     accountNotConfirmed:
       'This account is not confirmed yet. Please check your email or contact your administrator.',
     passwordResetRequired: 'You need to reset your password before you can sign in.', // pragma: allowlist secret
+    sessionRejected:
+      'We could not set up your access. Please contact your administrator.',
     temporarilyUnavailable:
       'Sign in is temporarily unavailable. Please try again in a few minutes.',
     invalidRequest: 'Enter your email and password to sign in.',
@@ -657,6 +660,7 @@ const signInMessageByCode: Record<SignInErrorCode, string> = {
   account_locked: messages.signIn.accountLocked,
   account_not_confirmed: messages.signIn.accountNotConfirmed,
   password_reset_required: messages.signIn.passwordResetRequired,
+  session_rejected: messages.signIn.sessionRejected,
   temporarily_unavailable: messages.signIn.temporarilyUnavailable,
   invalid_request: messages.signIn.invalidRequest,
 };

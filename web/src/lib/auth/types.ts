@@ -65,3 +65,14 @@ export class BackendUnavailableError extends Error {
     this.name = 'BackendUnavailableError';
   }
 }
+
+/** Error raised when the backend rejects a session (401/403). */
+export class SessionRejectedError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super('Session rejected by backend');
+    this.name = 'SessionRejectedError';
+    this.status = status;
+  }
+}
