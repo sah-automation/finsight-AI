@@ -221,15 +221,24 @@ def validate_invitation_code(
     return True, str(company_id) if company_id else None
 
 
-def _handle_admin_sign_up(event: dict[str, Any]) -> dict[str, Any]:
+def _handle_admin_sign_up(
+    event: dict[str, Any],
+    factory: DatabaseConnectionFactory | None = None,
+    is_deployed: bool = True,
+) -> dict[str, Any]:
     """Handle admin-created user sign-up.
 
     Args:
         event: Cognito event.
+        factory: Database connection factory (unused, for signature compatibility).
+        is_deployed: Whether running in deployed environment (unused, for signature
+            compatibility).
 
     Returns:
         Modified event with auto-confirmation enabled.
     """
+    # Admin users bypass invitation validation and are auto-confirmed.
+    # Email is assumed to be validated by the administrator.
     print('Admin-created user sign-up accepted (auto-confirmed)')
     response = event.setdefault('response', {})
     response['autoConfirmUser'] = True  # Admin users are auto-confirmed
@@ -390,26 +399,26 @@ def handler(
     # Never log the full event: userAttributes/validationData carry the
     # invitation code (a 256-bit onboarding secret) and the user's email.
     # Log only non-sensitive routing fields.
-    email, invitation_code = _extract_email_and_invitation_code(event)
-    print(
-        f'Pre-sign-up trigger received: source={event.get("triggerSource", "")!r} '
-        f'hasEmail={bool(email)!r} hasInvitationCode={bool(invitation_code)!r}'
-    )
+    trigger_source = event.get('triggerSource', '')
+    print(f'Pre-sign-up trigger received: source={trigger_source!r}')
 
     db_config, deploy_config = _resolve_config()
     connection_factory = _create_connection_factory(factory, db_config)
 
-    if not email:
-        print('No email in sign-up request')
-        return event
-
-    trigger_source = event.get('triggerSource', '')
-
-    # Handle per trigger source
+    # Handle per trigger source - extract email/invitation_code only where needed
     if trigger_source in ADMIN_TRIGGER_SOURCES:
-        return _handle_admin_sign_up(event)
+        return _handle_admin_sign_up(event, connection_factory, deploy_config.is_deployed)
 
     if trigger_source in SELF_SERVICE_TRIGGER_SOURCES:
+        email, invitation_code = _extract_email_and_invitation_code(event)
+        if not email:
+            print('No email in self-service sign-up request')
+            # Let Cognito handle missing email validation
+            return event
+        print(
+            f'Pre-sign-up trigger received: source={trigger_source!r} '
+            f'hasEmail={bool(email)!r} hasInvitationCode={bool(invitation_code)!r}'
+        )
         return _handle_self_service_sign_up(
             email, invitation_code, connection_factory, deploy_config.is_deployed, event
         )
