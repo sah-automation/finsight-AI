@@ -52,9 +52,9 @@ writes. Setup:
    `/aws/finsight/web-prod` (retention from `web.vercel.log_retention_days`,
    default 30), the `finsight-prod-web-runtime` role, and the SSM parameter
    `/finsight/prod/web/WEB_SESSION_ROLE_ARN`.
-2. The role trusts the Vercel **team issuer** `https://oidc.vercel.com/sah-automation`
-   with audience `https://vercel.com/sah-automation` and subject
-   `owner:sah-automation:project:finsight-ai:environment:production`
+2. The role trusts the Vercel **team issuer** `https://oidc.vercel.com/fin-sight10`
+   with audience `https://vercel.com/fin-sight10` and subject
+   `owner:fin-sight10:project:finsight-ai:environment:production`
    (`infra/cdk/config/envs.yaml` -> `web_logging`). A mismatch makes STS reject
    every exchange.
 3. Permissions: `logs:CreateLogStream`/`logs:PutLogEvents` on the web log group

@@ -41,6 +41,7 @@ VALID = {
     'SESSION_TABLE_NAME': 'finsight-prod-sessions',
     'SESSION_COOKIE_SECURE': 'true',
     'WEB_SESSION_ROLE_ARN': 'arn:aws:iam::069632763967:role/finsight-prod-web-runtime',
+    'WEB_LOG_GROUP': '/aws/finsight/web-prod',
 }
 
 
@@ -421,3 +422,16 @@ class TestVercelHttpClient:
         )
         with client:
             client.delete_env_var('env-1')
+
+
+def test_main_without_a_token_reports_the_missing_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Failing before the client exists must still emit one actionable alert
+    # instead of raising UnboundLocalError from the compensation guard.
+    monkeypatch.delenv('VERCEL_TOKEN', raising=False)
+    alerts: list[str] = []
+    monkeypatch.setattr(sync_vercel_env, 'default_alert', alerts.append)
+
+    assert sync_vercel_env.main(['--dry-run']) == 1
+    assert alerts == ['VERCEL_TOKEN is required']

@@ -21,16 +21,16 @@ describe('otlp-forwarder', () => {
 
   it('isForwardingConfigured requires role and group', () => {
     expect(
-      isForwardingConfigured({ webLogRoleArn: null, webLogGroup: '/g', webLogStream: 's', awsRegion: 'us-east-1' }),
+      isForwardingConfigured({ webLogRoleArn: null, webLogGroup: '/g', webLogStream: 's', effectiveWebLogRoleArn: null, awsRegion: 'us-east-1' }),
     ).toBe(false);
     expect(
-      isForwardingConfigured({ webLogRoleArn: 'arn:aws:iam::1:role/r', webLogGroup: null, webLogStream: 's', awsRegion: 'us-east-1' }),
+      isForwardingConfigured({ webLogRoleArn: 'arn:aws:iam::1:role/r', webLogGroup: null, webLogStream: 's', effectiveWebLogRoleArn: 'arn:aws:iam::1:role/r', awsRegion: 'us-east-1' }),
     ).toBe(false);
     expect(
-      isForwardingConfigured({ webLogRoleArn: 'arn:aws:iam::1:role/r', webLogGroup: '/g', webLogStream: null, awsRegion: 'us-east-1' }),
+      isForwardingConfigured({ webLogRoleArn: 'arn:aws:iam::1:role/r', webLogGroup: '/g', webLogStream: null, effectiveWebLogRoleArn: 'arn:aws:iam::1:role/r', awsRegion: 'us-east-1' }),
     ).toBe(true);
     expect(
-      isForwardingConfigured({ webLogRoleArn: 'arn:aws:iam::1:role/r', webLogGroup: '/g', webLogStream: 's', awsRegion: 'us-east-1' }),
+      isForwardingConfigured({ webLogRoleArn: 'arn:aws:iam::1:role/r', webLogGroup: '/g', webLogStream: 's', effectiveWebLogRoleArn: 'arn:aws:iam::1:role/r', awsRegion: 'us-east-1' }),
     ).toBe(true);
   });
 

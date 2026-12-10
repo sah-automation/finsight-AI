@@ -31,9 +31,10 @@ export function isForwardingConfigured(config: {
   webLogRoleArn: string | null;
   webLogGroup: string | null;
   webLogStream: string | null;
+  effectiveWebLogRoleArn: string | null;
   awsRegion: string;
-}): config is { webLogRoleArn: string; webLogGroup: string; webLogStream: string; awsRegion: string } {
-  return Boolean(config.webLogRoleArn && config.webLogGroup);
+}): config is { webLogRoleArn: string | null; webLogGroup: string; webLogStream: string; effectiveWebLogRoleArn: string; awsRegion: string } {
+  return Boolean(config.effectiveWebLogRoleArn && config.webLogGroup);
 }
 
 /** Build the OTLP/HTTP JSON body from one or more allow-listed records. */
@@ -118,6 +119,8 @@ async function writeFailureMarker(
   requestId: string,
 ): Promise<void> {
   const host = `logs.${config.region}.amazonaws.com`;
+  // CloudWatch log stream names may not contain `/` or `:`.
+  const streamName = `${config.logStream.replace(/[/:]/g, '-')}-delivery-errors`;
   const marker = {
     request_id: requestId,
     endpoint: 'log-delivery',
@@ -127,7 +130,7 @@ async function writeFailureMarker(
   };
   const body = JSON.stringify({
     logGroupName: config.logGroup,
-    logStreamName: `${config.logGroup}-delivery-errors`,
+    logStreamName: streamName,
     logEvents: [{ timestamp: Date.now(), message: JSON.stringify(marker) }],
   });
 
@@ -152,7 +155,7 @@ async function writeFailureMarker(
         'content-type': 'application/x-amz-json-1.1',
         'x-amz-target': 'Logs_20140328.CreateLogStream',
       },
-      body: JSON.stringify({ logGroupName: config.logGroup, logStreamName: `${config.logGroup}-delivery-errors` }),
+      body: JSON.stringify({ logGroupName: config.logGroup, logStreamName: streamName }),
     };
     const signed = await signer.sign(req);
     await fetch(`https://${host}/`, {

@@ -212,8 +212,8 @@ These records contradict the code or newer decisions. They are listed so agents 
    workflow omitted it, which is why no OIDC role or log group existed. The
    workflow now deploys it for prod only.
 4. The OIDC trust moved to Vercel team issuer mode:
-   `https://oidc.vercel.com/sah-automation` with audience
-   `https://vercel.com/sah-automation`. The earlier values
+   `https://oidc.vercel.com/fin-sight10` with audience
+   `https://vercel.com/fin-sight10`. The earlier values
    (`https://oidc.vercel.com` for both) could not match a real token.
 5. `finsight-{env}-sessions` is keyed by `session_id` alone. The store reads and
    deletes with only the opaque cookie value, so `company_id` stays a plain

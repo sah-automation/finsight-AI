@@ -54,6 +54,7 @@ WEB_ENV_KEYS: tuple[str, ...] = (
     'SESSION_TABLE_NAME',
     'SESSION_COOKIE_SECURE',
     'WEB_SESSION_ROLE_ARN',
+    'WEB_LOG_GROUP',
 )
 SSM_PATH_PATTERN = '/finsight/{env}/web/'
 PRODUCTION_TARGET = 'production'
@@ -443,6 +444,8 @@ def main(argv: list[str] | None = None) -> int:
     args.team_id = args.team_id or os.getenv('VERCEL_TEAM_ID')
     region = args.region or os.getenv('AWS_REGION', 'us-east-1')
 
+    alerted: list[str] = []
+
     try:
         with _client_from_args(args, sleep=time.sleep) as client:
             if args.check_preview_scope:
@@ -456,8 +459,6 @@ def main(argv: list[str] | None = None) -> int:
             if args.dry_run:
                 print(f'✓ SSM web path validated ({len(desired)} keys); dry run, no writes')
                 return 0
-
-            alerted: list[str] = []
 
             def alert(message: str, reported: list[str] = alerted) -> None:
                 default_alert(message)

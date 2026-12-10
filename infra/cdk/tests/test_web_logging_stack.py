@@ -30,9 +30,9 @@ def _template(with_sessions: bool = True) -> Template:
         env_name='prod',
         env_config={
             'web_logging': {
-                'oidc_issuer_url': 'https://oidc.vercel.com/sah-automation',
-                'oidc_subject': 'owner:sah-automation:project:finsight-ai:environment:production',
-                'oidc_audience': 'https://vercel.com/sah-automation',
+                'oidc_issuer_url': 'https://oidc.vercel.com/fin-sight10',
+                'oidc_subject': 'owner:fin-sight10:project:finsight-ai:environment:production',
+                'oidc_audience': 'https://vercel.com/fin-sight10',
             }
         },
         sessions_table=sessions,
@@ -88,8 +88,8 @@ def test_oidc_provider_registers_the_team_issuer_and_audience() -> None:
     providers = _template().find_resources('AWS::IAM::OIDCProvider')
     provider = next(iter(providers.values()))
 
-    assert provider['Properties']['Url'] == 'https://oidc.vercel.com/sah-automation'
-    assert provider['Properties']['ClientIdList'] == ['https://vercel.com/sah-automation']
+    assert provider['Properties']['Url'] == 'https://oidc.vercel.com/fin-sight10'
+    assert provider['Properties']['ClientIdList'] == ['https://vercel.com/fin-sight10']
     # A custom-resource provider would need a Node runtime Lambda; none is used.
     assert not _template().find_resources('Custom::AWSCDKOpenIdConnectProvider')
 
@@ -115,9 +115,9 @@ def test_role_assume_policy_is_federated_on_the_vercel_subject() -> None:
 
     assert statement['Action'] == 'sts:AssumeRoleWithWebIdentity'
     conditions = statement['Condition']['StringEquals']
-    assert conditions['oidc.vercel.com/sah-automation:aud'] == 'https://vercel.com/sah-automation'
-    assert conditions['oidc.vercel.com/sah-automation:sub'] == (
-        'owner:sah-automation:project:finsight-ai:environment:production'
+    assert conditions['oidc.vercel.com/fin-sight10:aud'] == 'https://vercel.com/fin-sight10'
+    assert conditions['oidc.vercel.com/fin-sight10:sub'] == (
+        'owner:fin-sight10:project:finsight-ai:environment:production'
     )
 
 

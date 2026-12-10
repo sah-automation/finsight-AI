@@ -44,14 +44,22 @@ function scheduleForwarding(
   if (!oidcToken || !isForwardingConfigured(config)) {
     return;
   }
-  const logStream = config.webLogStream ?? `${config.webLogGroup}-bff`;
-  after(() => {
-    void forwardBffLog(record, {
-      roleArn: config.webLogRoleArn,
-      logGroup: config.webLogGroup,
-      logStream,
-      region: config.awsRegion,
-    }, oidcToken);
+  const logStream = config.webLogStream;
+  const roleArn = config.effectiveWebLogRoleArn; // narrowed by isForwardingConfigured
+  // The callback must return the forwarding promise: `after()` registers it
+  // with `waitUntil`, and only a pending promise keeps the serverless
+  // invocation alive long enough for the STS exchange and OTLP POST to finish.
+  after(async () => {
+    await forwardBffLog(
+      record,
+      {
+        roleArn,
+        logGroup: config.webLogGroup!,
+        logStream,
+        region: config.awsRegion,
+      },
+      oidcToken,
+    );
   });
 }
 

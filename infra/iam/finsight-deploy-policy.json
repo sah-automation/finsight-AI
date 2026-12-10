@@ -90,7 +90,7 @@
         "iam:UntagOpenIDConnectProvider",
         "iam:ListOpenIDConnectProviderTags"
       ],
-      "Resource": "arn:aws:iam::069632763967:oidc-provider/oidc.vercel.com/sah-automation"
+      "Resource": "arn:aws:iam::069632763967:oidc-provider/oidc.vercel.com/fin-sight10"
     },
     {
       "Sid": "IamPassRoleFinSightOnly",

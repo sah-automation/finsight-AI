@@ -22,6 +22,7 @@ export interface ServerConfig {
   webLogRoleArn: string | null;
   webLogGroup: string | null;
   webLogStream: string | null;
+  effectiveWebLogRoleArn: string | null;
 }
 
 export class ServerConfigError extends Error {
@@ -150,10 +151,13 @@ export function parseServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
 
   const webLogRoleArn = env.WEB_LOG_ROLE_ARN?.trim() || null;
   const webLogGroup = env.WEB_LOG_GROUP?.trim() || null;
-  const webLogStream = env.WEB_LOG_STREAM?.trim() || (webLogGroup ? `${webLogGroup}-bff` : null);
+  const webLogStream = env.WEB_LOG_STREAM?.trim() || (webLogGroup ? webLogGroup.replace(/^\/aws\/finsight\//, '') + '-bff' : null);
   if (webLogRoleArn && !webLogGroup) {
     throw new ServerConfigError('WEB_LOG_GROUP is required when WEB_LOG_ROLE_ARN is set');
   }
+  // If no dedicated log role is configured but we have the web runtime role,
+  // use it for log forwarding too (the role grants both logs and sessions access).
+  const effectiveWebLogRoleArn = webLogRoleArn || sessionRoleArn;
 
   return {
     nodeEnv,
@@ -180,6 +184,7 @@ export function parseServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
     webLogRoleArn,
     webLogGroup,
     webLogStream,
+    effectiveWebLogRoleArn,
   };
 }
 
