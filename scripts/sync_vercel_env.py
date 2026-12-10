@@ -54,6 +54,7 @@ WEB_ENV_KEYS: tuple[str, ...] = (
     'SESSION_TABLE_NAME',
     'SESSION_COOKIE_SECURE',
     'WEB_SESSION_ROLE_ARN',
+    'WEB_LOG_GROUP',
 )
 SSM_PATH_PATTERN = '/finsight/{env}/web/'
 PRODUCTION_TARGET = 'production'

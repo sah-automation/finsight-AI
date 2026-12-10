@@ -220,6 +220,15 @@ class WebLoggingStack(Stack):
             description='Vercel-OIDC role the web BFF assumes for sessions and log forwarding',
         )
 
+        # Log group name for the BFF to forward logs to
+        self.log_group_name_parameter = ssm.StringParameter(
+            self,
+            'WebLogGroupNameParameter',
+            parameter_name=f'/finsight/{env_name}/web/WEB_LOG_GROUP',
+            string_value=self.log_group.log_group_name,
+            description='CloudWatch Logs group for web BFF log forwarding',
+        )
+
         # Metric filter + alarm for repeated forwarding failures. The web BFF
         # writes a failure marker record (endpoint="log-delivery") to this group
         # via the CloudWatch Logs API when an OTLP delivery fails; repeated

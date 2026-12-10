@@ -41,6 +41,7 @@ VALID = {
     'SESSION_TABLE_NAME': 'finsight-prod-sessions',
     'SESSION_COOKIE_SECURE': 'true',
     'WEB_SESSION_ROLE_ARN': 'arn:aws:iam::069632763967:role/finsight-prod-web-runtime',
+    'WEB_LOG_GROUP': '/aws/finsight/web-prod',
 }
 
 

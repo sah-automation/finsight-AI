@@ -66,8 +66,8 @@ Amended decision:
   reads `process.env` for AWS credentials, and the store refuses to fall back to
   ambient credentials.
 - **Issuer and audience corrected to team mode.** The trust uses
-  `https://oidc.vercel.com/sah-automation` as issuer and
-  `https://vercel.com/sah-automation` as audience (`web_logging.oidc_*`). The
+  `https://oidc.vercel.com/fin-sight10` as issuer and
+  `https://vercel.com/fin-sight10` as audience (`web_logging.oidc_*`). The
   previous `https://oidc.vercel.com` for both could never match a real token.
 - **The sessions table is keyed by `session_id` alone.** The company id stays a
   plain attribute; the cookie deliberately carries no tenant.
