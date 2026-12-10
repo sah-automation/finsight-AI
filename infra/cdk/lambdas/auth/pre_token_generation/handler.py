@@ -55,8 +55,15 @@ def _get_user_attributes(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def _claims_override_details(event: dict[str, Any]) -> dict[str, Any]:
-    """Get or create the V2_0 ``claimsAndScopeOverrideDetails`` container."""
-    response = event.setdefault('response', {})
+    """Get or create the V2_0 ``claimsAndScopeOverrideDetails`` container.
+
+    Cognito V2_0 events may have ``response: null``, so ensure it's a dict
+    before calling setdefault.
+    """
+    response = event.get('response')
+    if not isinstance(response, dict):
+        response = {}
+        event['response'] = response
     return response.setdefault('claimsAndScopeOverrideDetails', {})
 
 
