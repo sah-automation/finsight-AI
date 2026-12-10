@@ -167,6 +167,40 @@ def _statement_entries(document: dict[str, object]) -> list[object]:
     return list(entries)
 
 
+def test_api_lambda_can_administer_the_cognito_user_pool() -> None:
+    """Profile reads/writes identity attributes through the Cognito admin API.
+
+    ``GET``/``PATCH /profile`` call ``AdminGetUser`` and
+    ``AdminUpdateUserAttributes``; onboarding calls ``AdminCreateUser``,
+    ``AdminConfirmSignUp`` and ``AdminAddUserToGroup``. Without those grants the
+    Lambda gets ``AccessDeniedException`` and every profile call returns 502
+    "Profile service is unavailable."
+    """
+    template = _compute_template('dev')
+
+    statements = [
+        statement
+        for statement in _policy_statements(template)
+        if any(action.startswith('cognito-idp:') for action in _actions(statement))
+    ]
+    assert statements, 'expected a policy granting Cognito admin actions'
+
+    granted = {action for statement in statements for action in _actions(statement)}
+    required = {
+        'cognito-idp:AdminAddUserToGroup',
+        'cognito-idp:AdminConfirmSignUp',
+        'cognito-idp:AdminCreateUser',
+        'cognito-idp:AdminGetUser',
+        'cognito-idp:AdminUpdateUserAttributes',
+    }
+    assert required <= granted, required - granted
+
+    for statement in statements:
+        rendered = json.dumps(statement.get('Resource'))
+        assert 'UserPool' in rendered, 'Cognito grant must target the Auth stack user pool'
+        assert '*' not in rendered, 'Cognito grant must not be a wildcard'
+
+
 def _compute_template_with_gateway(env_name: str = 'prod') -> Template:
     """Synthesize a compute stack including the model-gateway function (prod)."""
     app = cdk.App()

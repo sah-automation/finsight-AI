@@ -349,7 +349,21 @@ class ComputeStack(Stack):
         auth: object,
         *workflow_candidates: object,
     ) -> None:
-        del auth  # Reserved for future scoped Cognito permissions.
+        # Cognito admin API. The Profile entrypoint reads and updates identity
+        # attributes (AdminGetUser/AdminUpdateUserAttributes) and onboarding
+        # provisions users (AdminCreateUser/AdminConfirmSignUp/
+        # AdminAddUserToGroup). Grants are scoped to the Auth stack's user-pool
+        # ARN, never a wildcard.
+        user_pool = getattr(auth, 'user_pool', None) if auth is not None else None
+        if user_pool is not None and hasattr(user_pool, 'grant'):
+            user_pool.grant(
+                role,
+                'cognito-idp:AdminAddUserToGroup',
+                'cognito-idp:AdminConfirmSignUp',
+                'cognito-idp:AdminCreateUser',
+                'cognito-idp:AdminGetUser',
+                'cognito-idp:AdminUpdateUserAttributes',
+            )
 
         # Aurora
         cluster = None
