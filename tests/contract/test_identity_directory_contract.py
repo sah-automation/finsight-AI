@@ -46,7 +46,10 @@ class _StubCognitoClient:
         return [{'Name': name, 'Value': value} for name, value in values.items()]
 
     def admin_get_user(self, **kwargs: Any) -> dict[str, Any]:
-        return {'Attributes': self._as_attributes(self.users[kwargs['Username']])}
+        # AdminGetUser returns `UserAttributes` (unlike ListUsers, whose
+        # `Users[]` entries carry `Attributes`). Mirror the real API here so the
+        # contract catches a wrong response key.
+        return {'UserAttributes': self._as_attributes(self.users[kwargs['Username']])}
 
     def admin_update_user_attributes(self, **kwargs: Any) -> None:
         values = self.users.setdefault(kwargs['Username'], {})
