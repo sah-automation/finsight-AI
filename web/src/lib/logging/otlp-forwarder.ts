@@ -11,6 +11,17 @@ const OTLP_PATH = '/v1/logs';
 const MAX_ATTEMPTS = 3;
 const BASE_BACKOFF_MS = 200;
 
+/**
+ * Streams this process has already ensured. The OTLP endpoint refuses a POST
+ * whose log stream does not exist yet (it does not auto-create one), so the
+ * stream is created explicitly before the first delivery in each instance.
+ */
+const ensuredStreams = new Set<string>();
+
+export function resetEnsuredStreamsForTests(): void {
+  ensuredStreams.clear();
+}
+
 export interface OtlpForwardingConfig {
   roleArn: string;
   logGroup: string;
@@ -112,6 +123,66 @@ export async function postOtlp(
   return { ok: response.ok, status: response.status };
 }
 
+/** Create a log stream, tolerating the already-exists response. */
+async function createLogStream(
+  region: string,
+  logGroup: string,
+  logStream: string,
+  creds: OtlpCredentials,
+): Promise<void> {
+  const host = `logs.${region}.amazonaws.com`;
+  const signer = new SignatureV4({
+    service: 'logs',
+    region,
+    credentials: {
+      accessKeyId: creds.accessKeyId,
+      secretAccessKey: creds.secretAccessKey,
+      sessionToken: creds.sessionToken,
+    },
+    sha256: Sha256,
+  });
+  const body = JSON.stringify({ logGroupName: logGroup, logStreamName: logStream });
+  const req = {
+    method: 'POST',
+    hostname: host,
+    path: '/',
+    protocol: 'https:',
+    headers: {
+      host,
+      'content-type': 'application/x-amz-json-1.1',
+      'x-amz-target': 'Logs_20140328.CreateLogStream',
+    },
+    body,
+  };
+  const signed = await signer.sign(req);
+  const response = await fetch(`https://${host}/`, {
+    method: 'POST',
+    headers: signed.headers as Record<string, string>,
+    body,
+  });
+  if (response.ok) {
+    return;
+  }
+  const text = await response.text().catch(() => '');
+  if (response.status === 400 && text.includes('ResourceAlreadyExists')) {
+    return;
+  }
+  throw new Error(`CreateLogStream failed: ${response.status}`);
+}
+
+/** Ensure the OTLP target stream exists once per process. */
+async function ensureLogStream(
+  config: OtlpForwardingConfig,
+  creds: OtlpCredentials,
+): Promise<void> {
+  const key = `${config.region}|${config.logGroup}|${config.logStream}`;
+  if (ensuredStreams.has(key)) {
+    return;
+  }
+  await createLogStream(config.region, config.logGroup, config.logStream, creds);
+  ensuredStreams.add(key);
+}
+
 /** Write a delivery-failure marker via the CloudWatch Logs API (best effort). */
 async function writeFailureMarker(
   config: OtlpForwardingConfig,
@@ -134,38 +205,7 @@ async function writeFailureMarker(
     logEvents: [{ timestamp: Date.now(), message: JSON.stringify(marker) }],
   });
 
-  const ensureStream = async () => {
-    const signer = new SignatureV4({
-      service: 'logs',
-      region: config.region,
-      credentials: {
-        accessKeyId: creds.accessKeyId,
-        secretAccessKey: creds.secretAccessKey,
-        sessionToken: creds.sessionToken,
-      },
-      sha256: Sha256,
-    });
-    const req = {
-      method: 'POST',
-      hostname: host,
-      path: '/',
-      protocol: 'https:',
-      headers: {
-        host,
-        'content-type': 'application/x-amz-json-1.1',
-        'x-amz-target': 'Logs_20140328.CreateLogStream',
-      },
-      body: JSON.stringify({ logGroupName: config.logGroup, logStreamName: streamName }),
-    };
-    const signed = await signer.sign(req);
-    await fetch(`https://${host}/`, {
-      method: 'POST',
-      headers: signed.headers as Record<string, string>,
-      body: req.body,
-    });
-  };
-
-  await ensureStream();
+  await createLogStream(config.region, config.logGroup, streamName, creds);
 
   const signer = new SignatureV4({
     service: 'logs',
@@ -208,6 +248,14 @@ export async function forwardBffLog(
     creds = await assumeRoleWithWebIdentity(oidcToken, config.roleArn, config.region);
   } catch (error) {
     return { ok: false, attempts: 0, error: error instanceof Error ? error.message : String(error) };
+  }
+
+  // The OTLP endpoint rejects a POST for a stream that does not exist yet.
+  // Failure here is not fatal: the POST below surfaces the authoritative error.
+  try {
+    await ensureLogStream(config, creds);
+  } catch {
+    // ignore - the OTLP attempt reports delivery status
   }
 
   const payload = buildOtlpPayload([record], config.logGroup, config.logStream);
