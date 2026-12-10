@@ -540,12 +540,20 @@ def test_profile_has_no_route_for_another_user_id(monkeypatch: pytest.MonkeyPatc
 
 def test_identity_directory_failure_is_not_reported_as_success(
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     directory = _FakeIdentityDirectory()
     directory.fail_reads = True
     client = _client(monkeypatch, directory=directory)
 
-    response = client.patch('/profile', json={'name': 'Alice Renamed'}, headers=HEADERS)
+    with caplog.at_level('WARNING'):
+        response = client.patch('/profile', json={'name': 'Alice Renamed'}, headers=HEADERS)
 
     assert response.status_code == 502
     assert response.json()['detail'] == 'Profile service is unavailable.'
+    # The approved 502 copy replaces the provider error, so the failure must
+    # still leave a trace in the logs without leaking the raw message.
+    assert any(
+        'CognitoError' in record.getMessage() and 'Provider unavailable.' not in record.getMessage()
+        for record in caplog.records
+    ), 'expected a warning naming the provider error type'

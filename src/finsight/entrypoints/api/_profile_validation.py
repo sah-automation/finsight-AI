@@ -9,9 +9,12 @@ from typing import TYPE_CHECKING
 from fastapi import HTTPException
 
 from finsight.core.errors import CognitoError, EmailDeliveryError, ValidationError
+from finsight.core.logging import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+_LOGGER = get_logger(__name__)
 
 NAME_ERROR = 'Enter your name.'
 EMAIL_ERROR = 'Enter a valid email address.'
@@ -35,6 +38,9 @@ def _profile_errors() -> Iterator[None]:
     except ValidationError as exc:
         raise HTTPException(status_code=400, detail=exc.message or NAME_ERROR) from exc
     except (CognitoError, EmailDeliveryError) as exc:
+        # The response carries approved copy, so record the failure type here:
+        # otherwise a provider outage leaves no application-log trace at all.
+        _LOGGER.warning('Profile provider call failed (%s).', type(exc).__name__)
         raise HTTPException(status_code=502, detail=SERVICE_ERROR) from exc
 
 

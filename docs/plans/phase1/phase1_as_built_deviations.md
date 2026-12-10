@@ -178,6 +178,7 @@ These records contradict the code or newer decisions. They are listed so agents 
 1. Profile orchestration remains in the entrypoint, matching the existing users and notifications endpoints rather than moving into `application/`. This deviates from `CODING_STANDARDS.md` §3 but keeps the codebase consistent.
 2. The new `identity_directory` switch's values ship in the same change as the code, because there is no prior value to flip in a separate release.
 3. A second `VerificationCodeSender` port was added so SES email delivery follows the existing port/adapter rule; the issue's "one port" wording is satisfied through the identity directory, which delegates to the sender.
+4. The API Lambda execution role now grants the Cognito admin actions the identity-directory adapter calls (`AdminGetUser`, `AdminUpdateUserAttributes`, `AdminCreateUser`, `AdminConfirmSignUp`, `AdminAddUserToGroup`), scoped to the Auth stack's user-pool ARN (`infra/cdk/stacks/compute.py`). The grant was missing in production, where the only symptom was `502 {"detail":"Profile service is unavailable."}` on `GET`/`PATCH /profile`: the approved 502 copy replaces the provider message, so `_profile_errors` also logs `Profile provider call failed (<type>).` without the raw message.
 
 ## Settings Users and Audit log API integration (issue #411) accepted deviations
 
