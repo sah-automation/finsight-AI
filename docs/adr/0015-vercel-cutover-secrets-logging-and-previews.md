@@ -77,3 +77,22 @@ Amended decision:
 Consequence: a missing `WEB_SESSION_ROLE_ARN` with `SESSION_STORE=dynamodb` is a
 startup error, not a request-time 503. `WEB_LOG_ROLE_ARN` remains supported for
 local log-forwarding experiments but prod no longer needs it.
+
+### Addition (2026-12-10): the log group name is the tenth synced key
+
+Log forwarding also needs the target group name inside Vercel. `WebLoggingStack`
+publishes `/finsight/{env}/web/WEB_LOG_GROUP` (the same
+`web.vercel.otlp_log_group` value) and `WEB_ENV_KEYS` includes it, so the closed
+allow-list is ten keys. It is a log-group identifier, not a credential, and the
+same readable-Config and compensation rules apply.
+
+Two delivery defects surfaced while making forwarding live, both fixed in the
+BFF and recorded here because they constrain the contract:
+
+- `after()` only extends a serverless invocation while the promise passed to
+  `waitUntil` is pending. The forwarder must return/await its promise;
+  `void forwardBffLog(...)` returned `undefined` and the POST was cancelled
+  when the response finished.
+- The CloudWatch Logs OTLP endpoint does not create the target log stream.
+  The BFF creates it idempotently before the first OTLP POST in each instance;
+  the role's `logs:CreateLogStream` grant already covers this.

@@ -90,7 +90,11 @@ Mechanism:
   `logs:PutLogEvents` and `logs:CreateLogStream` on `/aws/finsight/web-prod`
   only.
 - Delivery is non-blocking (scheduled via Next.js `after()` so it never
-  fails the request) with bounded retries (3 attempts with backoff).
+  fails the request) with bounded retries (3 attempts with backoff). The
+  `after()` callback returns the forwarding promise so `waitUntil` keeps the
+  serverless invocation alive until STS and the POST finish.
+- The OTLP endpoint does not create the target log stream, so the BFF creates
+  `web-prod-bff` idempotently before the first POST in each instance.
 - Repeated delivery failures are reported through a failure-marker record
   written to the same log group and surfaced by the
   `finsight-{env}-web-log-delivery-failures` CloudWatch alarm on the
