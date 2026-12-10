@@ -276,5 +276,49 @@ class TestUserRepositoryContract:
         assert changed.email == 'new@example.com'
         assert (await repository.get_user(COMPANY, USER)).email == 'new@example.com'
 
+    async def test_identity_repair_lists_only_missing_or_email_shaped_links(
+        self, repository: UserRepository
+    ) -> None:
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
+        await repository.create_user(
+            OTHER_COMPANY, OTHER_USER, 'bob@example.com', Role('company_admin')
+        )
+
+        missing = await repository.list_users_with_identity_link_gap(COMPANY)
+        assert [user.id for user in missing] == [USER]
+
+        await repository.link_identity(COMPANY, USER, 'alice@example.com')
+        email_shaped = await repository.list_users_with_identity_link_gap(COMPANY)
+        assert [user.id for user in email_shaped] == [USER]
+
+        await repository.repair_identity_link(COMPANY, USER, 'sub-alice')
+        assert await repository.list_users_with_identity_link_gap(COMPANY) == []
+
+        # All-company scope sees both companies, including the other unlinked user.
+        all_gaps = await repository.list_users_with_identity_link_gap(None)
+        assert [(user.company_id, user.id) for user in all_gaps] == [(OTHER_COMPANY, OTHER_USER)]
+
+    async def test_identity_repair_replaces_only_missing_or_email_shaped_links(
+        self, repository: UserRepository
+    ) -> None:
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
+        await repository.create_user(
+            OTHER_COMPANY, OTHER_USER, 'bob@example.com', Role('company_admin')
+        )
+
+        repaired = await repository.repair_identity_link(COMPANY, USER, 'sub-alice')
+        assert repaired is not None
+        assert repaired.identity_id == 'sub-alice'
+
+        # A correct subject-shaped link is never replaced.
+        assert await repository.repair_identity_link(COMPANY, USER, 'sub-other') is None
+        assert (await repository.resolve_identity('sub-alice')).id == USER
+
+        # An email-shaped link is repaired to the real subject.
+        await repository.link_identity(OTHER_COMPANY, OTHER_USER, 'bob@example.com')
+        second = await repository.repair_identity_link(OTHER_COMPANY, OTHER_USER, 'sub-bob')
+        assert second is not None
+        assert second.identity_id == 'sub-bob'
+
 
 _PostgresUserRepository = PostgresUserRepository

@@ -13,6 +13,7 @@ import sys
 import typer
 from rich.console import Console
 
+from finsight.platform.commands.backfill_identity_links import app as backfill_identity_links_app
 from finsight.platform.commands.create_company import app as create_company_app
 from finsight.platform.commands.list_companies import app as list_companies_app
 
@@ -29,6 +30,7 @@ console = Console()
 # Add subcommands
 app.add_typer(list_companies_app, name='list-companies')
 app.add_typer(create_company_app, name='create-company')
+app.add_typer(backfill_identity_links_app, name='backfill-identity-links')
 
 
 # Placeholder commands for future features

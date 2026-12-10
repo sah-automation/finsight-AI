@@ -6,9 +6,9 @@ name: Deploy
 # Issue #324: Alembic migration job in the deploy pipeline.
 # Issue #327: production deployment executed and verified.
 # Assumes the existing GitHub OIDC deployment role (no long-lived AWS creds).
-# Pipeline: build api.zip + gateway.zip → deploy infrastructure stacks →
-# run Alembic migration → deploy the Compute stack → sync secret-backed
-# Lambda env vars from SSM → live smoke tests as final gate.
+# Pipeline: build api.zip + gateway.zip + auth_layer.zip → deploy
+# infrastructure stacks → run Alembic migration → deploy the Compute stack →
+# sync secret-backed Lambda env vars from SSM → live smoke tests as final gate.
 # GitHub environment `production` maps to CDK env `prod`.
 
 "on":
@@ -86,8 +86,10 @@ jobs:
     outputs:
       api_zip: ${{ steps.build.outputs.api_zip }}
       gateway_zip: ${{ steps.build.outputs.gateway_zip }}
+      auth_layer_zip: ${{ steps.build.outputs.auth_layer_zip }}
       api_sha256: ${{ steps.build.outputs.api_sha256 }}
       gateway_sha256: ${{ steps.build.outputs.gateway_sha256 }}
+      auth_layer_sha256: ${{ steps.build.outputs.auth_layer_sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -111,8 +113,10 @@ jobs:
           uv run python scripts/build_lambda.py --output dist/lambda --package all
           echo "api_zip=dist/lambda/api.zip" >> $GITHUB_OUTPUT
           echo "gateway_zip=dist/lambda/gateway.zip" >> $GITHUB_OUTPUT
+          echo "auth_layer_zip=dist/lambda/auth_layer.zip" >> $GITHUB_OUTPUT
           echo "api_sha256=$(cat dist/lambda/api.zip.sha256 | awk '{print $1}')" >> $GITHUB_OUTPUT
           echo "gateway_sha256=$(cat dist/lambda/gateway.zip.sha256 | awk '{print $1}')" >> $GITHUB_OUTPUT
+          echo "auth_layer_sha256=$(cat dist/lambda/auth_layer.zip.sha256 | awk '{print $1}')" >> $GITHUB_OUTPUT
 
       - name: Upload Lambda artifacts
         uses: actions/upload-artifact@v4
@@ -123,6 +127,8 @@ jobs:
             dist/lambda/api.zip.sha256
             dist/lambda/gateway.zip
             dist/lambda/gateway.zip.sha256
+            dist/lambda/auth_layer.zip
+            dist/lambda/auth_layer.zip.sha256
           retention-days: 7
 
   deploy:
@@ -152,6 +158,7 @@ jobs:
           cd dist/lambda
           sha256sum -c api.zip.sha256
           sha256sum -c gateway.zip.sha256
+          sha256sum -c auth_layer.zip.sha256
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -195,6 +202,7 @@ jobs:
           CDK_ENV: ${{ needs.resolve.outputs.cdk_env }}
           LAMBDA_ZIP: ${{ github.workspace }}/dist/lambda/api.zip
           GATEWAY_ZIP: ${{ github.workspace }}/dist/lambda/gateway.zip
+          AUTH_LAYER_ZIP: ${{ github.workspace }}/dist/lambda/auth_layer.zip
         run: |
           cd infra/cdk
           CDK_OUTDIR=cdk.out JSII_SILENCE_WARNING_UNTESTED_NODE_VERSION=1 \
@@ -257,6 +265,7 @@ jobs:
           # silently fall back to the raise-at-import placeholder code.
           LAMBDA_ZIP: ${{ github.workspace }}/dist/lambda/api.zip
           GATEWAY_ZIP: ${{ github.workspace }}/dist/lambda/gateway.zip
+          AUTH_LAYER_ZIP: ${{ github.workspace }}/dist/lambda/auth_layer.zip
         run: |
           cd infra/cdk
           # The ApiGateway stack owns the HTTP API routes and their Lambda
@@ -287,6 +296,19 @@ jobs:
           # warning so a subset of providers can be configured.
           uv run python scripts/sync_lambda_env.py \
             --target gateway \
+            --environment ${{ needs.resolve.outputs.cdk_env }} \
+            --region ${{ env.AWS_REGION }}
+
+      - name: Sync auth trigger environment (SSM)
+        if: needs.resolve.outputs.cdk_env == 'prod'
+        run: |
+          # The Cognito pre-sign-up and post-confirmation functions fail closed
+          # when the database configuration is missing. CDK does not own those
+          # values (the only provisioned parameter is the single Neon
+          # connection string), so inject the full DB_* set here after every
+          # deploy that resets the function environment.
+          uv run python scripts/sync_lambda_env.py \
+            --target auth_triggers \
             --environment ${{ needs.resolve.outputs.cdk_env }} \
             --region ${{ env.AWS_REGION }}
 

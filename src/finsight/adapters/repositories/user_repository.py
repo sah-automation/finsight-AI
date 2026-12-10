@@ -77,6 +77,17 @@ WHERE company_id = :company_id AND id = :id AND identity_id IS NULL
 {_RETURNING}
 """
 
+_REPAIR_IDENTITY = f"""
+UPDATE {_TABLE}
+SET identity_id = :value,
+    updated_at = now()
+WHERE company_id = :company_id AND id = :id
+    AND (identity_id IS NULL OR identity_id LIKE '%@%')
+{_RETURNING}
+"""
+
+_IDENTITY_LINK_GAP = "identity_id IS NULL OR identity_id LIKE '%@%'"
+
 _GET_USER_BY_INVITATION_CODE = f"""
 SELECT {_SELECT_COLUMNS} FROM {_TABLE}
 WHERE company_id = :company_id AND invitation_code = :invitation_code
@@ -168,6 +179,11 @@ def _row_to_user(row: Any) -> User | None:
     )
 
 
+def _identity_needs_repair(identity_id: str | None) -> bool:
+    """A missing link or an email-as-username value is not a verified subject."""
+    return not identity_id or '@' in identity_id
+
+
 def _create_user_memory(
     store: dict[str, User],
     company_id: CompanyId,
@@ -176,10 +192,13 @@ def _create_user_memory(
     role: Role,
 ) -> User:
     now = datetime.now(UTC)
-    for existing_id, existing_user in list(store.items()):
-        if existing_user.email == email and existing_id != str(user_id):
-            del store[existing_id]
-    prior = store.get(str(user_id))
+    # Mirror the Postgres upsert on (company_id, email): an existing row keeps
+    # its id and identity link, and only the role is refreshed.
+    for existing in store.values():
+        if existing.email == email:
+            updated = replace(existing, role=role, updated_at=now)
+            store[str(existing.id)] = updated
+            return updated
     user = User(
         id=user_id,
         company_id=company_id,
@@ -187,10 +206,7 @@ def _create_user_memory(
         role=role,
         mfa_status=MfaStatus.NOT_SET_UP,
         status=UserStatus.INVITED,
-        identity_id=prior.identity_id if prior is not None else None,
-        name=prior.name if prior is not None else '',
-        photo_key=prior.photo_key if prior is not None else None,
-        created_at=prior.created_at if prior is not None else now,
+        created_at=now,
         updated_at=now,
     )
     store[str(user_id)] = user
@@ -570,6 +586,57 @@ class UserRepository(UserRepositoryPort, BaseRepository):
         )
         linked = _row_to_user(await self._fetchone(result))
         return linked if linked is not None else await self.get_user(company_id, user_id)
+
+    async def list_users_with_identity_link_gap(
+        self,
+        company_id: CompanyId | None = None,
+    ) -> list[User]:
+        """List users whose identity is missing or still the email username."""
+        if self._session is None:
+            stores = (
+                self._memory.values()
+                if company_id is None
+                else [self._memory.get(str(company_id), {})]
+            )
+            return [
+                user
+                for store in stores
+                for user in store.values()
+                if _identity_needs_repair(user.identity_id)
+            ]
+        query = f'SELECT {_SELECT_COLUMNS} FROM {_TABLE} WHERE {_IDENTITY_LINK_GAP}'
+        params: dict[str, Any] = {}
+        if company_id is not None:
+            query += ' AND company_id = :company_id'
+            params['company_id'] = str(company_id)
+        query += ' ORDER BY created_at'
+        result = await self._execute(query, params)
+        users: list[User] = []
+        for row in await self._fetchall(result):
+            user = _row_to_user(row)
+            if user is not None:
+                users.append(user)
+        return users
+
+    async def repair_identity_link(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+        identity_id: str,
+    ) -> User | None:
+        """Replace a missing or email-shaped link; keep a correct link intact."""
+        if self._session is None:
+            store = self._memory.get(str(company_id), {})
+            existing = store.get(str(user_id))
+            if existing is None or not _identity_needs_repair(existing.identity_id):
+                return None
+            return _update_profile_memory(store, user_id, 'identity_id', identity_id)
+        await self._set_rls_context(company_id)
+        result = await self._execute(
+            _REPAIR_IDENTITY,
+            {'company_id': str(company_id), 'id': str(user_id), 'value': identity_id},
+        )
+        return _row_to_user(await self._fetchone(result))
 
     async def get_user_by_invitation_code(
         self,

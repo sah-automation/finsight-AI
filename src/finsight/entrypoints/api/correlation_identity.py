@@ -184,12 +184,12 @@ def _apply_claims(
                 claims.get('companyId'),
             )
         if user_id is None:
+            # Identity is the Cognito subject (sub); email/username are not
+            # verified identity ids and must not be used as fallbacks.
             user_id = _coalesce(
                 claims.get('sub'),
                 claims.get('user_id'),
                 claims.get('userId'),
-                claims.get('username'),
-                claims.get('email'),
             )
         if role is None:
             groups = claims.get('cognito:groups') or claims.get('groups')
@@ -241,16 +241,20 @@ def _extract_identity(request: Request) -> tuple[Any, Any, Any]:
 
     company_id, user_id, role = _apply_claims(company_id, user_id, role, claims_list)
 
-    # Client-supplied identity headers are a local-development fallback only:
-    # authoritative state/claims above always win.
-    headers = getattr(request, 'headers', {}) or {}
-    company_id = _coalesce(
-        company_id,
-        headers.get(_HEADER_COMPANY_ID),
-        headers.get('x-company_id'),
-    )
-    user_id = _coalesce(user_id, headers.get(_HEADER_USER_ID), headers.get('x-user_id'))
-    role = _coalesce(role, headers.get(_HEADER_ROLE), headers.get('x-user-role'))
+    # Client-supplied identity headers are a local-development fallback only.
+    # They are consulted ONLY when no verified identity was established
+    # (i.e., when token_verification is 'none' / development mode).
+    # A verified request (state or claims present) never accepts caller-chosen Company/Role.
+    has_verified_identity = company_id is not None or user_id is not None or role is not None
+    if not has_verified_identity:
+        headers = getattr(request, 'headers', {}) or {}
+        company_id = _coalesce(
+            company_id,
+            headers.get(_HEADER_COMPANY_ID),
+            headers.get('x-company_id'),
+        )
+        user_id = _coalesce(user_id, headers.get(_HEADER_USER_ID), headers.get('x-user_id'))
+        role = _coalesce(role, headers.get(_HEADER_ROLE), headers.get('x-user-role'))
 
     return company_id, user_id, role
 

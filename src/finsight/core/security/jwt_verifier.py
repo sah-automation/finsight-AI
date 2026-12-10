@@ -4,7 +4,8 @@ In production the backend validates bearer tokens against the Cognito user pool
 JWKS endpoint. In development/test the mock identity provider issues opaque
 ``mock-access-token-<email>-<ts>`` tokens, which are resolved by parsing the
 email (``parse_dev_token``). Identity headers (``x-company-id``, ``x-user-id``,
-``x-role``) forwarded by the BFF take precedence in all environments.
+``x-role``) forwarded by the BFF are only a development/test fallback; in
+production (token_verification=cognito_jwt) verified claims are authoritative.
 """
 
 from __future__ import annotations
@@ -159,13 +160,15 @@ def parse_dev_token(token: str) -> str | None:
 
 
 def identity_from_claims(claims: dict[str, Any]) -> dict[str, str]:
-    """Extract company_id / user_id / role from verified Cognito claims."""
+    """Extract company_id / user_id / role from verified Cognito claims.
+
+    Identity is the Cognito subject (sub); email is not a verified identity id
+    and must not be used as a fallback for token-based identity resolution.
+    """
     company_id = (
         claims.get('custom:company_id') or claims.get('company_id') or claims.get('companyId')
     )
-    user_id = (
-        claims.get('sub') or claims.get('user_id') or claims.get('userId') or claims.get('email')
-    )
+    user_id = claims.get('sub') or claims.get('user_id') or claims.get('userId')
     groups = claims.get('cognito:groups') or claims.get('groups')
     if isinstance(groups, (list, tuple, set)) and groups:
         role = str(next(iter(groups)))

@@ -1,7 +1,8 @@
 import 'server-only';
 
 import type { components } from '@/generated/api';
-import { BackendUnavailableError } from '@/lib/auth/types';
+import { BackendUnavailableError, SessionRejectedError } from '@/lib/auth/types';
+import { isSessionRejectedStatus } from '@/lib/auth/http-status';
 
 export type CurrentUser = components['schemas']['CurrentUser'];
 
@@ -70,6 +71,9 @@ export class BackendCurrentUserClient implements CurrentUserClient {
     }
 
     if (!response.ok) {
+      if (isSessionRejectedStatus(response.status)) {
+        throw new SessionRejectedError(response.status);
+      }
       throw new BackendUnavailableError(`Current-user request returned ${response.status}`);
     }
 

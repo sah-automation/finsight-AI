@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from finsight.core.types import CompanyId
+    from finsight.core.types import CompanyId, UserId
     from finsight.domain.entities.company import Company
     from finsight.domain.entities.user import User
 
@@ -103,6 +104,23 @@ class CreateCompanyResult:
         return str(self.company_id)
 
 
+@dataclass(frozen=True)
+class IdentityLinkRepairEntry:
+    """One user considered by the identity-link backfill.
+
+    ``outcome`` is ``planned`` (dry run), ``applied`` (written), ``unchanged``
+    (the link already matched) or ``failed`` (lookup or write error, in
+    ``error``).
+    """
+
+    company_id: CompanyId
+    user_id: UserId
+    current_identity_id: str | None
+    subject: str | None
+    outcome: str
+    error: str | None = None
+
+
 # Aliases for callers that prefer different names.
 OnboardingRequest = CreateCompanyInput
 OnboardingInput = CreateCompanyInput
@@ -131,6 +149,7 @@ __all__ = [
     'CreateCompanyResponse',
     'CreateCompanyResult',
     'CreateCompanyStatus',
+    'IdentityLinkRepairEntry',
     'OnboardingCommand',
     'OnboardingInput',
     'OnboardingRequest',

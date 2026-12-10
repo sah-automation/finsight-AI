@@ -32,32 +32,43 @@ class CognitoUserProvisioningAdapter(CognitoUserProvisioning):
         role: str | None = None,
     ) -> str | None:
         temp_pwd = temporary_password or secrets.token_urlsafe(16)
+        cognito_sub: str | None = None
         try:
             cognito_sub = self._create_cognito_user(email, company_id, temp_pwd, role)
             self._confirm_user(email)
             self._assign_role(email, role)
             return cognito_sub  # noqa: TRY300
         except self._client.exceptions.UsernameExistsException:
-            # User already exists - ensure they're confirmed and role-aligned.
+            # Existing user: align the group but do not invent an identity.
+            # Repair of an unlinked row goes through the operator backfill.
             self._confirm_user(email)
             self._assign_role(email, role)
-            # For existing user, we don't have the sub from create_user.
-            # The post-confirmation Lambda or PostAuthentication trigger will link it.
             return None
         except self._client.exceptions.NotAuthorizedException as exc:
-            # User is in FORCE_CHANGE_PASSWORD state (created with temp password)
-            # This is the expected state - they can sign in and change password.
+            # User is in FORCE_CHANGE_PASSWORD state (created with temp password).
+            # This is the expected state for administrator-created users, so keep
+            # the subject obtained from the create response instead of discarding it.
             if 'FORCE_CHANGE_PASSWORD' in str(exc):
                 self._assign_role(email, role)
-                return None
+                return cognito_sub
             raise CognitoError(f'Failed to create Cognito user: {exc}') from exc
         except Exception as exc:
             raise CognitoError(f'Failed to create Cognito user: {exc}') from exc
 
+    async def lookup_subject(self, email: str) -> str | None:
+        try:
+            response = self._client.admin_get_user(
+                UserPoolId=self._user_pool_id,
+                Username=email,
+            )
+        except Exception as exc:
+            raise CognitoError(f'Failed to look up Cognito user: {exc}') from exc
+        return self._read_subject(response.get('UserAttributes'))
+
     def _create_cognito_user(
         self, email: str, company_id: CompanyId, temporary_password: str, role: str | None
     ) -> str | None:
-        """Create user in Cognito and return the Cognito sub (identity ID)."""
+        """Create user in Cognito and return the subject from its attributes."""
         attributes = [
             {'Name': 'email', 'Value': email},
             {'Name': 'email_verified', 'Value': 'true'},
@@ -72,11 +83,19 @@ class CognitoUserProvisioningAdapter(CognitoUserProvisioning):
             TemporaryPassword=temporary_password,
             # Do NOT suppress - let Cognito send welcome email with temporary password
         )
-        # The response contains the created user with Username = Cognito sub
+        # The username is the email address in this pool, so it is not an identity.
+        # Read the authoritative subject from the created user's attributes.
         user = response.get('User', {})
-        cognito_sub = user.get('Username')
-        return str(cognito_sub) if cognito_sub is not None else None
-        # mypy: user.get returns Any, but we know Username is a string from Cognito API
+        return self._read_subject(user.get('Attributes'))
+
+    @staticmethod
+    def _read_subject(attributes: Any) -> str | None:
+        """Read the Cognito subject from an attribute list."""
+        for attribute in attributes or []:
+            if isinstance(attribute, dict) and attribute.get('Name') == 'sub':
+                value = attribute.get('Value')
+                return str(value) if value else None
+        return None
 
     def _confirm_user(self, email: str) -> None:
         self._client.admin_confirm_sign_up(

@@ -103,3 +103,41 @@ The API function's environment is CDK-managed plus secret-backed values:
   master-key rotation
 - Never commit secrets; never route secrets through CDK synthesis
 - Use GitHub OIDC for CI/CD
+
+## Identity Link Backfill
+
+Repair missing or email-shaped user identity links by reading the authoritative
+Cognito subject (`sub`) for each affected Company Admin.
+
+```bash
+# Dry run (default): report planned changes without writing
+uv run python -m finsight.platform.main backfill-identity-links --company <company-id>
+
+# Apply changes
+uv run python -m finsight.platform.main backfill-identity-links --company <company-id> --apply
+
+# All companies (omit --company)
+uv run python -m finsight.platform.main backfill-identity-links --apply
+```
+
+### When to run
+- A Company Admin cannot sign in on first attempt and shows
+  "temporarily unavailable".
+- The current-user bootstrap resolves the caller's Company and Role from the
+  verified Cognito subject. If the local user's `identity_id` is `NULL` or
+  email-shaped (e.g. `admin@example.com`), the lookup fails.
+
+### What it does
+1. Scans users whose `identity_id` is missing or email-shaped (contains `@`).
+2. For each user, looks up the Cognito `sub` attribute by email (the pool uses
+   email as the username).
+3. In dry-run mode, prints a table of planned repairs.
+4. In `--apply` mode, writes the subject only when the current link is missing
+   or email-shaped. A correct subject-shaped link is never overwritten.
+5. Exits non-zero if any lookup or write fails.
+
+### Idempotency and safety
+- Dry run is the default; no data is written without `--apply`.
+- A second `--apply` is a no-op: already-correct links are skipped.
+- Scope can be limited to one Company with `--company <id>`.
+- Fails loudly on Cognito or database errors; partial runs are visible.

@@ -8,7 +8,7 @@ import {
   signInWithService,
 } from '@/lib/auth/sign-in';
 import type { SessionService } from '@/lib/auth/session-service';
-import { BackendUnavailableError, SignInError } from '@/lib/auth/types';
+import { BackendUnavailableError, SessionRejectedError, SignInError } from '@/lib/auth/types';
 
 function user(permissions: string[]): CurrentUser {
   return {
@@ -77,6 +77,18 @@ describe('sign-in request handling', () => {
     expect(mapSignInError(new Error('raw provider text'))).toEqual({
       code: 'temporarily_unavailable',
       status: 503,
+    });
+  });
+
+  it('maps session rejection to the new session_rejected code and 403 status', () => {
+    // Per spec: rejected session always maps to HTTP 403 regardless of backend status (401/403)
+    expect(mapSignInError(new SessionRejectedError(401))).toEqual({
+      code: 'session_rejected',
+      status: 403,
+    });
+    expect(mapSignInError(new SessionRejectedError(403))).toEqual({
+      code: 'session_rejected',
+      status: 403,
     });
   });
 
