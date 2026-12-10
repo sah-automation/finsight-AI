@@ -115,8 +115,8 @@ def test_role_assume_policy_is_federated_on_the_vercel_subject() -> None:
 
     assert statement['Action'] == 'sts:AssumeRoleWithWebIdentity'
     conditions = statement['Condition']['StringEquals']
-    assert conditions['oidc.vercel.com/sah-automation:aud'] == 'https://vercel.com/fin-sight10'
-    assert conditions['oidc.vercel.com/sah-automation:sub'] == (
+    assert conditions['oidc.vercel.com/fin-sight10:aud'] == 'https://vercel.com/fin-sight10'
+    assert conditions['oidc.vercel.com/fin-sight10:sub'] == (
         'owner:fin-sight10:project:finsight-ai:environment:production'
     )
 
