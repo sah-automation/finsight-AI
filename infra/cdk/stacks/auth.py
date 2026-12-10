@@ -263,6 +263,31 @@ class AuthStack(Stack):
             },
         )
 
+        # Grant Cognito UserPool permission to invoke the trigger Lambdas.
+        # Without these resource-based policies, Cognito gets AccessDeniedException
+        # when invoking the triggers (UnexpectedLambdaException from AdminCreateUser).
+        pre_signup_lambda.add_permission(
+            f'PreSignUpLambdaInvokePermission{env_name}',
+            principal=iam.ServicePrincipal('cognito-idp.amazonaws.com'),
+            action='lambda:InvokeFunction',
+            source_account=Stack.of(self).account,
+            source_arn=self.user_pool.user_pool_arn,
+        )
+        post_confirmation_lambda.add_permission(
+            f'PostConfirmationLambdaInvokePermission{env_name}',
+            principal=iam.ServicePrincipal('cognito-idp.amazonaws.com'),
+            action='lambda:InvokeFunction',
+            source_account=Stack.of(self).account,
+            source_arn=self.user_pool.user_pool_arn,
+        )
+        pre_token_generation_lambda.add_permission(
+            f'PreTokenGenerationLambdaInvokePermission{env_name}',
+            principal=iam.ServicePrincipal('cognito-idp.amazonaws.com'),
+            action='lambda:InvokeFunction',
+            source_account=Stack.of(self).account,
+            source_arn=self.user_pool.user_pool_arn,
+        )
+
         # One group per business role.
         self.groups: dict[str, cognito.CfnUserPoolGroup] = {}
         self.role_groups = self.groups
