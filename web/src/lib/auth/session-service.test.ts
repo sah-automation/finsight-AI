@@ -6,6 +6,7 @@ import { MemorySessionStore } from '@/lib/auth/session-store';
 import {
   BackendUnavailableError,
   SessionExpiredError,
+  SessionRejectedError,
   SignInError,
   type IdentityProvider,
   type TokenSet,
@@ -273,5 +274,57 @@ describe('SessionService', () => {
 
     await sessions.signOut(signedIn.session.sessionId);
     expect(await store.get(signedIn.session.sessionId)).toBeNull();
+  });
+
+  it('propagates SessionRejectedError from current-user client without creating a session', async () => {
+    const identityProvider = provider({
+      signIn: async () => ({ kind: 'success' as const, tokens: tokens() }),
+    });
+    const store = new MemorySessionStore(() => 1_000);
+    const currentUserClient = {
+      fetch: vi.fn(async () => {
+        throw new SessionRejectedError(403);
+      }),
+    };
+    const sessions = new SessionService({
+      store,
+      identityProvider,
+      currentUserClient,
+      ttlSeconds: 3_600,
+      refreshAheadSeconds: 60,
+      clock: () => 1_000,
+    });
+
+    await expect(sessions.signIn('user@example.com', 'secret')).rejects.toBeInstanceOf(
+      SessionRejectedError,
+    );
+    // No session should be created
+    expect(await store.get('any')).toBeNull();
+  });
+
+  it('propagates SessionRejectedError from current-user client during password reset without creating a session', async () => {
+    const identityProvider = provider({
+      completeNewPasswordChallenge: async () => tokens(),
+    });
+    const store = new MemorySessionStore(() => 1_000);
+    const currentUserClient = {
+      fetch: vi.fn(async () => {
+        throw new SessionRejectedError(401);
+      }),
+    };
+    const sessions = new SessionService({
+      store,
+      identityProvider,
+      currentUserClient,
+      ttlSeconds: 3_600,
+      refreshAheadSeconds: 60,
+      clock: () => 1_000,
+    });
+
+    await expect(
+      sessions.completeNewPasswordChallenge('user@example.com', 'NewPass123!'),
+    ).rejects.toBeInstanceOf(SessionRejectedError);
+    // No session should be created
+    expect(await store.get('any')).toBeNull();
   });
 });

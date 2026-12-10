@@ -37,3 +37,19 @@ class CognitoUserProvisioning(ABC):
             Exception: If user creation fails (caller should handle).
         """
         raise NotImplementedError
+
+    @abstractmethod
+    async def lookup_subject(self, email: str) -> str | None:
+        """Return the Cognito subject (sub) for an existing user.
+
+        The email is used only as the Cognito username lookup key in a pool
+        configured with email as the username. The returned identity is always
+        the ``sub`` attribute, never the username.
+
+        Returns:
+            The Cognito subject, or None when the user has no subject attribute.
+
+        Raises:
+            CognitoError: If the directory lookup fails.
+        """
+        raise NotImplementedError

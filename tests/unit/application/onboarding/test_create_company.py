@@ -21,6 +21,8 @@ class _FakeConfig:
 def _build_orchestrator(
     user_repository: UserRepository | None = None,
     tracing: Any = None,
+    audit_log: Any = None,
+    cognito_user_provisioning: Any = None,
 ) -> CreateCompany:
     return CreateCompany(
         config=_FakeConfig(),
@@ -28,13 +30,42 @@ def _build_orchestrator(
         user_repository=user_repository,
         partition_manager=None,
         partition_metadata_repository=None,
-        audit_log=None,
+        audit_log=audit_log,
         role_cache=None,
         metering=None,
         document_stamp=None,
         unit_of_work=None,
         tracing=tracing,
+        cognito_user_provisioning=cognito_user_provisioning,
     )
+
+
+class _FakeProvisioning:
+    def __init__(self, subject: str | None) -> None:
+        self._subject = subject
+
+    async def create_user(
+        self,
+        email: str,
+        company_id: Any,
+        temporary_password: str | None = None,
+        role: str | None = None,
+    ) -> str | None:
+        return self._subject
+
+    async def lookup_subject(self, email: str) -> str | None:
+        return self._subject
+
+
+class _RecordingAuditLog:
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+
+    async def write_audit_log(self, **kwargs: Any) -> None:
+        self.events.append(kwargs)
+
+    async def append(self, **kwargs: Any) -> None:
+        self.events.append(kwargs)
 
 
 class TestCreateCompanyUseCase:
@@ -186,3 +217,143 @@ class TestCreateCompanyUseCase:
                 )
             )
         assert 'valid admin email is required' in str(exc_info.value).lower()
+
+    @pytest.mark.unit
+    def test_onboarding_links_created_admin_to_the_cognito_subject(self) -> None:
+        """A created Company Admin is linked to the verified subject, not the email."""
+        user_repo = UserRepository()  # In-memory mode
+        orchestrator = _build_orchestrator(
+            user_repository=user_repo,
+            cognito_user_provisioning=_FakeProvisioning('sub-admin'),
+        )
+
+        result = asyncio.run(
+            orchestrator.run(
+                {
+                    'company_name': 'Test Company',
+                    'region': 'us-east-1',
+                    'admin_email': 'admin@example.com',
+                }
+            )
+        )
+
+        assert result.user is not None
+        assert result.user.identity_id == 'sub-admin'
+        resolved = asyncio.run(user_repo.resolve_identity('sub-admin'))
+        assert resolved is not None
+        assert resolved.id == result.user.id
+
+    @pytest.mark.unit
+    def test_onboarding_records_a_warning_and_audit_entry_when_identity_is_missing(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A missing identity link is recorded rather than silently ignored."""
+        user_repo = UserRepository()  # In-memory mode
+        audit_log = _RecordingAuditLog()
+        orchestrator = _build_orchestrator(
+            user_repository=user_repo,
+            audit_log=audit_log,
+            cognito_user_provisioning=_FakeProvisioning(None),
+        )
+
+        with caplog.at_level('WARNING'):
+            result = asyncio.run(
+                orchestrator.run(
+                    {
+                        'company_name': 'Test Company',
+                        'region': 'us-east-1',
+                        'admin_email': 'admin@example.com',
+                    }
+                )
+            )
+
+        assert result.user is not None
+        assert result.user.identity_id is None
+        assert str(result.company_id) in caplog.text
+        assert str(result.user.id) in caplog.text
+        missing = [
+            event
+            for event in audit_log.events
+            if event.get('action') == 'company_admin_identity_link_missing'
+        ]
+        assert len(missing) == 1
+        assert str(result.user.id) == missing[0]['resource_id']
+
+    @pytest.mark.unit
+    def test_repeated_onboarding_links_identity_to_the_persisted_user(self) -> None:
+        """A repeat onboarding must write follow-ups to the persisted user id.
+
+        The repository upserts on (company_id, email) and returns the existing
+        row, whose id differs from the candidate generated for this attempt.
+        Reusing the candidate id silently writes to no row.
+
+        But the identity link must not be overwritten if it already exists and
+        differs - link_identity is idempotent and protects the existing link.
+        """
+        request_key = str(uuid.uuid4())
+        request = {
+            'company_name': 'Test Company',
+            'region': 'us-east-1',
+            'admin_email': 'admin@example.com',
+            'request_key': request_key,
+        }
+
+        repo = UserRepository()  # In-memory mode
+        first = asyncio.run(
+            _build_orchestrator(
+                user_repository=repo,
+                cognito_user_provisioning=_FakeProvisioning('sub-first'),
+            ).run(request)
+        )
+
+        second = asyncio.run(
+            _build_orchestrator(
+                user_repository=repo,
+                cognito_user_provisioning=_FakeProvisioning('sub-second'),
+            ).run(request)
+        )
+
+        assert first.user is not None
+        assert second.user is not None
+        assert second.user.id == first.user.id
+        # The existing identity link must NOT be overwritten
+        assert second.user.identity_id == 'sub-first'
+        resolved = asyncio.run(repo.resolve_identity('sub-first'))
+        assert resolved is not None
+        assert resolved.id == first.user.id
+
+    @pytest.mark.unit
+    def test_repeated_onboarding_keeps_an_existing_identity_link(self) -> None:
+        """A retried onboarding attempt must not clear or replace a correct link."""
+        request_key = str(uuid.uuid4())
+        request = {
+            'company_name': 'Test Company',
+            'region': 'us-east-1',
+            'admin_email': 'admin@example.com',
+            'request_key': request_key,
+        }
+
+        first_repo = UserRepository()  # In-memory mode
+        first = asyncio.run(
+            _build_orchestrator(
+                user_repository=first_repo,
+                cognito_user_provisioning=_FakeProvisioning('sub-admin'),
+            ).run(request)
+        )
+
+        # A later attempt without the in-process result cache, where Cognito
+        # reports the user already exists (no subject returned).
+        second_repo = first_repo
+        second = asyncio.run(
+            _build_orchestrator(
+                user_repository=second_repo,
+                cognito_user_provisioning=_FakeProvisioning(None),
+            ).run(request)
+        )
+
+        assert first.user is not None
+        assert second.user is not None
+        assert second.user.identity_id == 'sub-admin'
+        resolved = asyncio.run(second_repo.resolve_identity('sub-admin'))
+        assert resolved is not None
+        assert resolved.id == first.user.id

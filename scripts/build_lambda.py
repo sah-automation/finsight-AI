@@ -154,9 +154,52 @@ exec python -m uvicorn finsight.entrypoints.gateway.app:app \\
   --host 0.0.0.0 --port "${PORT:-8080}"
 """
 
+# Auth layer: only psycopg2 for the Cognito trigger functions.
+# The layer structure is python/ at the root so Lambda can import from it.
+AUTH_LAYER_EXCLUDED_DEPS: frozenset[str] = SHARED_TRIMMED_DEPS | {
+    'litellm',
+    'openai',
+    'jiter',
+    'tiktoken',
+    'aiohttp',
+    'frozenlist',
+    'multidict',
+    'propcache',
+    'yarl',
+    'uvicorn',
+    'uvloop',
+    'httptools',
+    'watchfiles',
+    'websockets',
+    'sqlalchemy',
+    'alembic',
+    'asyncpg',
+    'psycopg',
+    'psycopg_pool',
+    'pgvector',
+    'pdfplumber',
+    'pdfminer',
+    'pypdfium2',
+    'pypdfium2_raw',
+    'PIL',
+    'pillow.libs',
+    'pytesseract',
+    'pdf2image',
+    'docx',
+    'openpyxl',
+    'et_xmlfile',
+    'redis',
+    'lxml',
+    'faker',
+    'email_validator',
+    'python_multipart',
+    'greenlet',
+}
+
 PACKAGE_EXCLUSIONS: dict[str, frozenset[str]] = {
     'api': API_EXCLUDED_DEPS,
     'gateway': GATEWAY_EXCLUDED_DEPS,
+    'auth_layer': AUTH_LAYER_EXCLUDED_DEPS,
 }
 
 
@@ -285,6 +328,75 @@ def _write_package(output_dir: Path, source_root: Path, deps_dir: Path, package:
     return archive_path
 
 
+def _vendor_auth_layer_deps(deps_dir: Path) -> None:
+    """Install only psycopg2 for the auth layer."""
+    deps_dir.mkdir(parents=True, exist_ok=True)
+    # Install psycopg2-binary directly for the Lambda platform
+    subprocess.run(  # noqa: S603
+        [  # noqa: S607
+            'uv',
+            'pip',
+            'install',
+            '--no-deps',
+            '--no-compile',
+            '--python-platform',
+            LAMBDA_PLATFORM,
+            '--python-version',
+            LAMBDA_PYTHON_VERSION,
+            '--target',
+            str(deps_dir),
+            'psycopg2-binary==2.9.9',
+        ],
+        check=True,
+        cwd=REPO_ROOT,
+    )
+
+
+def _write_auth_layer(output_dir: Path, deps_dir: Path, source_root: Path) -> Path:
+    """Write the auth Lambda layer zip with psycopg2 dependency and shared_config.
+
+    Lambda layers expect the Python packages under 'python/' at the archive root.
+    """
+    # Use a separate deps directory for the auth layer with only psycopg2
+    auth_layer_deps = output_dir / 'auth_layer_deps'
+    shutil.rmtree(auth_layer_deps, ignore_errors=True)
+    _vendor_auth_layer_deps(auth_layer_deps)
+
+    archive_path = output_dir / 'auth_layer.zip'
+    with zipfile.ZipFile(archive_path, 'w', zipfile.ZIP_DEFLATED) as archive:
+        # Add vendored dependencies under 'python/' prefix for Lambda layer
+        for path in sorted(auth_layer_deps.rglob('*')):
+            if not path.is_file():
+                continue
+            if path.suffix in EXCLUDED_SUFFIXES:
+                continue
+            if path.name in EXCLUDED_NAMES:
+                continue
+            if EXCLUDED_DIRS.intersection(path.parts):
+                continue
+            archive_name = 'python/' + path.relative_to(auth_layer_deps).as_posix()
+            _add_file(archive, path, archive_name)
+
+        # Add shared_config module (required by auth trigger handlers)
+        shared_config_src = source_root / 'infra' / 'cdk' / 'lambdas' / 'auth' / 'shared_config'
+        if shared_config_src.exists():
+            for path in sorted(shared_config_src.rglob('*')):
+                if not path.is_file():
+                    continue
+                if path.suffix in EXCLUDED_SUFFIXES:
+                    continue
+                if path.name in EXCLUDED_NAMES:
+                    continue
+                if EXCLUDED_DIRS.intersection(path.parts):
+                    continue
+                archive_name = 'python/' + path.relative_to(shared_config_src.parent).as_posix()
+                _add_file(archive, path, archive_name)
+
+    # Cleanup
+    shutil.rmtree(auth_layer_deps, ignore_errors=True)
+    return archive_path
+
+
 def _enforce_unzipped_size(archive_path: Path, limit_mb: int = LAMBDA_UNZIPPED_LIMIT_MB) -> None:
     """Fail the build loudly when a package exceeds the Lambda unzipped quota."""
     with zipfile.ZipFile(archive_path) as archive:
@@ -308,11 +420,13 @@ def build_lambda(
     Runtime dependencies are vendored from the frozen lockfile once and reused
     for every package, unless ``deps_dir`` is supplied, in which case that
     directory's contents are flattened into the archive roots instead (used by
-    tests). ``package`` is ``'api'``, ``'gateway'``, or ``'all'``.
+    tests). ``package`` is ``'api'``, ``'gateway'``, ``'auth_layer'``, or ``'all'``.
     """
-    if package not in ('api', 'gateway', 'all'):
-        raise ValueError(f"Unknown package {package!r}; expected 'api', 'gateway', or 'all'")
-    packages = ('api', 'gateway') if package == 'all' else (package,)
+    if package not in ('api', 'gateway', 'auth_layer', 'all'):
+        raise ValueError(
+            f"Unknown package {package!r}; expected 'api', 'gateway', 'auth_layer', or 'all'"
+        )
+    packages = ('api', 'gateway', 'auth_layer') if package == 'all' else (package,)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     staging_deps = output_dir / 'deps'
@@ -324,7 +438,10 @@ def build_lambda(
 
     archive_paths = []
     for name in packages:
-        archive_path = _write_package(output_dir, source_root, deps_dir, name)
+        if name == 'auth_layer':
+            archive_path = _write_auth_layer(output_dir, deps_dir, source_root)
+        else:
+            archive_path = _write_package(output_dir, source_root, deps_dir, name)
         _enforce_unzipped_size(archive_path)
         digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
         archive_path.with_suffix('.zip.sha256').write_text(
@@ -344,9 +461,9 @@ def main() -> int:
     parser.add_argument('--output', default='dist/lambda', help='Output directory')
     parser.add_argument(
         '--package',
-        choices=('api', 'gateway', 'all'),
+        choices=('api', 'gateway', 'auth_layer', 'all'),
         default='all',
-        help='Which package to build (default: both)',
+        help='Which package to build (default: all)',
     )
     args = parser.parse_args()
 

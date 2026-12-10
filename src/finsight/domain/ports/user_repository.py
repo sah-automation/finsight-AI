@@ -66,6 +66,41 @@ class UserRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def link_identity(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+        identity_id: str,
+    ) -> User | None:
+        """Link an unlinked row to a verified identity; never overwrite a link."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_users_with_identity_link_gap(
+        self,
+        company_id: CompanyId | None = None,
+    ) -> list[User]:
+        """List users whose identity link is missing or email-shaped.
+
+        The optional company scope exists only for the operator backfill. When it
+        is None the platform-scoped repair reads across companies.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    async def repair_identity_link(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+        identity_id: str,
+    ) -> User | None:
+        """Replace a missing or email-shaped link with the real subject.
+
+        A correct subject-shaped link is never overwritten; that returns None.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
     async def get_user_by_invitation_code(
         self,
         company_id: CompanyId,

@@ -1786,16 +1786,6 @@
         ],
         "summary": " Get Root",
         "operationId": "current_user_root_me",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1803,16 +1793,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1827,16 +1807,6 @@
         ],
         "summary": " Get Slash",
         "operationId": "current_user_slash_me",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1844,16 +1814,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2830,16 +2790,6 @@
         ],
         "summary": " Get Root",
         "operationId": "current_user_root_current-user",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2847,16 +2797,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2871,16 +2811,6 @@
         ],
         "summary": " Get Slash",
         "operationId": "current_user_slash_current-user",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2888,16 +2818,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2912,16 +2832,6 @@
         ],
         "summary": " Get Root",
         "operationId": "current_user_root_current_user",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2929,16 +2839,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2953,16 +2853,6 @@
         ],
         "summary": " Get Slash",
         "operationId": "current_user_slash_current_user",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2970,16 +2860,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2994,16 +2874,6 @@
         ],
         "summary": " Get Nested Me",
         "operationId": "current_user_nested_me_users",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3011,16 +2881,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3035,16 +2895,6 @@
         ],
         "summary": " Get Root",
         "operationId": "current_user_root_user",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3052,16 +2902,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3076,16 +2916,6 @@
         ],
         "summary": " Get Slash",
         "operationId": "current_user_slash_user",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3093,16 +2923,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3117,16 +2937,6 @@
         ],
         "summary": " Get Nested Me",
         "operationId": "current_user_nested_me_user",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3134,16 +2944,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3158,16 +2958,6 @@
         ],
         "summary": " Get Root",
         "operationId": "current_user_root_auth",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3175,16 +2965,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3199,16 +2979,6 @@
         ],
         "summary": " Get Slash",
         "operationId": "current_user_slash_auth",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3216,16 +2986,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3240,16 +3000,6 @@
         ],
         "summary": " Get Nested Me",
         "operationId": "current_user_nested_me_auth",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3257,16 +3007,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3281,16 +3021,6 @@
         ],
         "summary": " Get Root",
         "operationId": "current_user_root_whoami",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3298,16 +3028,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3322,16 +3042,6 @@
         ],
         "summary": " Get Slash",
         "operationId": "current_user_slash_whoami",
-        "parameters": [
-          {
-            "name": "context",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "title": "Context"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3339,16 +3049,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUser"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }

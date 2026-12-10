@@ -39,6 +39,13 @@ def _gateway_asset() -> str | None:
     )
 
 
+def _auth_layer_asset() -> str | None:
+    """Return the auth layer zip path when it has been built, otherwise None."""
+    return _require_zip_or_none(
+        'AUTH_LAYER_ZIP', CDK_ROOT.parents[1] / 'dist' / 'lambda' / 'auth_layer.zip'
+    )
+
+
 def _require_zip_or_none(env_var: str, default_zip: Path) -> str | None:
     """Resolve a Lambda asset path, failing loudly when explicitly misconfigured.
 
@@ -100,7 +107,13 @@ def main() -> None:
         env_config=env_config,
     )
     msg = MessagingStack(app, f'FinSight-{env_name}-Messaging', env=env, env_name=env_name)
-    auth = AuthStack(app, f'FinSight-{env_name}-Auth', env=env, env_name=env_name)
+    auth = AuthStack(
+        app,
+        f'FinSight-{env_name}-Auth',
+        env=env,
+        env_name=env_name,
+        auth_layer_zip=_auth_layer_asset(),
+    )
     api_gateway = ApiGatewayStack(
         app,
         f'FinSight-{env_name}-ApiGateway',

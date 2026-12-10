@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { BackendUnavailableError, SignInError } from '@/lib/auth/types';
+import { BackendUnavailableError, SessionRejectedError, SignInError } from '@/lib/auth/types';
 import type { SessionService } from '@/lib/auth/session-service';
 import { capabilitiesFor, landingPath } from '@/lib/auth/permissions';
 import {
@@ -11,6 +11,7 @@ import {
   trimmedField,
 } from '@/lib/auth/route-body';
 import type { SignInErrorCode } from '@/lib/messages';
+import { HttpStatus } from '@/lib/auth/http-status';
 
 /** Credentials posted by the sign-in form. */
 export interface SignInCredentials {
@@ -78,22 +79,27 @@ export function parseCompletePasswordResetPayload(
 }
 
 const statusByCode: Record<SignInErrorCode, number> = {
-  invalid_request: 400,
-  invalid_credentials: 401,
-  account_locked: 423,
-  account_not_confirmed: 403,
-  password_reset_required: 403,
-  temporarily_unavailable: 503,
+  invalid_request: HttpStatus.badRequest,
+  invalid_credentials: HttpStatus.unauthorized,
+  account_locked: HttpStatus.locked,
+  account_not_confirmed: HttpStatus.forbidden,
+  password_reset_required: HttpStatus.forbidden,
+  session_rejected: HttpStatus.forbidden,
+  temporarily_unavailable: HttpStatus.serviceUnavailable,
 };
 
 export function mapSignInError(error: unknown): SignInFailure {
   if (error instanceof SignInError) {
     return { code: error.code, status: statusByCode[error.code] };
   }
-  if (error instanceof BackendUnavailableError) {
-    return { code: 'temporarily_unavailable', status: 503 };
+  if (error instanceof SessionRejectedError) {
+    // Per spec: rejected session always maps to HTTP 403 regardless of backend status (401/403)
+    return { code: 'session_rejected', status: HttpStatus.forbidden };
   }
-  return { code: 'temporarily_unavailable', status: 503 };
+  if (error instanceof BackendUnavailableError) {
+    return { code: 'temporarily_unavailable', status: HttpStatus.serviceUnavailable };
+  }
+  return { code: 'temporarily_unavailable', status: HttpStatus.serviceUnavailable };
 }
 
 export async function signInWithService(
