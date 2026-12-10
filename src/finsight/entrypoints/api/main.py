@@ -24,6 +24,23 @@ from finsight.entrypoints.api.app import create_app
 __all__ = ['create_app', 'handler']
 
 
+# Lambda reuses one execution environment for many invocations, and the cached
+# container holds loop-bound async resources (asyncpg pool connections, locks).
+# A fresh loop per invocation strands them, so keep one loop alive for the
+# lifetime of the environment. ``asyncio.Runner`` creates its loop on first use
+# and reuses it without the deprecated loop accessors.
+@cache
+def _runner() -> asyncio.Runner:
+    """Return the runner that owns the loop shared by warm invocations."""
+    return asyncio.Runner()
+
+
+def _run(coroutine: Any) -> dict[str, Any]:
+    """Run one invocation to completion on the shared loop."""
+    result: dict[str, Any] = _runner().run(coroutine)
+    return result
+
+
 @cache
 def _get_app() -> Any:
     """Build and cache the ASGI application once."""
@@ -178,7 +195,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """
     app = _get_app()
     try:
-        return asyncio.run(_asgi_response(app, event, context))
+        return _run(_asgi_response(app, event, context))
     except Exception as exc:  # noqa: BLE001  # pragma: no cover - defensive gateway fallback
         return {
             'statusCode': 502,
