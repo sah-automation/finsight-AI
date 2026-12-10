@@ -192,3 +192,32 @@ These records contradict the code or newer decisions. They are listed so agents 
 2. Onboarding remains reachable only from the local platform tool. The tool builds `CreateCompany` through the composition root (`finsight.composition.create_onboarding_use_case`), as the test bootstrap already does (`scripts/bootstrap/companies.py:52-69`).
 3. No config switch was added. The switch rules govern behaviour that keeps two supported runtime paths; a public endpoint that creates tenants is not such a behaviour, and a flag would leave the vulnerable route deployed until a second release. Rollback is the revert commit.
 4. Audit check on 2026-12-04: the production API Gateway access log retains 30 days but records the route key (`ANY /{proxy+}`), not the request path. CloudWatch Lambda logs for `/aws/lambda/finsight-prod-api` contain six `/onboarding` requests, all on 2026-12-03 with `company_id=smoke-test-readonly-tenant` and the same user id: `GET /onboarding/companies` returned 404 twice, and `POST /onboarding` returned 404, 403, 500 and 403. No request returned 201. The deployed Lambda at that time still carried the routes from PRs #421/#423, so deploying this removal is the actual production fix.
+
+## Vercel web runtime identity and session table key (issue #475)
+
+1. Phase 2's ADR-0015 sync contract listed eight SSM keys. Production sign-in
+   failed because the BFF's DynamoDB session store had no credentials, so the
+   contract now has a ninth key, `WEB_SESSION_ROLE_ARN`, published by
+   `WebLoggingStack` at `/finsight/{env}/web/WEB_SESSION_ROLE_ARN`. It is a role
+   identifier, not a credential, so readable encrypted Config remains valid.
+   The full ruling is the amendment appended to
+   `docs/adr/0015-vercel-cutover-secrets-logging-and-previews.md`.
+2. One Vercel-OIDC role now serves both log forwarding and session storage.
+   `finsight-{env}-web-runtime` keeps the log-group grants and adds
+   `dynamodb:GetItem`/`PutItem`/`DeleteItem` on the sessions table. The BFF
+   assumes it per operation from `x-vercel-oidc-token`
+   (`web/src/lib/aws/vercel-identity.ts`); `DynamoSessionStore` refuses to fall
+   back to ambient credentials.
+3. `WebLoggingStack` was synthesized but never deployed: the prod deploy
+   workflow omitted it, which is why no OIDC role or log group existed. The
+   workflow now deploys it for prod only.
+4. The OIDC trust moved to Vercel team issuer mode:
+   `https://oidc.vercel.com/sah-automation` with audience
+   `https://vercel.com/sah-automation`. The earlier values
+   (`https://oidc.vercel.com` for both) could not match a real token.
+5. `finsight-{env}-sessions` is keyed by `session_id` alone. The store reads and
+   deletes with only the opaque cookie value, so `company_id` stays a plain
+   attribute instead of a sort key. The prod table was empty and was recreated.
+6. `make preflight` remains the gate; the only new runtime failure mode is a
+   startup error when `SESSION_STORE=dynamodb` and `WEB_SESSION_ROLE_ARN` is
+   absent, which is intentional (fail loudly instead of a request-time 503).

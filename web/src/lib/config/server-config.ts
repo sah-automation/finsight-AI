@@ -13,6 +13,7 @@ export interface ServerConfig {
   cognitoClientId: string;
   sessionStore: SessionStoreKind;
   sessionTableName: string | null;
+  sessionRoleArn: string | null;
   sessionCookieName: string;
   sessionCookieSecure: boolean;
   sessionTtlSeconds: number;
@@ -122,6 +123,17 @@ export function parseServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
     throw new ServerConfigError('SESSION_TABLE_NAME is required when SESSION_STORE=dynamodb');
   }
 
+  // The BFF holds no long-lived AWS keys (ADR-0015): DynamoDB access is an
+  // in-request role assumption from the Vercel OIDC token. Missing the role ARN
+  // would only surface as an opaque 503 at sign-in, so refuse to start.
+  const sessionRoleArn = env.WEB_SESSION_ROLE_ARN?.trim() || null;
+  if (sessionStoreRaw === 'dynamodb' && !sessionRoleArn) {
+    throw new ServerConfigError('WEB_SESSION_ROLE_ARN is required when SESSION_STORE=dynamodb');
+  }
+  if (sessionRoleArn && !/^arn:aws[a-z-]*:iam::\d{12}:role\/.+$/.test(sessionRoleArn)) {
+    throw new ServerConfigError('WEB_SESSION_ROLE_ARN must be an IAM role ARN');
+  }
+
   // A preview mock deployment owns no production backend or Cognito secrets,
   // so only the real backend target requires them.
   const backendRaw = env.BACKEND_API_URL?.trim();
@@ -159,6 +171,7 @@ export function parseServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
         : required(env, 'COGNITO_CLIENT_ID'),
     sessionStore: sessionStoreRaw,
     sessionTableName,
+    sessionRoleArn,
     sessionCookieName: env.SESSION_COOKIE_NAME?.trim() || 'finsight_session',
     sessionCookieSecure,
     sessionTtlSeconds: refreshTokenDays * 24 * 60 * 60,

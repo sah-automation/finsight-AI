@@ -29,7 +29,8 @@ Copy `.env.example` to `.env.local` and fill in the values. `SESSION_COOKIE_SECU
 ## Session storage
 
 - `SESSION_STORE=memory` is the default and is suitable for local development and tests.
-- `SESSION_STORE=dynamodb` uses `SESSION_TABLE_NAME` and the shared DynamoDB session table.
+- `SESSION_STORE=dynamodb` uses `SESSION_TABLE_NAME` and the shared DynamoDB session table. Rows are keyed by the opaque `session_id` only.
+- Production reaches DynamoDB through the Vercel-OIDC role in `WEB_SESSION_ROLE_ARN`: the BFF exchanges the request's `x-vercel-oidc-token` for short-lived credentials per operation. There are no long-lived AWS keys in Vercel, and the store refuses to fall back to ambient credentials.
 
 ## Dependencies
 

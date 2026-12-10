@@ -100,7 +100,7 @@ Retry bound (3 attempts, 200ms base backoff) and the STS session length
 (900s) are fixed operational bounds, not config switches, and are not part of
 `web.vercel.*`.
 
-Owner gates: the OIDC role ARN and the log group name are configured as
-Vercel project environment variables (`WEB_LOG_ROLE_ARN`, `WEB_LOG_GROUP`)
-set from the CDK stack output once, since the SSM sync contract in
-ADR-0015 is closed at exactly eight values.
+Owner gates: the same Vercel-OIDC role (`finsight-{env}-web-runtime`) serves log
+forwarding and session storage. Its ARN is published by CDK to SSM and synced as
+`WEB_SESSION_ROLE_ARN` (ADR-0015 amendment); `WEB_LOG_GROUP` comes from
+`web.vercel.otlp_log_group`. No long-lived AWS keys live in Vercel.

@@ -54,23 +54,43 @@ def _get_user_attributes(event: dict[str, Any]) -> dict[str, Any]:
     return request.get('userAttributes') or {}
 
 
-def _claims_override_details(event: dict[str, Any]) -> dict[str, Any]:
-    """Get or create the V2_0 ``claimsAndScopeOverrideDetails`` container.
+def _as_dict(value: Any) -> dict[str, Any] | None:
+    """Return ``value`` when it is a dict, otherwise ``None``.
 
-    Cognito V2_0 events may have ``response: null``, so ensure it's a dict
-    before calling setdefault.
+    Cognito serialises every optional container in the V2_0 response as an
+    explicit ``null`` (for example ``{"claimsAndScopeOverrideDetails": null}``)
+    rather than omitting it, so ``setdefault`` alone cannot be used: it returns
+    the existing ``None`` instead of the default.
     """
-    response = event.get('response')
-    if not isinstance(response, dict):
+    return value if isinstance(value, dict) else None
+
+
+def _claims_override_details(event: dict[str, Any]) -> dict[str, Any]:
+    """Get or create the V2_0 ``claimsAndScopeOverrideDetails`` container."""
+    response = _as_dict(event.get('response'))
+    if response is None:
         response = {}
         event['response'] = response
-    return response.setdefault('claimsAndScopeOverrideDetails', {})
+
+    claims_override = _as_dict(response.get('claimsAndScopeOverrideDetails'))
+    if claims_override is None:
+        claims_override = {}
+        response['claimsAndScopeOverrideDetails'] = claims_override
+    return claims_override
 
 
 def _token_claims(claims_override: dict[str, Any], token_generation: str) -> dict[str, Any]:
     """Get or create one token generation's ``claimsToAddOrOverride`` map."""
-    generation = claims_override.setdefault(token_generation, {})
-    return generation.setdefault('claimsToAddOrOverride', {})
+    generation = _as_dict(claims_override.get(token_generation))
+    if generation is None:
+        generation = {}
+        claims_override[token_generation] = generation
+
+    claims = _as_dict(generation.get('claimsToAddOrOverride'))
+    if claims is None:
+        claims = {}
+        generation['claimsToAddOrOverride'] = claims
+    return claims
 
 
 def _inject_claims(
