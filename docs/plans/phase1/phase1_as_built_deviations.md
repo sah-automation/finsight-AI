@@ -197,10 +197,10 @@ These records contradict the code or newer decisions. They are listed so agents 
 
 1. Phase 2's ADR-0015 sync contract listed eight SSM keys. Production sign-in
    failed because the BFF's DynamoDB session store had no credentials, so the
-   contract now has a ninth key, `WEB_SESSION_ROLE_ARN`, published by
-   `WebLoggingStack` at `/finsight/{env}/web/WEB_SESSION_ROLE_ARN`. It is a role
-   identifier, not a credential, so readable encrypted Config remains valid.
-   The full ruling is the amendment appended to
+   contract now has a ninth key, `WEB_SESSION_ROLE_ARN`, and a tenth,
+   `WEB_LOG_GROUP`, both published by `WebLoggingStack` at
+   `/finsight/{env}/web/`. They are identifiers, not credentials, so readable
+   encrypted Config remains valid. The full ruling is the amendment appended to
    `docs/adr/0015-vercel-cutover-secrets-logging-and-previews.md`.
 2. One Vercel-OIDC role now serves both log forwarding and session storage.
    `finsight-{env}-web-runtime` keeps the log-group grants and adds
@@ -221,3 +221,12 @@ These records contradict the code or newer decisions. They are listed so agents 
 6. `make preflight` remains the gate; the only new runtime failure mode is a
    startup error when `SESSION_STORE=dynamodb` and `WEB_SESSION_ROLE_ARN` is
    absent, which is intentional (fail loudly instead of a request-time 503).
+7. Log forwarding is scheduled with `after()`, and its callback must return the
+   forwarding promise. The first version used `void forwardBffLog(...)`, so
+   `waitUntil` had nothing to await and Vercel ended the invocation before the
+   STS exchange and OTLP POST. The callback now awaits delivery.
+8. The CloudWatch Logs OTLP endpoint rejects a POST whose log stream does not
+   exist and does not create one. The BFF creates `web-prod-bff` idempotently
+   before the first POST in each instance, using the role's existing
+   `logs:CreateLogStream` grant. After this, live records appear in
+   `/aws/finsight/web-prod` with only the eight allow-listed fields.

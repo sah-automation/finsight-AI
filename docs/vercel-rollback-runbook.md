@@ -24,9 +24,10 @@ last-known-good SSM values:
 1. Restore the previous values in SSM under `/finsight/prod/web/` (the
    allow-listed keys: `BACKEND_API_URL`, `COGNITO_REGION`,
    `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `AWS_REGION`, `SESSION_STORE`,
-   `SESSION_TABLE_NAME`, `SESSION_COOKIE_SECURE`, `WEB_SESSION_ROLE_ARN`).
-   `WEB_SESSION_ROLE_ARN` is written by the `WebLoggingStack`; restore it by
-   redeploying that stack rather than hand-editing the parameter.
+   `SESSION_TABLE_NAME`, `SESSION_COOKIE_SECURE`, `WEB_SESSION_ROLE_ARN`,
+   `WEB_LOG_GROUP`). `WEB_SESSION_ROLE_ARN` and `WEB_LOG_GROUP` are written by
+   the `WebLoggingStack`; restore them by redeploying that stack rather than
+   hand-editing the parameters.
 2. Run `uv run python scripts/sync_vercel_env.py --environment prod --region "$AWS_REGION"`.
 3. Confirm `sync_vercel_env.py --check-preview-scope` passes.
 4. Trigger the Vercel Deploy Hook (or promote the previous deployment) to
