@@ -149,7 +149,7 @@ def _dynamo_table(
     *,
     table_name: str,
     partition_key: str,
-    sort_key: str,
+    sort_key: str | None = None,
     encryption: dynamodb.TableEncryption,
     encryption_key: kms.IKey | None,
     point_in_time_recovery: bool,
@@ -164,12 +164,15 @@ def _dynamo_table(
     key_kwargs: dict[str, Any] = {}
     if encryption_key is not None:
         key_kwargs['encryption_key'] = encryption_key
+    if sort_key is not None:
+        key_kwargs['sort_key'] = dynamodb.Attribute(
+            name=sort_key, type=dynamodb.AttributeType.STRING
+        )
     return dynamodb.Table(
         scope,
         construct_id,
         table_name=table_name,
         partition_key=dynamodb.Attribute(name=partition_key, type=dynamodb.AttributeType.STRING),
-        sort_key=dynamodb.Attribute(name=sort_key, type=dynamodb.AttributeType.STRING),
         billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
         encryption=encryption,
         point_in_time_recovery=point_in_time_recovery,
@@ -301,12 +304,15 @@ class DataStack(Stack):
             sort_key='company_id',
             **table_kwargs,
         )
+        # Sessions are looked up by the opaque session id the BFF receives in
+        # the cookie, so session_id is the partition key. The company id is a
+        # plain attribute: partitioning by it would make every read/write
+        # require the cookie to carry the tenant as well.
         self.sessions = _dynamo_table(
             self,
             f'Sessions{env_name}',
             table_name=f'finsight-{env_name}-sessions',
-            partition_key='company_id',
-            sort_key='session_id',
+            partition_key='session_id',
             **table_kwargs,
         )
         self.chat_history = _dynamo_table(

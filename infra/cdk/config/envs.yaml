@@ -90,6 +90,10 @@ prod:
     waf_enabled: false
     waf_rate_limit: 1000
   web_logging:
-    oidc_issuer_url: "https://oidc.vercel.com"
+    # Vercel OIDC federation, team issuer mode (recommended by Vercel). The
+    # issuer carries the team slug and the default audience is the team URL;
+    # both must match the token exactly or STS rejects the exchange. The web
+    # runtime role is trusted only for the production environment.
+    oidc_issuer_url: "https://oidc.vercel.com/sah-automation"
     oidc_subject: "owner:sah-automation:project:finsight-ai:environment:production"
-    oidc_audience: "https://oidc.vercel.com"
+    oidc_audience: "https://vercel.com/sah-automation"

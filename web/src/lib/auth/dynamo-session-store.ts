@@ -3,12 +3,20 @@ import 'server-only';
 import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 
+import type { CredentialResolver } from '@/lib/aws/vercel-identity';
+import type { StsCredentials } from '@/lib/aws/sts';
 import type { SessionRecord, SessionStore } from '@/lib/auth/session-store';
 
 interface DynamoSessionStoreOptions {
   tableName: string;
   region: string;
+  /**
+   * Resolves short-lived request credentials (Vercel OIDC -> STS). Required in
+   * production: the BFF deliberately has no long-lived AWS keys.
+   */
+  credentials?: CredentialResolver;
   client?: DynamoDBDocumentClient;
+  clientFactory?: (credentials: StsCredentials) => DynamoDBDocumentClient;
 }
 
 function toItem(record: SessionRecord): Record<string, unknown> {
@@ -69,22 +77,54 @@ function toRecord(item: Record<string, unknown>): SessionRecord | null {
 /**
  * Server-side session store backed by the shared DynamoDB table. Only the
  * opaque session id travels to the browser.
+ *
+ * Rows are keyed by ``session_id`` alone because that is all the session cookie
+ * carries. Credentials are resolved for every operation (STS responses live for
+ * minutes) and a document client is reused until the assumed key rotates.
  */
 export class DynamoSessionStore implements SessionStore {
   private readonly tableName: string;
-  private readonly client: DynamoDBDocumentClient;
+  private readonly region: string;
+  private readonly credentials?: CredentialResolver;
+  private readonly clientFactory: (credentials: StsCredentials) => DynamoDBDocumentClient;
+  private readonly fixedClient?: DynamoDBDocumentClient;
+  private client: DynamoDBDocumentClient | null = null;
+  private clientAccessKeyId: string | null = null;
 
   constructor(options: DynamoSessionStoreOptions) {
     this.tableName = options.tableName;
-    this.client =
-      options.client ??
-      DynamoDBDocumentClient.from(new DynamoDBClient({ region: options.region }), {
-        marshallOptions: { removeUndefinedValues: true },
-      });
+    this.region = options.region;
+    this.credentials = options.credentials;
+    this.fixedClient = options.client;
+    this.clientFactory =
+      options.clientFactory ??
+      ((credentials) =>
+        DynamoDBDocumentClient.from(
+          new DynamoDBClient({ region: options.region, credentials }),
+          { marshallOptions: { removeUndefinedValues: true } },
+        ));
+  }
+
+  private async resolveClient(): Promise<DynamoDBDocumentClient> {
+    if (this.fixedClient) {
+      return this.fixedClient;
+    }
+    if (!this.credentials) {
+      throw new Error(
+        'DynamoSessionStore requires a credential source in production; refusing to use ambient AWS credentials',
+      );
+    }
+    const credentials = await this.credentials();
+    if (!this.client || this.clientAccessKeyId !== credentials.accessKeyId) {
+      this.client = this.clientFactory(credentials);
+      this.clientAccessKeyId = credentials.accessKeyId;
+    }
+    return this.client;
   }
 
   async get(id: string): Promise<SessionRecord | null> {
-    const response = await this.client.send(
+    const client = await this.resolveClient();
+    const response = await client.send(
       new GetCommand({
         TableName: this.tableName,
         Key: { session_id: id },
@@ -98,7 +138,8 @@ export class DynamoSessionStore implements SessionStore {
   }
 
   async set(record: SessionRecord): Promise<void> {
-    await this.client.send(
+    const client = await this.resolveClient();
+    await client.send(
       new PutCommand({
         TableName: this.tableName,
         Item: toItem(record),
@@ -107,7 +148,8 @@ export class DynamoSessionStore implements SessionStore {
   }
 
   async delete(id: string): Promise<void> {
-    await this.client.send(
+    const client = await this.resolveClient();
+    await client.send(
       new DeleteCommand({
         TableName: this.tableName,
         Key: { session_id: id },

@@ -29,15 +29,30 @@ describe('server config', () => {
     ).toThrow(ServerConfigError);
   });
 
-  it('requires a session table for the DynamoDB store', () => {
+  it('requires a session table and a runtime role for the DynamoDB store', () => {
     expect(() => parseServerConfig(env({ SESSION_STORE: 'dynamodb' }))).toThrow(
       /SESSION_TABLE_NAME/,
     );
-    expect(
-      parseServerConfig(
-        env({ SESSION_STORE: 'dynamodb', SESSION_TABLE_NAME: 'finsight-sessions' }),
-      ).sessionTableName,
-    ).toBe('finsight-sessions');
+
+    const config = parseServerConfig(
+      env({
+        SESSION_STORE: 'dynamodb',
+        SESSION_TABLE_NAME: 'finsight-sessions',
+        WEB_SESSION_ROLE_ARN: 'arn:aws:iam::069632763967:role/finsight-prod-web-runtime',
+      }),
+    );
+    expect(config.sessionTableName).toBe('finsight-sessions');
+    expect(config.sessionRoleArn).toBe(
+      'arn:aws:iam::069632763967:role/finsight-prod-web-runtime',
+    );
+  });
+
+  it('refuses a DynamoDB session store without a Vercel-OIDC runtime role', () => {
+    // The BFF has no long-lived AWS keys (ADR-0015): without the role ARN
+    // every session write would fail at request time with an opaque 503.
+    expect(() =>
+      parseServerConfig(env({ SESSION_STORE: 'dynamodb', SESSION_TABLE_NAME: 'finsight-sessions' })),
+    ).toThrow(/WEB_SESSION_ROLE_ARN/);
   });
 
   it('fails loudly on malformed values', () => {

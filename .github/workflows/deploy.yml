@@ -205,15 +205,21 @@ jobs:
           AUTH_LAYER_ZIP: ${{ github.workspace }}/dist/lambda/auth_layer.zip
         run: |
           cd infra/cdk
+          # Only prod synthesizes the web runtime stack (Vercel OIDC trust,
+          # web log group, session-table grant); dev has no web deployment.
+          STACKS=(
+            "FinSight-${CDK_ENV}-Network"
+            "FinSight-${CDK_ENV}-Data"
+            "FinSight-${CDK_ENV}-Messaging"
+            "FinSight-${CDK_ENV}-Auth"
+            "FinSight-${CDK_ENV}-StepFunctions"
+            "FinSight-${CDK_ENV}-Observability"
+          )
+          if [ "$CDK_ENV" = "prod" ]; then
+            STACKS+=("FinSight-${CDK_ENV}-WebLogging")
+          fi
           CDK_OUTDIR=cdk.out JSII_SILENCE_WARNING_UNTESTED_NODE_VERSION=1 \
-            cdk deploy \
-            "FinSight-${CDK_ENV}-Network" \
-            "FinSight-${CDK_ENV}-Data" \
-            "FinSight-${CDK_ENV}-Messaging" \
-            "FinSight-${CDK_ENV}-Auth" \
-            "FinSight-${CDK_ENV}-StepFunctions" \
-            "FinSight-${CDK_ENV}-Observability" \
-            --require-approval never
+            cdk deploy "${STACKS[@]}" --require-approval never
 
       - name: Run database migration
         if: needs.resolve.outputs.cdk_env == 'prod'

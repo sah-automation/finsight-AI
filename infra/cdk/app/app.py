@@ -138,6 +138,7 @@ def main() -> None:
             env=env,
             env_name=env_name,
             env_config=env_config,
+            sessions_table=data.sessions,
         )
     ComputeStack(
         app,

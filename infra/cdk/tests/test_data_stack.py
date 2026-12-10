@@ -57,6 +57,21 @@ def test_job_progress_rows_are_keyed_by_job_id() -> None:
     assert {'AttributeName': 'company_id', 'KeyType': 'RANGE'} in key_schema
 
 
+def test_sessions_rows_are_keyed_by_the_opaque_session_id_only() -> None:
+    """The BFF resolves a session from the cookie id alone.
+
+    Partitioning by company_id would force every GetItem/DeleteItem to know
+    the tenant, which the opaque session id deliberately does not carry.
+    """
+    table = _tables(_data_template('dev'))['finsight-dev-sessions']
+    properties = table['Properties']
+
+    assert properties['KeySchema'] == [{'AttributeName': 'session_id', 'KeyType': 'HASH'}]
+    assert properties['AttributeDefinitions'] == [
+        {'AttributeName': 'session_id', 'AttributeType': 'S'}
+    ]
+
+
 def test_production_tables_are_retained_with_point_in_time_recovery() -> None:
     for table in _tables(_data_template('prod')).values():
         assert table['DeletionPolicy'] == 'Retain'
