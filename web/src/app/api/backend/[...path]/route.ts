@@ -45,10 +45,11 @@ function scheduleForwarding(
     return;
   }
   const logStream = config.webLogStream ?? `${config.webLogGroup}-bff`;
+  const roleArn = config.effectiveWebLogRoleArn!; // narrowed by isForwardingConfigured
   after(() => {
     void forwardBffLog(record, {
-      roleArn: config.webLogRoleArn,
-      logGroup: config.webLogGroup,
+      roleArn,
+      logGroup: config.webLogGroup!,
       logStream,
       region: config.awsRegion,
     }, oidcToken);

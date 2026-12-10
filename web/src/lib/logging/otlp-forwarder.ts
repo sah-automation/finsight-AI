@@ -31,9 +31,10 @@ export function isForwardingConfigured(config: {
   webLogRoleArn: string | null;
   webLogGroup: string | null;
   webLogStream: string | null;
+  effectiveWebLogRoleArn: string | null;
   awsRegion: string;
-}): config is { webLogRoleArn: string; webLogGroup: string; webLogStream: string; awsRegion: string } {
-  return Boolean(config.webLogRoleArn && config.webLogGroup);
+}): config is { webLogRoleArn: string | null; webLogGroup: string; webLogStream: string; effectiveWebLogRoleArn: string; awsRegion: string } {
+  return Boolean(config.effectiveWebLogRoleArn && config.webLogGroup);
 }
 
 /** Build the OTLP/HTTP JSON body from one or more allow-listed records. */
