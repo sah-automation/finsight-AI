@@ -119,6 +119,8 @@ async function writeFailureMarker(
   requestId: string,
 ): Promise<void> {
   const host = `logs.${config.region}.amazonaws.com`;
+  // CloudWatch log stream names may not contain `/` or `:`.
+  const streamName = `${config.logStream.replace(/[/:]/g, '-')}-delivery-errors`;
   const marker = {
     request_id: requestId,
     endpoint: 'log-delivery',
@@ -128,7 +130,7 @@ async function writeFailureMarker(
   };
   const body = JSON.stringify({
     logGroupName: config.logGroup,
-    logStreamName: `${config.logGroup}-delivery-errors`,
+    logStreamName: streamName,
     logEvents: [{ timestamp: Date.now(), message: JSON.stringify(marker) }],
   });
 
@@ -153,7 +155,7 @@ async function writeFailureMarker(
         'content-type': 'application/x-amz-json-1.1',
         'x-amz-target': 'Logs_20140328.CreateLogStream',
       },
-      body: JSON.stringify({ logGroupName: config.logGroup, logStreamName: `${config.logGroup}-delivery-errors` }),
+      body: JSON.stringify({ logGroupName: config.logGroup, logStreamName: streamName }),
     };
     const signed = await signer.sign(req);
     await fetch(`https://${host}/`, {
