@@ -111,11 +111,12 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
     role_id = _normalize_role(role_raw)
 
     linked_user = None
-    # Session bootstrap fallback: verified identity (sub) may lack company/role
-    # claims (observed with Cognito access tokens after first sign-in). Resolve
-    # the caller's own linked user record from trusted server-side records.
-    # Verified token claims remain authoritative when present.
-    if (company_id_raw is None or role_id is None) and user_id is not None:
+    # Resolve the caller's own linked row from trusted server-side records on
+    # every current-user resolution. Verified token claims remain authoritative
+    # for company and role, but the row is what records acceptance: an invited
+    # row must become active on first resolution even when the token is fully
+    # populated with claims (otherwise the Users pane shows Invited forever).
+    if user_id is not None:
         linked_user = await _resolve_identity_bootstrap(user_id)
         if linked_user is not None:
             linked_user = await _promote_invited_user(linked_user)
