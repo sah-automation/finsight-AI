@@ -162,3 +162,67 @@ def test_current_user_falls_back_to_identity_directory(
     assert result.name == 'Daniel Okoye'
     assert result.email == 'daniel@example.com'
     assert result.photo is None
+
+
+def test_current_user_activates_an_invited_row_even_with_complete_claims(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A signed-in invitee stops showing as Invited (user stories 7 and 34).
+
+    The activation used to run only on the session-bootstrap path where the
+    token lacked company/role claims, so users with complete claims kept an
+    ``invited`` row forever and Resend invite kept being offered for them.
+    """
+
+    class _InvitedRepo:
+        def __init__(self) -> None:
+            self.user = SimpleNamespace(
+                id='user-1',
+                company_id='company-1',
+                identity_id='sub-1',
+                email='invitee@example.com',
+                role='corporate_finance_planners',
+                name='Invitee',
+                status='invited',
+            )
+            self.updates: list[dict[str, Any]] = []
+
+        async def resolve_identity(self, identity_id: str) -> Any:
+            assert identity_id == 'sub-1'
+            return self.user
+
+        async def get_user_by_identity_id(self, company_id: str, identity_id: str) -> Any:
+            return self.user
+
+        async def update_user(self, company_id: str, user_id: str, **fields: Any) -> Any:
+            self.updates.append({'company_id': company_id, 'user_id': user_id, **fields})
+            self.user.status = 'active'
+            return self.user
+
+    class _AuditLog:
+        def __init__(self) -> None:
+            self.entries: list[dict[str, Any]] = []
+
+        async def append(self, **kwargs: Any) -> None:
+            self.entries.append(kwargs)
+
+    repo = _InvitedRepo()
+    audit_log = _AuditLog()
+    container = SimpleNamespace(user_repository=repo, audit_log=audit_log)
+    monkeypatch.setattr(container_mod, 'get_container', lambda: container)
+    monkeypatch.setattr(_current_user_profile, 'get_container', lambda: container)
+
+    async def run() -> CurrentUser:
+        class Ctx:
+            company_id = 'company-1'
+            company_name = 'Acme Corp'
+            role = 'corporate_finance_planners'
+            user_id = 'sub-1'
+
+        return await _handle(context=Ctx())
+
+    result = asyncio.run(run())
+
+    assert repo.updates == [{'company_id': 'company-1', 'user_id': 'user-1', 'status': 'active'}]
+    assert [entry['action'] for entry in audit_log.entries] == ['user.activated']
+    assert result.company_id == 'company-1'
