@@ -261,6 +261,30 @@ describe('SessionService', () => {
     expect(await store.get(signedIn.session.sessionId)).not.toBeNull();
   });
 
+  it('ends the session when the backend rejects the current user', async () => {
+    const identityProvider = provider({
+      signIn: async () => ({ kind: 'success' as const, tokens: tokens({ accessTokenExpiresAt: 600_000 }) }),
+    });
+    const store = new MemorySessionStore(() => 0);
+    const currentUserClient = { fetch: vi.fn(async () => USER) };
+    const sessions = new SessionService({
+      store,
+      identityProvider,
+      currentUserClient,
+      ttlSeconds: 3_600,
+      refreshAheadSeconds: 60,
+      clock: () => 0,
+    });
+    const signedIn = await sessions.signIn('user@example.com', 'secret');
+    if (signedIn.kind !== 'signed_in') throw new Error('expected signed_in');
+    currentUserClient.fetch.mockRejectedValueOnce(new SessionRejectedError(403));
+
+    await expect(sessions.currentUser(signedIn.session.sessionId)).rejects.toBeInstanceOf(
+      SessionExpiredError,
+    );
+    expect(await store.get(signedIn.session.sessionId)).toBeNull();
+  });
+
   it('fetches the current user with the session access token and signs out', async () => {
     const identityProvider = provider({
       signIn: async () => ({ kind: 'success' as const, tokens: tokens({ accessTokenExpiresAt: 600_000 }) }),

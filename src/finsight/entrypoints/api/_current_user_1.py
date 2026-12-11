@@ -5,7 +5,8 @@ from fastapi import APIRouter, HTTPException, Request
 from ._current_user_0 import *
 from ._current_user_activation import _promote_invited_user
 from ._current_user_profile import _profile_fields, _record_activity
-from finsight.entrypoints.api.correlation_identity import extract_identity
+from .correlation_identity import extract_identity
+from .effective_identity import ensure_account_active
 import finsight.composition.container as container_mod
 
 
@@ -111,20 +112,20 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
     role_id = _normalize_role(role_raw)
 
     linked_user = None
-    # Resolve the caller's own linked row from trusted server-side records on
-    # every current-user resolution. Verified token claims remain authoritative
-    # for company and role, but the row is what records acceptance: an invited
-    # row must become active on first resolution even when the token is fully
-    # populated with claims (otherwise the Users pane shows Invited forever).
+    # Resolve the caller's own linked row on every request: it records
+    # acceptance, and its status and role are authoritative so a deactivation
+    # or role change applies on the next request rather than at token refresh.
     if user_id is not None:
         linked_user = await _resolve_identity_bootstrap(user_id)
         if linked_user is not None:
+            ensure_account_active(linked_user)
             linked_user = await _promote_invited_user(linked_user)
             await _record_activity(linked_user)
             if company_id_raw is None:
                 company_id_raw = _get(linked_user, 'company_id', 'companyId')
-            if role_id is None:
-                role_id = _normalize_role(_get(linked_user, 'role', 'role_id', 'roleId'))
+            linked_role = _normalize_role(_get(linked_user, 'role', 'role_id', 'roleId'))
+            if linked_role is not None:
+                role_id = linked_role
 
     if company_id_raw is None:
         raise HTTPException(status_code=403, detail='Authenticated company context is required.')

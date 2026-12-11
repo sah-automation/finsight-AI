@@ -321,7 +321,7 @@ def test_every_role_bootstraps_the_same_way(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Session bootstrap does not depend on the caller's Role."""
-    repo = _FakeUserRepository(_linked_user())
+    repo = _FakeUserRepository(_linked_user(role='audit_compliance'))
     client = _client(
         monkeypatch,
         repository=repo,
@@ -388,7 +388,7 @@ def test_verified_role_claim_wins_over_forged_role_header(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A forged role header cannot upgrade permissions past the verified group."""
-    repo = _FakeUserRepository(_linked_user())
+    repo = _FakeUserRepository(_linked_user(role='audit_compliance'))
     client = _client(
         monkeypatch,
         repository=repo,
@@ -403,6 +403,41 @@ def test_verified_role_claim_wins_over_forged_role_header(
     body = response.json()
     assert body['role'] == 'audit_compliance'
     assert 'manage_users' not in body['permissions']
+
+
+def test_linked_row_role_wins_over_a_stale_token_claim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Company Admin role change applies on the next request, not at refresh."""
+    repo = _FakeUserRepository(_linked_user(role='audit_compliance'))
+    client = _client(
+        monkeypatch,
+        repository=repo,
+        claims=_verified_claims(
+            **{'cognito:groups': ['company_admin'], 'custom:company_id': COMPANY}
+        ),
+    )
+
+    response = client.get('/me', headers=BEARER)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body['role'] == 'audit_compliance'
+    assert body['role_id'] == 'audit_compliance'
+    assert 'manage_users' not in body['permissions']
+
+
+def test_inactive_linked_row_is_refused_even_with_a_valid_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deactivation ends an already-issued session, not only new sign-ins."""
+    repo = _FakeUserRepository(_linked_user(status=UserStatus.INACTIVE))
+    client = _client(monkeypatch, repository=repo, claims=_verified_claims())
+
+    response = client.get('/me', headers=BEARER)
+
+    assert response.status_code == 403
+    assert 'not active' in response.json()['detail'].lower()
 
 
 def test_missing_role_context_is_rejected_with_the_role_detail(

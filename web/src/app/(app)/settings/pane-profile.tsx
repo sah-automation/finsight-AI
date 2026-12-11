@@ -212,7 +212,7 @@ export function PaneProfile({ user, permissions }: PaneProfileProps) {
       )}
       {editor.toast && (
         <div role="status" aria-live="polite" className="saved on">
-          <svg className="i" width="16" height="16">
+          <svg className="i" width="16" height="16" viewBox="0 0 24 24">
             <path d="m5 12 5 5 9-10" />
           </svg>
           {editor.toast}

@@ -11,6 +11,11 @@ from finsight.core.types import Role, UserId
 from finsight.domain.entities.user import UserStatus
 
 from ._shared import _await
+from ._user_account_state import (
+    _disable_provider_account,
+    _enable_provider_account,
+    _sync_provider_role,
+)
 from ._user_deletion import (
     _audit_user_deleted,
     _check_delete_eligible,
@@ -38,6 +43,7 @@ from .user_helpers import (
     _get_user_id,
     _get_user_or_404,
     _get_user_repo,
+    _get_valid_roles,
     _resolve_config,
     _validate_role,
 )
@@ -184,11 +190,24 @@ async def update_user(
     if request.email is not None and request.email != existing.email:
         await _check_email_conflict(user_repo, company_id, request.email)
 
+    existing_status = str(getattr(existing.status, 'value', existing.status))
+    new_role = request.role
+    role_changed = new_role is not None and new_role != str(existing.role)
+    reactivating = request.status == 'active' and existing_status != 'active'
+    deactivating = request.status == 'inactive' and existing_status != 'inactive'
+
     # If changing role, check role limit (but allow if user already has that role)
-    if request.role is not None and request.role != str(existing.role):
+    if role_changed and new_role is not None:
         config = _resolve_config()
         _, role_limits = _get_seat_limits(config)
-        await _check_role_limit(user_repo, company_id, request.role, role_limits)
+        await _check_role_limit(user_repo, company_id, new_role, role_limits)
+
+    # Provider first: the row must not claim a state the provider contradicts.
+    if deactivating:
+        _check_self_action(target_user_id, _get_user_id(principal))
+        await _disable_provider_account(existing, company_id)
+    if reactivating:
+        await _enable_provider_account(existing, company_id)
 
     # Update user
     updated = await _await(
@@ -203,6 +222,17 @@ async def update_user(
 
     if updated is None:
         raise HTTPException(status_code=404, detail='User not found.')
+
+    if role_changed:
+        # The provider account is keyed by its sign-in address, which an email
+        # edit does not move; align the group under the address it still uses.
+        managed_roles = tuple(sorted(_get_valid_roles(_resolve_config())))
+        await _sync_provider_role(
+            updated,
+            company_id,
+            managed_roles,
+            email=str(existing.email),
+        )
 
     return _build_user_response(updated)
 
@@ -231,7 +261,11 @@ async def deactivate_user(
     _check_self_action(target_user_id, current_user_id)
 
     # Check if user exists
-    await _get_user_or_404(user_repo, company_id, target_user_id)
+    existing = await _get_user_or_404(user_repo, company_id, target_user_id)
+
+    # Provider first: disabling the provider account is what actually blocks
+    # sign-in, so the row must not be marked inactive until that succeeded.
+    await _disable_provider_account(existing, company_id)
 
     # Delete user (soft delete via repository)
     deleted = await _await(user_repo.delete_user(company_id, target_user_id))
