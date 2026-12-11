@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 
 from finsight.core.errors import (
@@ -14,6 +15,8 @@ from finsight.domain.ports.cognito_user_provisioning import CognitoUserProvision
 
 if TYPE_CHECKING:
     from finsight.core.types import CompanyId
+
+logger = logging.getLogger(__name__)
 
 
 class CognitoUserProvisioningAdapter(CognitoUserProvisioning):
@@ -106,6 +109,114 @@ class CognitoUserProvisioningAdapter(CognitoUserProvisioning):
             # Never surface provider text: it can name the account or its state.
             raise CognitoError('Failed to delete the Cognito user.') from exc
         return True
+
+    async def disable_user(self, email: str, company_id: CompanyId) -> bool:
+        # Tenant context is carried for the data-access contract; Cognito keys
+        # accounts by username, which is the email address in this pool.
+        del company_id
+        try:
+            self._client.admin_disable_user(
+                UserPoolId=self._user_pool_id,
+                Username=email,
+            )
+        except self._client.exceptions.UserNotFoundException:
+            # Idempotent: a row whose provider account is already gone cannot
+            # sign in, which is the outcome deactivation asks for.
+            return False
+        except Exception as exc:
+            # Never surface provider text: it can name the account or its state.
+            raise CognitoError('Failed to disable the Cognito user.') from exc
+        self._revoke_sessions(email)
+        return True
+
+    async def enable_user(self, email: str, company_id: CompanyId) -> bool:
+        del company_id
+        try:
+            self._client.admin_enable_user(
+                UserPoolId=self._user_pool_id,
+                Username=email,
+            )
+        except self._client.exceptions.UserNotFoundException:
+            # There is no account to re-enable, so reactivation cannot restore
+            # sign-in. Report it instead of pretending the user is usable.
+            return False
+        except Exception as exc:
+            raise CognitoError('Failed to enable the Cognito user.') from exc
+        return True
+
+    async def update_role(
+        self,
+        email: str,
+        company_id: CompanyId,
+        role: str,
+        *,
+        managed_roles: tuple[str, ...] = (),
+    ) -> bool:
+        del company_id
+        try:
+            groups = self._role_groups(email)
+            self._replace_role_groups(email, role, groups, managed_roles)
+            self._write_role_attribute(email, role)
+        except self._client.exceptions.UserNotFoundException:
+            return False
+        except Exception as exc:
+            raise CognitoError('Failed to update the Cognito user role.') from exc
+        return True
+
+    def _role_groups(self, email: str) -> set[str]:
+        """Read the provider groups currently attached to the account."""
+        current = self._client.admin_list_groups_for_user(
+            UserPoolId=self._user_pool_id,
+            Username=email,
+        )
+        return {
+            str(group.get('GroupName'))
+            for group in current.get('Groups', [])
+            if isinstance(group, dict) and group.get('GroupName')
+        }
+
+    def _replace_role_groups(
+        self,
+        email: str,
+        role: str,
+        groups: set[str],
+        managed_roles: tuple[str, ...],
+    ) -> None:
+        """Move the account to ``role``, touching only application groups."""
+        for stale in groups & (set(managed_roles) - {role}):
+            self._client.admin_remove_user_from_group(
+                UserPoolId=self._user_pool_id,
+                Username=email,
+                GroupName=stale,
+            )
+        if role not in groups:
+            self._client.admin_add_user_to_group(
+                UserPoolId=self._user_pool_id,
+                Username=email,
+                GroupName=role,
+            )
+
+    def _write_role_attribute(self, email: str, role: str) -> None:
+        self._client.admin_update_user_attributes(
+            UserPoolId=self._user_pool_id,
+            Username=email,
+            UserAttributes=[{'Name': 'custom:role', 'Value': role}],
+        )
+
+    def _revoke_sessions(self, email: str) -> None:
+        """Revoke issued refresh tokens after disabling the account.
+
+        Access tokens stay valid until they expire, so this narrows — but does
+        not close — the window in which an already signed-in user can act.
+        The disable itself must stand even if the revocation fails.
+        """
+        try:
+            self._client.admin_user_global_sign_out(
+                UserPoolId=self._user_pool_id,
+                Username=email,
+            )
+        except Exception as exc:  # noqa: BLE001 - the disable already succeeded
+            logger.warning('Provider session revocation failed: %s', type(exc).__name__)
 
     def _create_cognito_user(
         self, email: str, company_id: CompanyId, temporary_password: str, role: str | None

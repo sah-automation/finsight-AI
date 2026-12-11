@@ -352,9 +352,12 @@ class ComputeStack(Stack):
         # Cognito admin API. The Profile entrypoint reads and updates identity
         # attributes (AdminGetUser/AdminUpdateUserAttributes), onboarding
         # provisions users (AdminCreateUser/AdminConfirmSignUp/
-        # AdminAddUserToGroup), and permanent deletion in Settings -> Users
-        # removes the provider account (AdminDeleteUser). Grants are scoped to
-        # the Auth stack's user-pool ARN, never a wildcard.
+        # AdminAddUserToGroup), permanent deletion in Settings -> Users
+        # removes the provider account (AdminDeleteUser), and deactivation /
+        # role changes move the account state (AdminDisableUser/
+        # AdminEnableUser/AdminListGroupsForUser/AdminRemoveUserFromGroup/
+        # AdminUserGlobalSignOut). Grants are scoped to the Auth stack's
+        # user-pool ARN, never a wildcard.
         user_pool = getattr(auth, 'user_pool', None) if auth is not None else None
         if user_pool is not None and hasattr(user_pool, 'grant'):
             user_pool.grant(
@@ -363,8 +366,13 @@ class ComputeStack(Stack):
                 'cognito-idp:AdminConfirmSignUp',
                 'cognito-idp:AdminCreateUser',
                 'cognito-idp:AdminDeleteUser',
+                'cognito-idp:AdminDisableUser',
+                'cognito-idp:AdminEnableUser',
                 'cognito-idp:AdminGetUser',
+                'cognito-idp:AdminListGroupsForUser',
+                'cognito-idp:AdminRemoveUserFromGroup',
                 'cognito-idp:AdminUpdateUserAttributes',
+                'cognito-idp:AdminUserGlobalSignOut',
             )
 
         # Aurora

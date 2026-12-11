@@ -15,6 +15,7 @@ from ._permissions import (
 )
 from ._shared import _context_lookup
 from .api_principal import ApiPrincipal
+from .effective_identity import resolve_effective_role
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -81,6 +82,7 @@ class ActionPermission:
         role_id = _normalize_role(role_raw)
         if company_id is None or role_id is None:
             raise HTTPException(status_code=403, detail='Authenticated identity is required.')
+        role_id = await resolve_effective_role(_text(user_raw), role_id) or role_id
 
         entry = _get_role_entry(role_id, _load_permissions_config())
         role_actions_raw, categories_raw = _extract_role_actions_and_categories(entry)
@@ -129,6 +131,7 @@ class AuthenticatedPrincipal:
         role_id = _normalize_role(role_raw)
         if company_id is None or role_id is None:
             raise HTTPException(status_code=403, detail='Authenticated identity is required.')
+        role_id = await resolve_effective_role(_text(user_raw), role_id) or role_id
 
         entry = _get_role_entry(role_id, _load_permissions_config())
         role_actions_raw, categories_raw = _extract_role_actions_and_categories(entry)

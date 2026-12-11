@@ -239,6 +239,12 @@ class _FakeUserProvisioning:
         resend_failure: Exception | None = None,
         delete_result: bool = True,
         delete_failure: Exception | None = None,
+        disable_result: bool = True,
+        disable_failure: Exception | None = None,
+        enable_result: bool = True,
+        enable_failure: Exception | None = None,
+        role_update_result: bool = True,
+        role_update_failure: Exception | None = None,
     ) -> None:
         self.subject = subject
         self.create_failure = create_failure
@@ -247,11 +253,20 @@ class _FakeUserProvisioning:
         self.resend_failure = resend_failure
         self.delete_result = delete_result
         self.delete_failure = delete_failure
+        self.disable_result = disable_result
+        self.disable_failure = disable_failure
+        self.enable_result = enable_result
+        self.enable_failure = enable_failure
+        self.role_update_result = role_update_result
+        self.role_update_failure = role_update_failure
         self.created: list[dict[str, Any]] = []
         self.resent: list[str] = []
         self.looked_up: list[str] = []
         self.deleted: list[str] = []
         self.deleted_company_ids: list[str] = []
+        self.disabled: list[str] = []
+        self.enabled: list[str] = []
+        self.role_updates: list[dict[str, Any]] = []
 
     async def create_user(
         self,
@@ -288,6 +303,38 @@ class _FakeUserProvisioning:
         if self.delete_failure is not None:
             raise self.delete_failure
         return self.delete_result
+
+    async def disable_user(self, email: str, company_id: Any) -> bool:
+        self.disabled.append(email)
+        if self.disable_failure is not None:
+            raise self.disable_failure
+        return self.disable_result
+
+    async def enable_user(self, email: str, company_id: Any) -> bool:
+        self.enabled.append(email)
+        if self.enable_failure is not None:
+            raise self.enable_failure
+        return self.enable_result
+
+    async def update_role(
+        self,
+        email: str,
+        company_id: Any,
+        role: str,
+        *,
+        managed_roles: tuple[str, ...] = (),
+    ) -> bool:
+        self.role_updates.append(
+            {
+                'email': email,
+                'company_id': str(company_id),
+                'role': role,
+                'managed_roles': managed_roles,
+            }
+        )
+        if self.role_update_failure is not None:
+            raise self.role_update_failure
+        return self.role_update_result
 
 
 class _FakeAuditLog:
@@ -846,6 +893,139 @@ def test_deactivate_nonexistent_returns_404(monkeypatch: pytest.MonkeyPatch) -> 
     assert response.status_code == 404
     body = response.json()
     assert 'not found' in body['detail'].lower()
+    reset_config()
+
+
+def test_deactivate_disables_the_provider_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    user = _make_user(
+        'user-1',
+        email='alice@example.com',
+        role='executive_leadership',
+        status=UserStatus.ACTIVE,
+    )
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.delete('/users/user-1', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 204
+    assert provisioning.disabled == ['alice@example.com']
+    assert client.get('/users', headers=HEADERS_ADMIN).json()['items'][0]['status'] == 'inactive'
+    reset_config()
+
+
+def test_deactivate_provider_failure_returns_502_and_keeps_the_user_active(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    user = _make_user(
+        'user-1',
+        email='alice@example.com',
+        role='executive_leadership',
+        status=UserStatus.ACTIVE,
+    )
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning(
+        disable_failure=CognitoError('provider detail that must not leak')
+    )
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.delete('/users/user-1', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 502
+    assert 'provider detail' not in response.text
+    assert 'provider detail' not in caplog.text
+    assert client.get('/users', headers=HEADERS_ADMIN).json()['items'][0]['status'] == 'active'
+    reset_config()
+
+
+def test_reactivate_enables_the_provider_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    user = _make_user('user-1', email='alice@example.com', status=UserStatus.INACTIVE)
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.patch('/users/user-1', json={'status': 'active'}, headers=HEADERS_ADMIN)
+
+    assert response.status_code == 200
+    assert provisioning.enabled == ['alice@example.com']
+    assert response.json()['status'] == 'active'
+    reset_config()
+
+
+def test_reactivate_missing_provider_account_returns_502_and_stays_inactive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _make_user('user-1', email='alice@example.com', status=UserStatus.INACTIVE)
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning(enable_result=False)
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.patch('/users/user-1', json={'status': 'active'}, headers=HEADERS_ADMIN)
+
+    assert response.status_code == 502
+    assert client.get('/users', headers=HEADERS_ADMIN).json()['items'][0]['status'] == 'inactive'
+    reset_config()
+
+
+def test_reactivate_provider_failure_returns_502_and_stays_inactive(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    user = _make_user('user-1', email='alice@example.com', status=UserStatus.INACTIVE)
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning(
+        enable_failure=CognitoError('provider detail that must not leak')
+    )
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.patch('/users/user-1', json={'status': 'active'}, headers=HEADERS_ADMIN)
+
+    assert response.status_code == 502
+    assert 'provider detail' not in response.text
+    assert 'provider detail' not in caplog.text
+    reset_config()
+
+
+def test_update_user_role_syncs_the_provider_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    user = _make_user('user-1', email='alice@example.com', role='executive_leadership')
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.patch('/users/user-1', json={'role': 'company_admin'}, headers=HEADERS_ADMIN)
+
+    assert response.status_code == 200
+    assert provisioning.role_updates == [
+        {
+            'email': 'alice@example.com',
+            'company_id': COMPANY,
+            'role': 'company_admin',
+            'managed_roles': (
+                'audit_compliance',
+                'company_admin',
+                'corporate_finance_planners',
+                'executive_leadership',
+            ),
+        }
+    ]
+    reset_config()
+
+
+def test_update_user_role_provider_failure_does_not_undo_the_role(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    user = _make_user('user-1', email='alice@example.com', role='executive_leadership')
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning(
+        role_update_failure=CognitoError('provider detail that must not leak')
+    )
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.patch('/users/user-1', json={'role': 'company_admin'}, headers=HEADERS_ADMIN)
+
+    assert response.status_code == 200
+    assert response.json()['role'] == 'company_admin'
+    assert 'provider detail' not in caplog.text
     reset_config()
 
 

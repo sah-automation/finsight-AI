@@ -172,9 +172,10 @@ def test_api_lambda_can_administer_the_cognito_user_pool() -> None:
 
     ``GET``/``PATCH /profile`` call ``AdminGetUser`` and
     ``AdminUpdateUserAttributes``; onboarding calls ``AdminCreateUser``,
-    ``AdminConfirmSignUp`` and ``AdminAddUserToGroup``. Without those grants the
-    Lambda gets ``AccessDeniedException`` and every profile call returns 502
-    "Profile service is unavailable."
+    ``AdminConfirmSignUp`` and ``AdminAddUserToGroup``; Settings -> Users calls
+    ``AdminDeleteUser``, ``AdminDisableUser``/``AdminEnableUser`` and the group
+    calls that move a role. Without those grants the Lambda gets
+    ``AccessDeniedException`` and the affected call returns 502.
     """
     template = _compute_template('dev')
 
@@ -190,8 +191,14 @@ def test_api_lambda_can_administer_the_cognito_user_pool() -> None:
         'cognito-idp:AdminAddUserToGroup',
         'cognito-idp:AdminConfirmSignUp',
         'cognito-idp:AdminCreateUser',
+        'cognito-idp:AdminDeleteUser',
+        'cognito-idp:AdminDisableUser',
+        'cognito-idp:AdminEnableUser',
         'cognito-idp:AdminGetUser',
+        'cognito-idp:AdminListGroupsForUser',
+        'cognito-idp:AdminRemoveUserFromGroup',
         'cognito-idp:AdminUpdateUserAttributes',
+        'cognito-idp:AdminUserGlobalSignOut',
     }
     assert required <= granted, required - granted
 

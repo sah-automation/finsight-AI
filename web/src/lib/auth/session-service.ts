@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { BackendUnavailableError, SessionExpiredError, SignInError } from '@/lib/auth/types';
+import { BackendUnavailableError, SessionExpiredError, SessionRejectedError, SignInError } from '@/lib/auth/types';
 import type { CurrentUser, CurrentUserClient } from '@/lib/auth/current-user';
 import {
   createSessionId,
@@ -138,7 +138,18 @@ export class SessionService {
 
   async currentUser(sessionId: string): Promise<CurrentUser> {
     const record = await this.resolve(sessionId);
-    return this.currentUserClient.fetch(record.accessToken);
+    try {
+      return await this.currentUserClient.fetch(record.accessToken);
+    } catch (error) {
+      if (error instanceof SessionRejectedError) {
+        // A rejected /me means this session can no longer act (for example the
+        // Company Admin deactivated the account). Drop it so the next request
+        // is treated as expired rather than failing as a backend outage.
+        await this.store.delete(sessionId);
+        throw new SessionExpiredError();
+      }
+      throw error;
+    }
   }
 
   async signOut(sessionId: string): Promise<void> {

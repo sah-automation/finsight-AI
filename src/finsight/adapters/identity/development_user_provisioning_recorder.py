@@ -24,8 +24,12 @@ class DevelopmentUserProvisioningRecorder(CognitoUserProvisioning):
 
     def __init__(self) -> None:
         self._subjects: dict[str, str] = {}
+        self._disabled: set[str] = set()
         self.created: list[dict[str, Any]] = []
         self.resent: list[str] = []
+        self.disabled: list[str] = []
+        self.enabled: list[str] = []
+        self.role_updates: list[dict[str, Any]] = []
 
     async def create_user(
         self,
@@ -63,7 +67,36 @@ class DevelopmentUserProvisioningRecorder(CognitoUserProvisioning):
         # Tenant context is carried for the data-access contract; the recorder
         # keys accounts by email exactly like the provider.
         del company_id
+        self._disabled.discard(email)
         return self._subjects.pop(email, None) is not None
+
+    async def disable_user(self, email: str, company_id: CompanyId) -> bool:
+        del company_id
+        self.disabled.append(email)
+        if email not in self._subjects:
+            return False
+        self._disabled.add(email)
+        return True
+
+    async def enable_user(self, email: str, company_id: CompanyId) -> bool:
+        del company_id
+        self.enabled.append(email)
+        if email not in self._subjects:
+            return False
+        self._disabled.discard(email)
+        return True
+
+    async def update_role(
+        self,
+        email: str,
+        company_id: CompanyId,
+        role: str,
+        *,
+        managed_roles: tuple[str, ...] = (),
+    ) -> bool:
+        del company_id
+        self.role_updates.append({'email': email, 'role': role, 'managed_roles': managed_roles})
+        return email in self._subjects
 
 
 __all__ = ['DevelopmentUserProvisioningRecorder']

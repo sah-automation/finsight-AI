@@ -91,3 +91,73 @@ class CognitoUserProvisioning(ABC):
             CognitoError: If the provider rejects the deletion.
         """
         raise NotImplementedError
+
+    @abstractmethod
+    async def disable_user(self, email: str, company_id: CompanyId) -> bool:
+        """Block the provider account from signing in.
+
+        Used when a Company Admin deactivates a user: the row alone is not
+        enough because the provider would keep issuing sessions. Sessions that
+        were already issued are revoked where the provider supports it. Must be
+        idempotent: an account that is already gone is not an error.
+
+        Args:
+            email: The address that is also the provider username.
+            company_id: Tenant context required of every data-access method.
+
+        Returns:
+            True when an account was disabled, False when none existed.
+
+        Raises:
+            CognitoError: If the provider rejects the request.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    async def enable_user(self, email: str, company_id: CompanyId) -> bool:
+        """Allow a previously disabled provider account to sign in again.
+
+        Used when a Company Admin reactivates a user.
+
+        Args:
+            email: The address that is also the provider username.
+            company_id: Tenant context required of every data-access method.
+
+        Returns:
+            True when an account was enabled, False when none existed (a
+            missing account cannot be restored by enabling it).
+
+        Raises:
+            CognitoError: If the provider rejects the request.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    async def update_role(
+        self,
+        email: str,
+        company_id: CompanyId,
+        role: str,
+        *,
+        managed_roles: tuple[str, ...] = (),
+    ) -> bool:
+        """Align the provider role with the application role.
+
+        Roles map to provider groups: the access token carries the first group
+        as ``cognito:groups`` and ``custom:role`` mirrors it for bootstrap.
+        Only groups named in ``managed_roles`` are removed, so unrelated group
+        membership survives.
+
+        Args:
+            email: The address that is also the provider username.
+            company_id: Tenant context required of every data-access method.
+            role: The application role the account must carry.
+            managed_roles: Every application role group this deployment owns.
+
+        Returns:
+            True when the account was updated, False when none existed.
+
+        Raises:
+            CognitoError: If the provider rejects the request.
+        """
+        raise NotImplementedError
