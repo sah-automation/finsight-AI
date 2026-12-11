@@ -242,6 +242,81 @@ class TestPreTokenGenerationHandler:
         assert access_claims.get('custom:company_id') == 'company-hosted'
         assert access_claims.get('custom:role') == 'company_admin'
 
+    def test_handles_cognito_null_claims_and_scope_override_details(self) -> None:
+        """Cognito sends ``response.claimsAndScopeOverrideDetails: null``.
+
+        This is the exact event shape observed in production for the V2_0
+        trigger. The handler must replace the null with a dict instead of
+        raising ``'NoneType' object has no attribute 'setdefault'`` and
+        silently failing open (leaving the access token without claims).
+        """
+        event = self._base_event(
+            request={
+                'userAttributes': {
+                    'sub': 'test-user-sub',
+                    'email': 'test@example.com',
+                    'custom:company_id': 'company-real',
+                    'custom:role': 'company_admin',
+                }
+            },
+            response={'claimsAndScopeOverrideDetails': None},
+        )
+
+        result = handler(event, SimpleNamespace())
+
+        access_claims = self._claims(result, 'accessTokenGeneration')
+        assert access_claims.get('custom:company_id') == 'company-real'
+        assert access_claims.get('custom:role') == 'company_admin'
+
+    def test_handles_null_token_generation_containers(self) -> None:
+        """A null access/id token generation container is replaced with a dict."""
+        event = self._base_event(
+            request={
+                'userAttributes': {
+                    'custom:company_id': 'company-null',
+                    'custom:role': 'audit_compliance',
+                }
+            },
+            response={
+                'claimsAndScopeOverrideDetails': {
+                    'accessTokenGeneration': None,
+                    'idTokenGeneration': None,
+                }
+            },
+        )
+
+        result = handler(event, SimpleNamespace())
+
+        access_claims = self._claims(result, 'accessTokenGeneration')
+        assert access_claims.get('custom:company_id') == 'company-null'
+        assert access_claims.get('custom:role') == 'audit_compliance'
+
+        id_claims = self._claims(result, 'idTokenGeneration')
+        assert id_claims.get('custom:company_id') == 'company-null'
+
+    def test_handles_null_claims_to_add_or_override(self) -> None:
+        """A null claimsToAddOrOverride map is replaced with a dict."""
+        event = self._base_event(
+            request={
+                'userAttributes': {
+                    'custom:company_id': 'company-claims-null',
+                    'custom:role': 'executive_leadership',
+                }
+            },
+            response={
+                'claimsAndScopeOverrideDetails': {
+                    'accessTokenGeneration': {'claimsToAddOrOverride': None},
+                    'idTokenGeneration': {'claimsToAddOrOverride': None},
+                }
+            },
+        )
+
+        result = handler(event, SimpleNamespace())
+
+        access_claims = self._claims(result, 'accessTokenGeneration')
+        assert access_claims.get('custom:company_id') == 'company-claims-null'
+        assert access_claims.get('custom:role') == 'executive_leadership'
+
     def test_preserves_existing_claims_override_details(self) -> None:
         """Existing claims are preserved and extended."""
         event = self._base_event(

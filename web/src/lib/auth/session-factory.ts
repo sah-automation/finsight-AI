@@ -14,6 +14,7 @@ import {
   createPreviewIdentityProvider,
 } from '@/lib/auth/preview-identity';
 import { DynamoSessionStore } from '@/lib/auth/dynamo-session-store';
+import { createVercelIdentityCredentialSource } from '@/lib/aws/vercel-identity';
 import { SessionService } from '@/lib/auth/session-service';
 import { MemorySessionStore, type SessionStore } from '@/lib/auth/session-store';
 import type { IdentityProvider } from '@/lib/auth/types';
@@ -30,9 +31,13 @@ function sessionStore(config: ServerConfig): SessionStore {
     if (!config.sessionTableName) {
       throw new Error('SESSION_TABLE_NAME is required when SESSION_STORE=dynamodb');
     }
+    if (!config.sessionRoleArn) {
+      throw new Error('WEB_SESSION_ROLE_ARN is required when SESSION_STORE=dynamodb');
+    }
     return new DynamoSessionStore({
       tableName: config.sessionTableName,
       region: config.awsRegion,
+      credentials: createVercelIdentityCredentialSource(config.sessionRoleArn, config.awsRegion),
     });
   }
   // Use singleton for development to survive across module reloads

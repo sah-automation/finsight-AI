@@ -570,7 +570,7 @@ def test_executive_leadership_gets_200(api: Any) -> None:
     assert repo.calls['get_monthly_summary'] >= 1
 
 
-def test_company_admin_gets_200(api: Any) -> None:
+def test_company_admin_returns_403(api: Any) -> None:
     client, _, _repo = api
 
     for endpoint in (
@@ -581,7 +581,8 @@ def test_company_admin_gets_200(api: Any) -> None:
         '/cost/budget',
     ):
         response = client.get(endpoint, params={'month': '2026-11'}, headers=HEADERS_COMPANY_ADMIN)
-        assert response.status_code == 200, f'{endpoint} failed for company_admin'
+        assert response.status_code == 403, f'{endpoint} should return 403 for company_admin'
+    assert _repo.calls.get('get_monthly_summary', 0) == 0
 
 
 def test_corporate_finance_planners_returns_403(api: Any) -> None:

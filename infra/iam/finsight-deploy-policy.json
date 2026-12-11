@@ -72,7 +72,25 @@
         "iam:ListAttachedRolePolicies",
         "iam:ListInstanceProfilesForRole"
       ],
-      "Resource": "arn:aws:iam::069632763967:role/FinSight-*"
+      "Resource": [
+        "arn:aws:iam::069632763967:role/FinSight-*"
+      ]
+    },
+    {
+      "Sid": "IamVercelOidcProvider",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateOpenIDConnectProvider",
+        "iam:DeleteOpenIDConnectProvider",
+        "iam:GetOpenIDConnectProvider",
+        "iam:UpdateOpenIDConnectProviderThumbprint",
+        "iam:AddClientIDToOpenIDConnectProvider",
+        "iam:RemoveClientIDFromOpenIDConnectProvider",
+        "iam:TagOpenIDConnectProvider",
+        "iam:UntagOpenIDConnectProvider",
+        "iam:ListOpenIDConnectProviderTags"
+      ],
+      "Resource": "arn:aws:iam::069632763967:oidc-provider/oidc.vercel.com/fin-sight10"
     },
     {
       "Sid": "IamPassRoleFinSightOnly",
@@ -339,7 +357,9 @@
         "arn:aws:logs:us-east-1:069632763967:log-group:/aws/lambda/finsight*",
         "arn:aws:logs:us-east-1:069632763967:log-group:/aws/apigateway/finsight*",
         "arn:aws:logs:us-east-1:069632763967:log-group:/aws/states/*",
-        "arn:aws:logs:us-east-1:069632763967:log-group:FinSight-*"
+        "arn:aws:logs:us-east-1:069632763967:log-group:FinSight-*",
+        "arn:aws:logs:us-east-1:069632763967:log-group:/aws/finsight/web-*",
+        "arn:aws:logs:us-east-1:069632763967:log-group:/aws/finsight/web-*:*"
       ]
     },
     {
@@ -372,7 +392,10 @@
         "cloudwatch:UntagResource",
         "cloudwatch:ListTagsForResource"
       ],
-      "Resource": "arn:aws:cloudwatch:us-east-1:069632763967:alarm:FinSight-*"
+      "Resource": [
+        "arn:aws:cloudwatch:us-east-1:069632763967:alarm:FinSight-*",
+        "arn:aws:cloudwatch:us-east-1:069632763967:alarm:finsight-*"
+      ]
     },
     {
       "Sid": "StsIdentityCheck",

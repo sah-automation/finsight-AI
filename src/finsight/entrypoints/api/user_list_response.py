@@ -12,6 +12,7 @@ class UserListItem(BaseModel):
 
     user_id: str = Field(..., description='Unique user identifier')
     email: str = Field(..., description='User email address')
+    name: str | None = Field(default=None, description='User full name')
     role: str = Field(..., description='User role identifier')
     role_name: str = Field(..., description='Human-readable role name')
     mfa_status: str = Field(..., description='MFA status: enabled, required_not_setup, not_set_up')

@@ -90,7 +90,11 @@ Mechanism:
   `logs:PutLogEvents` and `logs:CreateLogStream` on `/aws/finsight/web-prod`
   only.
 - Delivery is non-blocking (scheduled via Next.js `after()` so it never
-  fails the request) with bounded retries (3 attempts with backoff).
+  fails the request) with bounded retries (3 attempts with backoff). The
+  `after()` callback returns the forwarding promise so `waitUntil` keeps the
+  serverless invocation alive until STS and the POST finish.
+- The OTLP endpoint does not create the target log stream, so the BFF creates
+  `web-prod-bff` idempotently before the first POST in each instance.
 - Repeated delivery failures are reported through a failure-marker record
   written to the same log group and surfaced by the
   `finsight-{env}-web-log-delivery-failures` CloudWatch alarm on the
@@ -100,7 +104,7 @@ Retry bound (3 attempts, 200ms base backoff) and the STS session length
 (900s) are fixed operational bounds, not config switches, and are not part of
 `web.vercel.*`.
 
-Owner gates: the OIDC role ARN and the log group name are configured as
-Vercel project environment variables (`WEB_LOG_ROLE_ARN`, `WEB_LOG_GROUP`)
-set from the CDK stack output once, since the SSM sync contract in
-ADR-0015 is closed at exactly eight values.
+Owner gates: the same Vercel-OIDC role (`finsight-{env}-web-runtime`) serves log
+forwarding and session storage. Its ARN is published by CDK to SSM and synced as
+`WEB_SESSION_ROLE_ARN` (ADR-0015 amendment); `WEB_LOG_GROUP` comes from
+`web.vercel.otlp_log_group`. No long-lived AWS keys live in Vercel.

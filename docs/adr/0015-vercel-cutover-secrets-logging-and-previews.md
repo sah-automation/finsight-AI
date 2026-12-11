@@ -34,3 +34,65 @@ The user settled every branch of the decision tree in two grilling rounds. This 
 - Previews can no longer silently call production, and the removed `staging` enum value removes an untestable path. The mock adapter is new implementation work; screen acceptance remains local, so previews are not a substitute for the ADR-0014 gate.
 - Hobby remains a deliberate interim choice: commercial use, more than ten concurrent functions, functions over 300 seconds, or a need for Drains/usage API/password protection means a Pro decision, not a config switch.
 - No code, config, infrastructure or prototype behaviour changes here. Implementation still needs the OIDC roles and trust policies, the sync script and its tests, the shared never-log file and parity tests, the BFF logger and mock adapter, the web workflow changes, the runbook, and the spec section.
+
+## Amendment (2026-12-10): sessions need the same OIDC role, so the allow-list grows to nine
+
+Production sign-in returned `503 temporarily_unavailable` after deploy. The
+BFF's DynamoDB session store built its client with no credentials, so
+`PutItem` failed and `mapSignInError` reported the opaque 503. Two facts made
+the original decision incomplete:
+
+- The decision above grants the OIDC role log permissions only. DynamoDB session
+  access was assumed to come from somewhere else; nothing provided it, and
+  Vercel must not hold long-lived AWS keys.
+- `finsight-prod-sessions` was keyed `company_id` + `session_id`, but the store
+  reads and deletes by `session_id` alone (the cookie carries nothing else).
+
+Amended decision:
+
+- **One role, two jobs.** `finsight-prod-web-runtime` (created by
+  `WebLoggingStack`) is the BFF's only AWS identity: it keeps the log-group
+  grants and adds `dynamodb:GetItem`, `PutItem` and `DeleteItem` on the sessions
+  table only. The table is granted read/write data access, never scan/query.
+- **Ninth synced key.** The role ARN is published to
+  `/finsight/{env}/web/WEB_SESSION_ROLE_ARN` by CDK and synced to Vercel like
+  the other eight values. This is a deliberate, documented exception to "exactly
+  eight": it is an identifier, not a credential, so readable encrypted Config
+  remains appropriate and compensation still works. `WEB_ENV_KEYS` is the single
+  source of truth and its test pins the order.
+- **Credentials are request-scoped.** `createVercelIdentityCredentialSource`
+  reads `x-vercel-oidc-token` per operation and caches the STS result by token
+  until it nears expiry. No environment, domain, application or adapter module
+  reads `process.env` for AWS credentials, and the store refuses to fall back to
+  ambient credentials.
+- **Issuer and audience corrected to team mode.** The trust uses
+  `https://oidc.vercel.com/fin-sight10` as issuer and
+  `https://vercel.com/fin-sight10` as audience (`web_logging.oidc_*`). The
+  previous `https://oidc.vercel.com` for both could never match a real token.
+- **The sessions table is keyed by `session_id` alone.** The company id stays a
+  plain attribute; the cookie deliberately carries no tenant.
+- **`WebLoggingStack` is deployed.** The deploy workflow previously omitted it,
+  which is why no role existed in production. It is now deployed for prod only.
+
+Consequence: a missing `WEB_SESSION_ROLE_ARN` with `SESSION_STORE=dynamodb` is a
+startup error, not a request-time 503. `WEB_LOG_ROLE_ARN` remains supported for
+local log-forwarding experiments but prod no longer needs it.
+
+### Addition (2026-12-10): the log group name is the tenth synced key
+
+Log forwarding also needs the target group name inside Vercel. `WebLoggingStack`
+publishes `/finsight/{env}/web/WEB_LOG_GROUP` (the same
+`web.vercel.otlp_log_group` value) and `WEB_ENV_KEYS` includes it, so the closed
+allow-list is ten keys. It is a log-group identifier, not a credential, and the
+same readable-Config and compensation rules apply.
+
+Two delivery defects surfaced while making forwarding live, both fixed in the
+BFF and recorded here because they constrain the contract:
+
+- `after()` only extends a serverless invocation while the promise passed to
+  `waitUntil` is pending. The forwarder must return/await its promise;
+  `void forwardBffLog(...)` returned `undefined` and the POST was cancelled
+  when the response finished.
+- The CloudWatch Logs OTLP endpoint does not create the target log stream.
+  The BFF creates it idempotently before the first OTLP POST in each instance;
+  the role's `logs:CreateLogStream` grant already covers this.

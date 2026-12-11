@@ -39,9 +39,15 @@ export function UserMenu({ user, collapsed = false }: UserMenuProps) {
       >
         <span
           aria-hidden="true"
-          className="flex size-8 shrink-0 items-center justify-center rounded-full bg-subtle text-xs font-medium text-primary"
+          className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-subtle text-xs font-medium text-primary"
         >
-          {avatarInitials}
+          {user.photo ? (
+            // Presigned URL from the current-user API. Decorative: the visible
+            // name beside it already provides the accessible name.
+            <img src={user.photo} alt="" className="size-full object-cover" />
+          ) : (
+            avatarInitials
+          )}
         </span>
         {collapsed ? null : (
           <span className="min-w-0 flex-1">

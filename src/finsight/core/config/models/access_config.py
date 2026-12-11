@@ -21,8 +21,8 @@ class AccessConfig(StrictBaseModel):
     role_limits: dict[str, int] = Field(
         default_factory=lambda: {
             'executive_leadership': 3,
-            'corporate_finance_planners': 3,
+            'corporate_finance_planners': 4,
             'audit_compliance': 2,
-            'company_admin': 2,
+            'company_admin': 1,
         }
     )

@@ -144,7 +144,10 @@ jobs:
   coverage:
     name: Coverage
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The suite runs three times here (full gate plus the two package
+    # ratchets) and takes ~12 min on a warm runner; 15 min left no headroom
+    # and a slow runner was cancelled mid-artifact-upload.
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7

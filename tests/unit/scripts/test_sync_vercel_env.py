@@ -1,6 +1,6 @@
 """Tests for the Vercel web environment sync script.
 
-The script reads exactly eight values from SSM, writes them as readable
+The script reads the allow-listed values from SSM, writes them as readable
 encrypted Config variables in one batch, and compensates from a preflight
 snapshot when anything fails. These tests pin the pure seams: validation,
 snapshotting, change planning, compensation and the preview-scope assertion.
@@ -40,6 +40,8 @@ VALID = {
     'SESSION_STORE': 'dynamodb',
     'SESSION_TABLE_NAME': 'finsight-prod-sessions',
     'SESSION_COOKIE_SECURE': 'true',
+    'WEB_SESSION_ROLE_ARN': 'arn:aws:iam::069632763967:role/finsight-prod-web-runtime',
+    'WEB_LOG_GROUP': '/aws/finsight/web-prod',
 }
 
 
@@ -97,8 +99,10 @@ def _prod_entry(key: str, value: str) -> dict[str, Any]:
 
 
 class TestValidation:
-    def test_exactly_eight_allow_listed_values_pass(self) -> None:
+    def test_allow_listed_values_pass(self) -> None:
         assert sync_vercel_env.validate_web_env(VALID) == VALID
+        # The contract is closed on purpose; extend it deliberately.
+        assert tuple(VALID) == sync_vercel_env.WEB_ENV_KEYS
 
     def test_missing_or_empty_key_fails_loudly(self) -> None:
         missing = dict(VALID)
@@ -121,6 +125,7 @@ class TestValidation:
             ('BACKEND_API_URL', 'http://insecure.example.com'),
             ('SESSION_STORE', 'redis'),
             ('SESSION_COOKIE_SECURE', 'maybe'),
+            ('WEB_SESSION_ROLE_ARN', 'finsight-prod-web-runtime'),
         ):
             with pytest.raises(sync_vercel_env.SyncError, match=key):
                 sync_vercel_env.validate_web_env(dict(VALID, **{key: value}))
@@ -417,3 +422,16 @@ class TestVercelHttpClient:
         )
         with client:
             client.delete_env_var('env-1')
+
+
+def test_main_without_a_token_reports_the_missing_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Failing before the client exists must still emit one actionable alert
+    # instead of raising UnboundLocalError from the compensation guard.
+    monkeypatch.delenv('VERCEL_TOKEN', raising=False)
+    alerts: list[str] = []
+    monkeypatch.setattr(sync_vercel_env, 'default_alert', alerts.append)
+
+    assert sync_vercel_env.main(['--dry-run']) == 1
+    assert alerts == ['VERCEL_TOKEN is required']

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Sync the eight web runtime values from SSM into Vercel.
+"""Sync the closed set of web runtime values from SSM into Vercel.
 
 Production Vercel deployment is sync-then-hook: a merge to ``main`` runs this
 script, and only a successful sync is followed by the Deploy Hook. The script
-reads a dedicated ``/finsight/{env}/web/`` SSM path containing exactly eight
+reads a dedicated ``/finsight/{env}/web/`` SSM path containing exactly the allow-listed set
 non-secret values, writes them as readable encrypted Config variables scoped to
 ``production``, and never prints a value.
 
 Failure semantics (ADR-0015): "no partial sync" is not a Vercel transaction.
 The script snapshots every currently production-scoped allow-listed value
-before writing, validates that all eight desired values are readable, upserts
+before writing, validates that all desired values are readable, upserts
 as one batch, and on any failure restores the snapshot for keys that were
 written and deletes keys that did not exist before. The workflow must not fire
 the Deploy Hook after a failed sync, which is what blocks the redeploy.
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -52,6 +53,8 @@ WEB_ENV_KEYS: tuple[str, ...] = (
     'SESSION_STORE',
     'SESSION_TABLE_NAME',
     'SESSION_COOKIE_SECURE',
+    'WEB_SESSION_ROLE_ARN',
+    'WEB_LOG_GROUP',
 )
 SSM_PATH_PATTERN = '/finsight/{env}/web/'
 PRODUCTION_TARGET = 'production'
@@ -59,6 +62,7 @@ PREVIEW_TARGET = 'preview'
 ENV_VAR_TYPE = 'encrypted'
 SESSION_STORES = frozenset({'memory', 'dynamodb'})
 BOOLEAN_VALUES = frozenset({'true', 'false'})
+ROLE_ARN_PATTERN = re.compile(r'arn:aws[a-z-]*:iam::\d{12}:role/.+')
 
 ParameterFetcher = Callable[[str], Mapping[str, str]]
 
@@ -92,7 +96,7 @@ def _require(value: str | None, key: str) -> str:
 
 
 def validate_web_env(values: Mapping[str, str]) -> dict[str, str]:
-    """Validate exactly the eight allow-listed web values.
+    """Validate exactly the allow-listed web values.
 
     Error messages name keys only; a rejected value is never printed.
     """
@@ -110,6 +114,8 @@ def validate_web_env(values: Mapping[str, str]) -> dict[str, str]:
         raise SyncError('SESSION_STORE must be memory or dynamodb')
     if cleaned['SESSION_COOKIE_SECURE'] not in BOOLEAN_VALUES:
         raise SyncError('SESSION_COOKIE_SECURE must be true or false')
+    if not ROLE_ARN_PATTERN.fullmatch(cleaned['WEB_SESSION_ROLE_ARN']):
+        raise SyncError('WEB_SESSION_ROLE_ARN must be an IAM role ARN')
     return cleaned
 
 
@@ -438,6 +444,8 @@ def main(argv: list[str] | None = None) -> int:
     args.team_id = args.team_id or os.getenv('VERCEL_TEAM_ID')
     region = args.region or os.getenv('AWS_REGION', 'us-east-1')
 
+    alerted: list[str] = []
+
     try:
         with _client_from_args(args, sleep=time.sleep) as client:
             if args.check_preview_scope:
@@ -451,8 +459,6 @@ def main(argv: list[str] | None = None) -> int:
             if args.dry_run:
                 print(f'✓ SSM web path validated ({len(desired)} keys); dry run, no writes')
                 return 0
-
-            alerted: list[str] = []
 
             def alert(message: str, reported: list[str] = alerted) -> None:
                 default_alert(message)

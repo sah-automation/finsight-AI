@@ -1,8 +1,10 @@
 'use client';
 
 import { useRef } from 'react';
+import { useRouter } from 'next/navigation';
 
 import type { CurrentUser } from '@/lib/auth/current-user';
+import { hasPermission } from '@/lib/auth/permissions';
 import { cn } from '@/lib/cn';
 import { messages } from '@/lib/messages';
 import { Button } from '@/components/ui/button';
@@ -17,9 +19,19 @@ export interface PaneProfileProps {
 }
 
 export function PaneProfile({ user, permissions }: PaneProfileProps) {
-  void permissions;
+  const router = useRouter();
+  const canEditCompany = hasPermission(permissions, 'manage_settings');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editor = useProfileEditor(user);
+
+  const handleSave = async () => {
+    const baselineCompany = editor.profile?.company_name ?? user.company_name;
+    const companyChanged = editor.companyName.trim() !== baselineCompany;
+    const saved = await editor.handleSave();
+    // The sidebar company label and every other role's view read the same
+    // company record, so refresh the server-rendered shell after a rename.
+    if (saved && companyChanged) router.refresh();
+  };
 
   // The prototype card holds these as direct children (card gap var(--s5)
   // between each); a wrapper div would collapse them into one child and
@@ -105,14 +117,22 @@ export function PaneProfile({ user, permissions }: PaneProfileProps) {
             <span className="err">{messages.settings.profile.enterValidEmail}</span>
           )}
         </div>
-        <div className="field">
+        <div className={cn('field', editor.badCompany && 'bad')}>
           <label htmlFor="profile-company">{messages.settings.profile.company}</label>
           <Input
             id="profile-company"
-            value={editor.profile?.company_name ?? user.company_name}
-            readOnly
-            aria-readonly="true"
+            value={editor.companyName}
+            onChange={(event) => {
+              editor.setCompanyName(event.target.value);
+              editor.setBadCompany(false);
+            }}
+            readOnly={!canEditCompany}
+            aria-readonly={!canEditCompany}
+            aria-invalid={editor.badCompany}
           />
+          {editor.badCompany && (
+            <span className="err">{messages.settings.profile.enterCompany}</span>
+          )}
         </div>
         <div className="field">
           <label htmlFor="profile-role">{messages.settings.profile.role}</label>
@@ -125,13 +145,15 @@ export function PaneProfile({ user, permissions }: PaneProfileProps) {
         </div>
       </div>
 
-      <p className="lock">
-        <svg className="i" width="16" height="16" viewBox="0 0 24 24">
-          <rect x="5" y="11" width="14" height="10" rx="2" />
-          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-        </svg>
-        {messages.settings.profile.lockLine}
-      </p>
+      {!canEditCompany && (
+        <p className="lock">
+          <svg className="i" width="16" height="16" viewBox="0 0 24 24">
+            <rect x="5" y="11" width="14" height="10" rx="2" />
+            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+          </svg>
+          {messages.settings.profile.lockLine}
+        </p>
+      )}
 
       <div
         className={cn('code', editor.showCode && 'on')}
@@ -170,7 +192,7 @@ export function PaneProfile({ user, permissions }: PaneProfileProps) {
         </Button>
         <Button
           variant="primary"
-          onClick={() => void editor.handleSave()}
+          onClick={() => void handleSave()}
           disabled={!editor.isDirty || editor.saving || editor.loading}
         >
           {editor.saving

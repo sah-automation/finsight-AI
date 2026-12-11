@@ -13,6 +13,7 @@ export interface ServerConfig {
   cognitoClientId: string;
   sessionStore: SessionStoreKind;
   sessionTableName: string | null;
+  sessionRoleArn: string | null;
   sessionCookieName: string;
   sessionCookieSecure: boolean;
   sessionTtlSeconds: number;
@@ -21,6 +22,7 @@ export interface ServerConfig {
   webLogRoleArn: string | null;
   webLogGroup: string | null;
   webLogStream: string | null;
+  effectiveWebLogRoleArn: string | null;
 }
 
 export class ServerConfigError extends Error {
@@ -122,6 +124,17 @@ export function parseServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
     throw new ServerConfigError('SESSION_TABLE_NAME is required when SESSION_STORE=dynamodb');
   }
 
+  // The BFF holds no long-lived AWS keys (ADR-0015): DynamoDB access is an
+  // in-request role assumption from the Vercel OIDC token. Missing the role ARN
+  // would only surface as an opaque 503 at sign-in, so refuse to start.
+  const sessionRoleArn = env.WEB_SESSION_ROLE_ARN?.trim() || null;
+  if (sessionStoreRaw === 'dynamodb' && !sessionRoleArn) {
+    throw new ServerConfigError('WEB_SESSION_ROLE_ARN is required when SESSION_STORE=dynamodb');
+  }
+  if (sessionRoleArn && !/^arn:aws[a-z-]*:iam::\d{12}:role\/.+$/.test(sessionRoleArn)) {
+    throw new ServerConfigError('WEB_SESSION_ROLE_ARN must be an IAM role ARN');
+  }
+
   // A preview mock deployment owns no production backend or Cognito secrets,
   // so only the real backend target requires them.
   const backendRaw = env.BACKEND_API_URL?.trim();
@@ -138,10 +151,13 @@ export function parseServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
 
   const webLogRoleArn = env.WEB_LOG_ROLE_ARN?.trim() || null;
   const webLogGroup = env.WEB_LOG_GROUP?.trim() || null;
-  const webLogStream = env.WEB_LOG_STREAM?.trim() || (webLogGroup ? `${webLogGroup}-bff` : null);
+  const webLogStream = env.WEB_LOG_STREAM?.trim() || (webLogGroup ? webLogGroup.replace(/^\/aws\/finsight\//, '') + '-bff' : null);
   if (webLogRoleArn && !webLogGroup) {
     throw new ServerConfigError('WEB_LOG_GROUP is required when WEB_LOG_ROLE_ARN is set');
   }
+  // If no dedicated log role is configured but we have the web runtime role,
+  // use it for log forwarding too (the role grants both logs and sessions access).
+  const effectiveWebLogRoleArn = webLogRoleArn || sessionRoleArn;
 
   return {
     nodeEnv,
@@ -159,6 +175,7 @@ export function parseServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
         : required(env, 'COGNITO_CLIENT_ID'),
     sessionStore: sessionStoreRaw,
     sessionTableName,
+    sessionRoleArn,
     sessionCookieName: env.SESSION_COOKIE_NAME?.trim() || 'finsight_session',
     sessionCookieSecure,
     sessionTtlSeconds: refreshTokenDays * 24 * 60 * 60,
@@ -167,6 +184,7 @@ export function parseServerConfig(env: NodeJS.ProcessEnv): ServerConfig {
     webLogRoleArn,
     webLogGroup,
     webLogStream,
+    effectiveWebLogRoleArn,
   };
 }
 

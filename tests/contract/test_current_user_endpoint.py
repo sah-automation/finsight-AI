@@ -136,10 +136,23 @@ def _config(*, token_verification: TokenVerification) -> SimpleNamespace:
     )
 
 
+class _FakeCompanyRepository:
+    """Minimal company lookup used to resolve the display name."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.calls: list[str] = []
+
+    async def get_company(self, company_id: Any) -> Any:
+        self.calls.append(str(company_id))
+        return SimpleNamespace(name=self.name)
+
+
 def _client(
     monkeypatch: pytest.MonkeyPatch,
     *,
     repository: _FakeUserRepository | None = None,
+    company_repository: Any | None = None,
     token_verification: TokenVerification = 'cognito_jwt',  # noqa: S107 - switch value, not a secret
     claims: dict[str, Any] | None = None,
     tracer: _RecordingTracer | None = None,
@@ -148,7 +161,11 @@ def _client(
     reset_config()
 
     repo = repository if repository is not None else _FakeUserRepository()
-    container = SimpleNamespace(user_repository=repo, identity_directory=None)
+    container = SimpleNamespace(
+        user_repository=repo,
+        identity_directory=None,
+        company_repository=company_repository,
+    )
     monkeypatch.setattr(container_mod, 'get_container', lambda: container)
     monkeypatch.setattr(_current_user_profile, 'get_container', lambda: container)
 
@@ -201,6 +218,29 @@ def test_first_signin_bootstraps_company_from_verified_identity(
     assert 'manage_users' in body['role_actions']
     assert body['category_permissions'] == {}
     assert repo.resolve_calls == [IDENTITY]
+
+
+def test_company_display_name_resolves_from_the_company_repository(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The sidebar shows the company name, never the raw company id."""
+    repo = _FakeUserRepository(_linked_user())
+    companies = _FakeCompanyRepository('SAH Creatives')
+    client = _client(
+        monkeypatch,
+        repository=repo,
+        company_repository=companies,
+        claims=_verified_claims(),
+    )
+
+    response = client.get('/me', headers=BEARER)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body['company_id'] == COMPANY
+    assert body['company_name'] == 'SAH Creatives'
+    assert body['company_display_name'] == 'SAH Creatives'
+    assert companies.calls == [COMPANY]
 
 
 def test_every_role_bootstraps_the_same_way(

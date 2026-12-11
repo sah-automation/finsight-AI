@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { MemorySessionStore } from '@/lib/auth/session-store';
-import { createSessionService } from '@/lib/auth/session-factory';
-import { parseServerConfig } from '@/lib/config/server-config';
-import { MOCK_COMPANY_ID } from '@/lib/backend/mock-fixtures';
+const headersMock = vi.fn();
+vi.mock('next/headers', () => ({ headers: () => headersMock() }));
+
+const { MemorySessionStore } = await import('@/lib/auth/session-store');
+const { createSessionService } = await import('@/lib/auth/session-factory');
+const { parseServerConfig } = await import('@/lib/config/server-config');
+const { MOCK_COMPANY_ID } = await import('@/lib/backend/mock-fixtures');
 
 function previewConfig() {
   return parseServerConfig({
@@ -49,5 +52,30 @@ describe('preview session factory', () => {
 
     const signedIn = await service.signIn('admin@testcompany.com', 'NewPass123!');
     expect(signedIn.kind).toBe('signed_in');
+  });
+});
+
+describe('production session factory', () => {
+  function dynamoConfig() {
+    return parseServerConfig({
+      NODE_ENV: 'production',
+      BACKEND_API_URL: 'https://api.example.com',
+      COGNITO_REGION: 'us-east-1',
+      COGNITO_USER_POOL_ID: 'us-east-1_test',
+      COGNITO_CLIENT_ID: 'client-id',
+      SESSION_STORE: 'dynamodb',
+      SESSION_TABLE_NAME: 'finsight-prod-sessions',
+      WEB_SESSION_ROLE_ARN: 'arn:aws:iam::069632763967:role/finsight-prod-web-runtime',
+    } as unknown as NodeJS.ProcessEnv);
+  }
+
+  it('assumes the web runtime role before touching the session table', async () => {
+    // No OIDC token means the store cannot sign DynamoDB calls. The failure has
+    // to name the missing token instead of silently using ambient credentials.
+    headersMock.mockResolvedValue({ get: () => null });
+
+    const service = createSessionService(dynamoConfig());
+
+    await expect(service.resolve('opaque-session-id')).rejects.toThrow(/x-vercel-oidc-token/);
   });
 });

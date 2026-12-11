@@ -437,6 +437,21 @@ class UserRepository(UserRepositoryPort, BaseRepository):
         )
         return _row_to_user(await self._fetchone(result))
 
+    async def update_last_active(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+    ) -> User | None:
+        if self._session is None:
+            store = self._memory.get(str(company_id), {})
+            return _update_profile_memory(store, user_id, 'last_active', datetime.now(UTC))
+        await self._set_rls_context(company_id)
+        result = await self._execute(
+            _UPDATE_LAST_ACTIVE,
+            {'company_id': str(company_id), 'id': str(user_id)},
+        )
+        return _row_to_user(await self._fetchone(result))
+
     async def delete_user(
         self,
         company_id: CompanyId,

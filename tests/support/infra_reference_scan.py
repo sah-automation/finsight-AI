@@ -108,7 +108,10 @@ def scan_reference_tokens(text: str) -> set[str]:
         # A match inside a longer dotted sequence is not a module reference.
         # This skips hostnames such as ``api.finsight.example.com`` in config,
         # where ``finsight.example`` is a domain label, not an importable path.
-        if (start > 0 and text[start - 1] == '.') or (end < len(text) and text[end] == '.'):
+        # Also skip URLs like ``https://finsight.sahcreatives.com``.
+        if (start > 0 and text[start - 1] in ('.', ':', '/')) or (
+            end < len(text) and text[end] == '.'
+        ):
             continue
         derived = module_part(match.group(0))
         if derived is not None:

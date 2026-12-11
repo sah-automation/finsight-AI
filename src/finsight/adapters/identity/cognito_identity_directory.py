@@ -65,7 +65,7 @@ class CognitoIdentityDirectory(IdentityDirectory):
             )
         except Exception as exc:
             raise CognitoError(f'Unable to read identity attributes: {exc}') from exc
-        return {item['Name']: item['Value'] for item in response.get('Attributes', [])}
+        return {item['Name']: item['Value'] for item in response.get('UserAttributes', [])}
 
     def _update_attributes(self, identity_id: str, attributes: dict[str, str]) -> None:
         items = [{'Name': name, 'Value': value} for name, value in attributes.items()]

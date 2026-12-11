@@ -79,6 +79,10 @@ prod:
     point_in_time_recovery: true
     aurora_backup_retention_days: 35
     aurora_deletion_protection: true
+    # The dashboard uploads profile photos straight to the documents bucket
+    # with a presigned PUT, so the browser preflight origin must be allowed.
+    cors_allowed_origins:
+      - "https://finsight.sahcreatives.com"
   api_gateway:
     custom_domain: api.finsight.sahcreatives.com
     acm_certificate_arn: "arn:aws:acm:us-east-1:069632763967:certificate/27c3a5d3-ad9c-470d-9ae7-65fc56eef757"
@@ -90,6 +94,10 @@ prod:
     waf_enabled: false
     waf_rate_limit: 1000
   web_logging:
-    oidc_issuer_url: "https://oidc.vercel.com"
-    oidc_subject: "owner:sah-automation:project:finsight-ai:environment:production"
-    oidc_audience: "https://oidc.vercel.com"
+    # Vercel OIDC federation, team issuer mode (recommended by Vercel). The
+    # issuer carries the team slug and the default audience is the team URL;
+    # both must match the token exactly or STS rejects the exchange. The web
+    # runtime role is trusted only for the production environment.
+    oidc_issuer_url: "https://oidc.vercel.com/fin-sight10"
+    oidc_subject: "owner:fin-sight10:project:finsight-ai:environment:production"
+    oidc_audience: "https://vercel.com/fin-sight10"

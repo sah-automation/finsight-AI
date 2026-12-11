@@ -1,12 +1,17 @@
-"""CDK stack: web BFF OTLP log forwarding target (issue #396).
+"""CDK stack: web BFF AWS runtime identity (issues #396, #475).
 
 Creates the CloudWatch Logs group the web BFF forwards allow-listed fields
 into (``/aws/finsight/web-prod`` by default, name and retention sourced from
 ``config/{env}.yaml`` ``web.vercel.*``), the Vercel-OIDC-trusted IAM role the
-BFF assumes inside the request handler, scoped to ``logs:PutLogEvents`` and
-``logs:CreateLogStream`` on that group only, and a metric filter + alarm that
-fires on repeated forwarding failures (records carrying the ``log-delivery``
-endpoint marker).
+BFF assumes inside a request, and a metric filter + alarm that fires on
+repeated forwarding failures (records carrying the ``log-delivery`` endpoint
+marker).
+
+The same role is the BFF's only AWS identity: it may append to the web log
+group and read/write the session table. Vercel stores no long-lived AWS keys;
+``x-vercel-oidc-token`` is exchanged for short-lived credentials per request.
+The role ARN is exported to SSM so ``scripts/sync_vercel_env.py`` can publish
+it as ``WEB_SESSION_ROLE_ARN``.
 """
 
 from __future__ import annotations
@@ -24,10 +29,16 @@ from aws_cdk import (
     aws_cloudwatch as cloudwatch,
 )
 from aws_cdk import (
+    aws_dynamodb as dynamodb,
+)
+from aws_cdk import (
     aws_iam as iam,
 )
 from aws_cdk import (
     aws_logs as logs,
+)
+from aws_cdk import (
+    aws_ssm as ssm,
 )
 from constructs import Construct
 
@@ -102,11 +113,13 @@ class WebLoggingStack(Stack):
         *,
         env_name: str,
         env_config: dict[str, Any] | None = None,
+        sessions_table: dynamodb.ITable | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
         self.env_name = env_name
+        self.sessions_table = sessions_table
         cfg = _load_web_logging_config(env_name)
         log_group_name = cfg['log_group']
         retention_days = cfg['retention_days']
@@ -127,17 +140,30 @@ class WebLoggingStack(Stack):
             removal_policy=removal_policy,
         )
 
-        # Vercel OIDC provider (issuer https://oidc.vercel.com). The issuer URL
-        # is configurable per environment to support team-scoped issuers.
+        # Vercel OIDC provider (team issuer mode:
+        # https://oidc.vercel.com/<team>). The token's aud claim is the team
+        # URL, so it must be the provider's registered client id.
         issuer_url = web_logging_cfg.get('oidc_issuer_url')
         if not isinstance(issuer_url, str) or not issuer_url.strip():
             raise ValueError('web_logging.oidc_issuer_url is required')
         issuer_url = issuer_url.strip().rstrip('/')
-        self.oidc_provider = iam.OpenIdConnectProvider(
+
+        # Audience claim pinned in the trust policy (the team URL unless the
+        # token is minted with a custom audience).
+        audience = web_logging_cfg.get('oidc_audience')
+        if not isinstance(audience, str) or not audience.strip():
+            raise ValueError('web_logging.oidc_audience is required')
+        audience = audience.strip()
+
+        # Native CloudFormation resource, not iam.OpenIdConnectProvider: the L2
+        # computes thumbprints with a Node 20 custom-resource Lambda, and
+        # Lambda no longer accepts nodejs20.x. IAM now validates the issuer's
+        # TLS chain against well-known CAs, so no thumbprint list is needed.
+        self.oidc_provider = iam.CfnOIDCProvider(
             self,
             'VercelOidcProvider',
             url=issuer_url,
-            client_ids=[issuer_url],
+            client_id_list=[audience],
         )
 
         # Subject claim identifying the production deployment. Configurable so
@@ -150,17 +176,13 @@ class WebLoggingStack(Stack):
             )
         subject = subject.strip()
 
-        audience = web_logging_cfg.get('oidc_audience')
-        if not isinstance(audience, str) or not audience.strip():
-            raise ValueError('web_logging.oidc_audience is required')
-        audience = audience.strip()
-
         self.role = iam.Role(
             self,
-            'WebLogForwarderRole',
-            role_name='finsight-web-log-forwarder',
+            'WebRuntimeRole',
+            # The name is CDK-generated on purpose: the deploy role's
+            # iam:CreateRole/PutRolePolicy grants are scoped to role/FinSight-*.
             assumed_by=iam.FederatedPrincipal(
-                self.oidc_provider.open_id_connect_provider_arn,
+                self.oidc_provider.attr_arn,
                 conditions={
                     'StringEquals': {
                         f'{issuer_url.replace("https://", "")}:aud': audience,
@@ -175,6 +197,36 @@ class WebLoggingStack(Stack):
                 actions=['logs:CreateLogStream', 'logs:PutLogEvents'],
                 resources=[f'{self.log_group.log_group_arn}:*'],
             )
+        )
+
+        # Sessions live in DynamoDB and the BFF is the only writer. Grant the
+        # three operations the opaque-session-id access pattern needs, on the
+        # table ARN only.
+        if sessions_table is not None:
+            sessions_table.grant(
+                self.role,
+                'dynamodb:GetItem',
+                'dynamodb:PutItem',
+                'dynamodb:DeleteItem',
+            )
+
+        # Publish the role ARN for the closed web env sync. The value is an
+        # identifier, not a credential, so a plain String parameter is right.
+        self.session_role_arn_parameter = ssm.StringParameter(
+            self,
+            'WebSessionRoleArnParameter',
+            parameter_name=f'/finsight/{env_name}/web/WEB_SESSION_ROLE_ARN',
+            string_value=self.role.role_arn,
+            description='Vercel-OIDC role the web BFF assumes for sessions and log forwarding',
+        )
+
+        # Log group name for the BFF to forward logs to
+        self.log_group_name_parameter = ssm.StringParameter(
+            self,
+            'WebLogGroupNameParameter',
+            parameter_name=f'/finsight/{env_name}/web/WEB_LOG_GROUP',
+            string_value=self.log_group.log_group_name,
+            description='CloudWatch Logs group for web BFF log forwarding',
         )
 
         # Metric filter + alarm for repeated forwarding failures. The web BFF

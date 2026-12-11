@@ -9,8 +9,9 @@ from __future__ import annotations
 import copy
 
 import aws_cdk as cdk
+import pytest
 from aws_cdk.assertions import Template
-from stacks.data import DataStack
+from stacks.data import DataStack, _resolve_cors_allowed_origins
 from stacks.env_config import load_env_config
 from stacks.network import NetworkStack
 
@@ -55,6 +56,21 @@ def test_job_progress_rows_are_keyed_by_job_id() -> None:
 
     assert {'AttributeName': 'job_id', 'KeyType': 'HASH'} in key_schema
     assert {'AttributeName': 'company_id', 'KeyType': 'RANGE'} in key_schema
+
+
+def test_sessions_rows_are_keyed_by_the_opaque_session_id_only() -> None:
+    """The BFF resolves a session from the cookie id alone.
+
+    Partitioning by company_id would force every GetItem/DeleteItem to know
+    the tenant, which the opaque session id deliberately does not carry.
+    """
+    table = _tables(_data_template('dev'))['finsight-dev-sessions']
+    properties = table['Properties']
+
+    assert properties['KeySchema'] == [{'AttributeName': 'session_id', 'KeyType': 'HASH'}]
+    assert properties['AttributeDefinitions'] == [
+        {'AttributeName': 'session_id', 'AttributeType': 'S'}
+    ]
 
 
 def test_production_tables_are_retained_with_point_in_time_recovery() -> None:
@@ -169,3 +185,22 @@ def test_production_upload_buckets_do_not_allow_wildcard_origin() -> None:
     for bucket in _s3_buckets(template).values():
         rule = bucket['Properties']['CorsConfiguration']['CorsRules'][0]
         assert '*' not in rule['AllowedOrigins']
+
+
+def test_production_upload_buckets_allow_the_deployed_web_origin() -> None:
+    """Browsers upload photos directly to S3 with a presigned PUT.
+
+    The preflight is rejected unless the deployed dashboard origin is on the
+    bucket CORS rule, which surfaced as "Profile service is unavailable".
+    """
+    template = _data_template('prod')
+    for bucket in _s3_buckets(template).values():
+        rule = bucket['Properties']['CorsConfiguration']['CorsRules'][0]
+        assert 'https://finsight.sahcreatives.com' in rule['AllowedOrigins']
+        assert 'https://app.example.com' not in rule['AllowedOrigins']
+
+
+def test_production_cors_origins_are_required_not_placeholders() -> None:
+    """A missing prod origin must fail synthesis instead of shipping a stub."""
+    with pytest.raises(ValueError, match='cors_allowed_origins'):
+        _resolve_cors_allowed_origins({'data': {}}, 'prod')

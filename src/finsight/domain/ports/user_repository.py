@@ -142,6 +142,15 @@ class UserRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def update_last_active(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+    ) -> User | None:
+        """Update the user's last_active timestamp to now."""
+        raise NotImplementedError
+
+    @abstractmethod
     async def delete_user(
         self,
         company_id: CompanyId,

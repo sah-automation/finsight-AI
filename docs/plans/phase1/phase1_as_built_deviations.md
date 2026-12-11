@@ -178,6 +178,18 @@ These records contradict the code or newer decisions. They are listed so agents 
 1. Profile orchestration remains in the entrypoint, matching the existing users and notifications endpoints rather than moving into `application/`. This deviates from `CODING_STANDARDS.md` §3 but keeps the codebase consistent.
 2. The new `identity_directory` switch's values ship in the same change as the code, because there is no prior value to flip in a separate release.
 3. A second `VerificationCodeSender` port was added so SES email delivery follows the existing port/adapter rule; the issue's "one port" wording is satisfied through the identity directory, which delegates to the sender.
+4. The API Lambda execution role now grants the Cognito admin actions the identity-directory adapter calls (`AdminGetUser`, `AdminUpdateUserAttributes`, `AdminCreateUser`, `AdminConfirmSignUp`, `AdminAddUserToGroup`), scoped to the Auth stack's user-pool ARN (`infra/cdk/stacks/compute.py`). The grant was missing in production, where the only symptom was `502 {"detail":"Profile service is unavailable."}` on `GET`/`PATCH /profile`: the approved 502 copy replaces the provider message, so `_profile_errors` also logs `Profile provider call failed (<type>).` without the raw message.
+5. `CognitoIdentityDirectory._get_attributes` reads `AdminGetUser`'s `UserAttributes` member, matching the provider response (`AdminGetUser` uses `UserAttributes`; `ListUsers` `Users[]` entries use `Attributes`; `AdminCreateUser` uses `User.Attributes`). The contract stub previously returned `Attributes`, so the wrong key passed CI and every live `/profile` call failed with `AuthenticationError: Authenticated identity is not known.` once the IAM grant above let the call reach Cognito.
+6. The API Lambda handler runs every invocation on one long-lived event loop (`_event_loop` in `src/finsight/entrypoints/api/main.py`) instead of `asyncio.run` per event. The cached composition container holds loop-bound async resources (asyncpg pool connections, locks), so a fresh loop per invocation left them attached to a dead loop and warm DB-backed calls failed with `another operation is in progress` / `attached to a different loop`. Do not switch the handler back to `asyncio.run`.
+
+## Company Admin profile, permissions and notification deviations (2026-12-11)
+
+These changes were requested after live production feedback from a Company Admin account. They supersede the earlier read-only Company field described in `UI_STANDARDS.md` §8.1 ("Company (read only)") for Company Admin only; the field stays read-only for every other role.
+
+1. **Company name is editable by Company Admin.** `PATCH /profile` now accepts an optional `company_name` alongside the optional `name` (`src/finsight/entrypoints/api/update_profile_request.py`). The endpoint requires the `manage_settings` role action before calling `CompanyRepository.update_company`, writes a `company.name_changed` audit event with no old/new values, and returns the updated profile (`src/finsight/entrypoints/api/profile.py`, `_profile_name_updates.py`, `_profile_audit.py`). Other roles receive `403`. The Profile pane shows an editable Company field only for `manage_settings` holders and hides the lock line for them; role remains read-only for everyone because roles are still assigned by an administrator (`web/src/app/(app)/settings/pane-profile.tsx`, `use-profile-editor.ts`). After a rename the pane calls `router.refresh()` so the server-rendered sidebar picks up the new name.
+2. **The sidebar shows the company name, never the company id.** `GET /me` now resolves `company_name` through the composition root's company repository when the request context does not carry a display name, matching the Profile endpoint (`src/finsight/entrypoints/api/_current_user_1.py`). The company id remains only as the final fallback when no company record can be read. Because `/me` resolves the name per request, a Company Admin rename propagates to every role in the company on their next request; the BFF session stores tokens, not the rendered user payload (`web/src/lib/auth/session-service.ts`).
+3. **Company Admin permissions are corrected.** `config/permissions.yaml` now grants `company_admin` `["manage_users", "manage_settings", "view_audit_log", "view_documents"]`: Documents is visible read-only, and `view_cost` is Executive Leadership only. This removes the stale `view_cost` grant and lets the sidebar render Documents instead of "You don't have access to this." The backend list/get document actions remain unguarded while delete/restore/purge stay guarded, so `view_documents` is a UI capability and write actions remain forbidden.
+4. **Notification toggles follow capability.** The Notifications pane hides `ingestion_complete` and `job_failed` from roles without `upload`, and hides `dashboard_stale` from roles without `read`/`dashboard_view`; `weekly_digest` stays for all (`web/src/lib/auth/permissions.ts`, `web/src/app/(app)/settings/pane-notifications.tsx`). Stored preferences are unchanged; only the rendered toggles are filtered.
 
 ## Settings Users and Audit log API integration (issue #411) accepted deviations
 
@@ -192,3 +204,41 @@ These records contradict the code or newer decisions. They are listed so agents 
 2. Onboarding remains reachable only from the local platform tool. The tool builds `CreateCompany` through the composition root (`finsight.composition.create_onboarding_use_case`), as the test bootstrap already does (`scripts/bootstrap/companies.py:52-69`).
 3. No config switch was added. The switch rules govern behaviour that keeps two supported runtime paths; a public endpoint that creates tenants is not such a behaviour, and a flag would leave the vulnerable route deployed until a second release. Rollback is the revert commit.
 4. Audit check on 2026-12-04: the production API Gateway access log retains 30 days but records the route key (`ANY /{proxy+}`), not the request path. CloudWatch Lambda logs for `/aws/lambda/finsight-prod-api` contain six `/onboarding` requests, all on 2026-12-03 with `company_id=smoke-test-readonly-tenant` and the same user id: `GET /onboarding/companies` returned 404 twice, and `POST /onboarding` returned 404, 403, 500 and 403. No request returned 201. The deployed Lambda at that time still carried the routes from PRs #421/#423, so deploying this removal is the actual production fix.
+
+## Vercel web runtime identity and session table key (issue #475)
+
+1. Phase 2's ADR-0015 sync contract listed eight SSM keys. Production sign-in
+   failed because the BFF's DynamoDB session store had no credentials, so the
+   contract now has a ninth key, `WEB_SESSION_ROLE_ARN`, and a tenth,
+   `WEB_LOG_GROUP`, both published by `WebLoggingStack` at
+   `/finsight/{env}/web/`. They are identifiers, not credentials, so readable
+   encrypted Config remains valid. The full ruling is the amendment appended to
+   `docs/adr/0015-vercel-cutover-secrets-logging-and-previews.md`.
+2. One Vercel-OIDC role now serves both log forwarding and session storage.
+   `finsight-{env}-web-runtime` keeps the log-group grants and adds
+   `dynamodb:GetItem`/`PutItem`/`DeleteItem` on the sessions table. The BFF
+   assumes it per operation from `x-vercel-oidc-token`
+   (`web/src/lib/aws/vercel-identity.ts`); `DynamoSessionStore` refuses to fall
+   back to ambient credentials.
+3. `WebLoggingStack` was synthesized but never deployed: the prod deploy
+   workflow omitted it, which is why no OIDC role or log group existed. The
+   workflow now deploys it for prod only.
+4. The OIDC trust moved to Vercel team issuer mode:
+   `https://oidc.vercel.com/fin-sight10` with audience
+   `https://vercel.com/fin-sight10`. The earlier values
+   (`https://oidc.vercel.com` for both) could not match a real token.
+5. `finsight-{env}-sessions` is keyed by `session_id` alone. The store reads and
+   deletes with only the opaque cookie value, so `company_id` stays a plain
+   attribute instead of a sort key. The prod table was empty and was recreated.
+6. `make preflight` remains the gate; the only new runtime failure mode is a
+   startup error when `SESSION_STORE=dynamodb` and `WEB_SESSION_ROLE_ARN` is
+   absent, which is intentional (fail loudly instead of a request-time 503).
+7. Log forwarding is scheduled with `after()`, and its callback must return the
+   forwarding promise. The first version used `void forwardBffLog(...)`, so
+   `waitUntil` had nothing to await and Vercel ended the invocation before the
+   STS exchange and OTLP POST. The callback now awaits delivery.
+8. The CloudWatch Logs OTLP endpoint rejects a POST whose log stream does not
+   exist and does not create one. The BFF creates `web-prod-bff` idempotently
+   before the first POST in each instance, using the role's existing
+   `logs:CreateLogStream` grant. After this, live records appear in
+   `/aws/finsight/web-prod` with only the eight allow-listed fields.
