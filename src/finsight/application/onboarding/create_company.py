@@ -15,6 +15,10 @@ from typing import Any
 
 from finsight.application._step_span import run_traced_step
 from finsight.core.errors import ConfigError, ValidationError
+from finsight.core.security.cognito_password import (
+    generate_cognito_compliant_password,
+    validate_cognito_password,
+)
 from finsight.core.types import CompanyId, Role, UserId
 from finsight.domain.entities.company import Company
 
@@ -33,80 +37,6 @@ _DEFAULT_PARTITION_TABLES = (
 )
 
 _EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-
-
-_COGNITO_MIN_PASSWORD_LENGTH = 8
-
-
-def _generate_cognito_compliant_password(length: int = 20) -> str:
-    """Generate a password that guarantees compliance with Cognito default password policy.
-
-    Cognito default policy requires:
-    - Minimum 8 characters
-    - At least 1 uppercase letter
-    - At least 1 lowercase letter
-    - At least 1 number
-    - At least 1 special character
-
-    We generate by ensuring at least one of each required character class,
-    then filling the rest randomly from all allowed characters.
-    """
-    if length < _COGNITO_MIN_PASSWORD_LENGTH:
-        raise ValueError(f'Password length must be at least {_COGNITO_MIN_PASSWORD_LENGTH}')
-
-    lowercase = 'abcdefghijklmnopqrstuvwxyz'
-    uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-    digits = '0123456789'
-    special = '!@#$%^&*'
-    all_chars = lowercase + uppercase + digits + special
-
-    # Ensure at least one of each required class
-    password_chars = [
-        secrets.choice(lowercase),
-        secrets.choice(uppercase),
-        secrets.choice(digits),
-        secrets.choice(special),
-    ]
-
-    # Fill remaining length with random choices from all allowed chars
-    password_chars.extend(secrets.choice(all_chars) for _ in range(length - 4))
-
-    # Shuffle to avoid predictable pattern
-    secrets.SystemRandom().shuffle(password_chars)
-
-    return ''.join(password_chars)
-
-
-def _validate_cognito_password(password: str) -> None:
-    """Validate password meets Cognito default password policy.
-
-    Raises:
-        ValidationError: If password doesn't meet policy requirements.
-    """
-    if len(password) < _COGNITO_MIN_PASSWORD_LENGTH:
-        raise ValidationError(
-            f'Password must be at least {_COGNITO_MIN_PASSWORD_LENGTH} characters'
-        )
-
-    has_lower = any(c.islower() for c in password)
-    has_upper = any(c.isupper() for c in password)
-    has_digit = any(c.isdigit() for c in password)
-    has_special = any(c in '!@#$%^&*' for c in password)
-
-    missing = []
-    if not has_lower:
-        missing.append('lowercase letter')
-    if not has_upper:
-        missing.append('uppercase letter')
-    if not has_digit:
-        missing.append('number')
-    if not has_special:
-        missing.append('special character (!@#$%^&*)')
-
-    if missing:
-        raise ValidationError(
-            f'Password does not meet Cognito policy. Missing: {", ".join(missing)}'
-        )
 
 
 async def _await(value: Any) -> Any:
@@ -390,10 +320,10 @@ class CreateCompany:
             )
 
             # Generate temporary password for Cognito user (guaranteed to meet policy)
-            temporary_password = _generate_cognito_compliant_password()
+            temporary_password = generate_cognito_compliant_password()
 
             # Validate password meets Cognito policy before attempting creation
-            _validate_cognito_password(temporary_password)
+            validate_cognito_password(temporary_password)
 
             # Create user in Cognito if config is available
             cognito_sub = await self._create_cognito_user(

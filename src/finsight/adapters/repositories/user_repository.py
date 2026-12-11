@@ -45,6 +45,12 @@ WHERE company_id = :company_id AND id = :id AND status <> 'inactive'
 {_RETURNING}
 """
 
+_DELETE_USER = f"""
+DELETE FROM {_TABLE}
+WHERE company_id = :company_id AND id = :id
+RETURNING id
+"""
+
 _RESET_MFA = f"""
 UPDATE {_TABLE}
 SET mfa_status = 'required_not_setup',
@@ -242,6 +248,11 @@ def _deactivate_user_memory(store: dict[str, User], user_id: UserId) -> bool:
         existing, status=UserStatus.INACTIVE, updated_at=datetime.now(UTC)
     )
     return True
+
+
+def _delete_user_memory(store: dict[str, User], user_id: UserId) -> bool:
+    """Remove a row outright; absence is reported, never invented."""
+    return store.pop(str(user_id), None) is not None
 
 
 def _reset_mfa_memory(
@@ -462,6 +473,21 @@ class UserRepository(UserRepositoryPort, BaseRepository):
         await self._set_rls_context(company_id)
         result = await self._execute(
             _DEACTIVATE_USER,
+            {'company_id': str(company_id), 'id': str(user_id)},
+        )
+        return await self._fetchone(result) is not None
+
+    async def permanently_delete_user(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+    ) -> bool:
+        if self._session is None:
+            store = self._memory.get(str(company_id), {})
+            return _delete_user_memory(store, user_id)
+        await self._set_rls_context(company_id)
+        result = await self._execute(
+            _DELETE_USER,
             {'company_id': str(company_id), 'id': str(user_id)},
         )
         return await self._fetchone(result) is not None

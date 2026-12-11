@@ -7,11 +7,15 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
-from finsight.core.errors import EmailDeliveryError
 from finsight.core.types import Role, UserId
 from finsight.domain.entities.user import UserStatus
 
 from ._shared import _await
+from ._user_invitations import (
+    _audit_user_invited,
+    _deliver_invitation,
+    _resend_invitation,
+)
 from .action_permission import ActionPermission
 from .mfa_reset_response import MfaResetResponse
 from .user_helpers import (
@@ -23,8 +27,8 @@ from .user_helpers import (
     _check_role_limit,
     _check_seat_limit,
     _check_self_action,
+    _get_audit_log,
     _get_company_id,
-    _get_email_sender,
     _get_seat_limits,
     _get_user_id,
     _get_user_or_404,
@@ -101,6 +105,7 @@ async def list_users(
             'description': 'Conflict - seat limit or role limit reached, or email already exists'
         },
         422: {'description': 'Validation error - invalid role or email format'},
+        502: {'description': 'Invitation delivery failed'},
     },
 )
 async def invite_user(
@@ -137,6 +142,8 @@ async def invite_user(
         )
     )
 
+    user = await _deliver_invitation(user_repo, company_id, user)
+    await _audit_user_invited(_get_audit_log(), company_id, _get_user_id(principal), user)
     return _build_user_response(user)
 
 
@@ -282,7 +289,7 @@ async def resend_user_invite(
     user_id: str,
     principal: ApiPrincipal = Depends(users_dependency),
 ) -> None:
-    """Resend invitation email for a user."""
+    """Resend the provider sign-in invitation for an invited user."""
     user_repo = _get_user_repo()
     company_id = _get_company_id(principal)
     target_user_id = UserId(user_id)
@@ -291,12 +298,8 @@ async def resend_user_invite(
     existing = await _get_user_or_404(user_repo, company_id, target_user_id)
     _check_invited_status(existing)
 
-    # Deliver a fresh invitation through the configured email port.
-    sender = _get_email_sender()
-    try:
-        await sender.send_invitation(email=str(existing.email))
-    except EmailDeliveryError as exc:
-        raise HTTPException(status_code=502, detail='Unable to deliver the invitation.') from exc
+    existing = await _resend_invitation(user_repo, company_id, existing)
+    await _audit_user_invited(_get_audit_log(), company_id, _get_user_id(principal), existing)
 
 
 __all__ = ['router']

@@ -119,13 +119,23 @@ def build_identity_directory(config: Any) -> IdentityDirectory:
 
 
 def build_cognito_user_provisioning(config: Any) -> CognitoUserProvisioning:
-    """Build the Cognito user provisioning adapter for onboarding."""
-    user_pool_id, region = _cognito_config(config)
+    """Build the user provisioning adapter selected by the identity switch."""
     module = importlib.import_module('finsight.adapters.identity')
-    return cast(
-        'CognitoUserProvisioning',
-        module.CognitoUserProvisioningAdapter(
-            client=_aws_client('cognito-idp', region),
-            user_pool_id=user_pool_id,
-        ),
-    )
+    value = _switch_value(config)
+    if value == _DEVELOPMENT and _environment(config) == _PRODUCTION:
+        raise ConfigError('The development identity directory cannot run in production.')
+    if value == _DEVELOPMENT:
+        return cast(
+            'CognitoUserProvisioning',
+            module.DevelopmentUserProvisioningRecorder(),
+        )
+    if value == _COGNITO:
+        user_pool_id, region = _cognito_config(config)
+        return cast(
+            'CognitoUserProvisioning',
+            module.CognitoUserProvisioningAdapter(
+                client=_aws_client('cognito-idp', region),
+                user_pool_id=user_pool_id,
+            ),
+        )
+    raise ConfigError(f'Unknown identity_directory switch value: {value}')

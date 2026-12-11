@@ -53,3 +53,20 @@ class CognitoUserProvisioning(ABC):
             CognitoError: If the directory lookup fails.
         """
         raise NotImplementedError
+
+    @abstractmethod
+    async def resend_invitation(self, email: str) -> str | None:
+        """Ask the provider to reissue the sign-in invitation for a user.
+
+        The invitation message, including the credential, is delivered by the
+        provider; the application never sends or stores it.
+
+        Returns:
+            The Cognito subject (sub) when the provider returns one.
+
+        Raises:
+            InvitationRecipientNotFoundError: The provider has no such account.
+            InvitationNotResendableError: The account can no longer be invited.
+            CognitoError: Any other provider failure.
+        """
+        raise NotImplementedError

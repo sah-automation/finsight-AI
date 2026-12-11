@@ -9,7 +9,11 @@ import pytest
 from finsight.adapters.identity.cognito_user_provisioning_adapter import (
     CognitoUserProvisioningAdapter,
 )
-from finsight.core.errors import CognitoError
+from finsight.core.errors import (
+    CognitoError,
+    InvitationNotResendableError,
+    InvitationRecipientNotFoundError,
+)
 
 
 class FakeCognitoClient:
@@ -21,8 +25,10 @@ class FakeCognitoClient:
         confirm_exception: Exception | None = None,
         get_user_response: dict[str, Any] | None = None,
         get_user_exception: Exception | None = None,
+        resend_exception: Exception | None = None,
     ) -> None:
         self.created: list[dict[str, Any]] = []
+        self.resent: list[dict[str, Any]] = []
         self.confirmed: list[dict[str, Any]] = []
         self.group_adds: list[dict[str, Any]] = []
         self.get_user_calls: list[dict[str, Any]] = []
@@ -31,12 +37,20 @@ class FakeCognitoClient:
         self._confirm_exception = confirm_exception
         self._get_user_response = get_user_response or {}
         self._get_user_exception = get_user_exception
+        self._resend_exception = resend_exception
         self.exceptions = SimpleNamespace(
             UsernameExistsException=type('UsernameExistsException', (Exception,), {}),
             NotAuthorizedException=type('NotAuthorizedException', (Exception,), {}),
+            UserNotFoundException=type('UserNotFoundException', (Exception,), {}),
+            UnsupportedUserStateException=type('UnsupportedUserStateException', (Exception,), {}),
         )
 
     def admin_create_user(self, **kwargs: Any) -> dict[str, Any]:
+        if kwargs.get('MessageAction') == 'RESEND':
+            self.resent.append(kwargs)
+            if self._resend_exception is not None:
+                raise self._resend_exception
+            return self._create_response
         self.created.append(kwargs)
         if self._create_exception is not None:
             raise self._create_exception
@@ -206,3 +220,55 @@ def test_lookup_subject_wraps_lookup_failures() -> None:
 
     with pytest.raises(CognitoError):
         asyncio.run(adapter.lookup_subject('admin@example.com'))
+
+
+def test_resend_invitation_asks_the_provider_to_reissue_the_message() -> None:
+    client = FakeCognitoClient(create_response=_created_user_response('admin@example.com', 'sub-1'))
+    adapter = CognitoUserProvisioningAdapter(client=client, user_pool_id='pool-1')
+
+    subject = asyncio.run(adapter.resend_invitation('admin@example.com'))
+
+    assert subject == 'sub-1'
+    assert client.resent == [
+        {
+            'UserPoolId': 'pool-1',
+            'Username': 'admin@example.com',
+            'MessageAction': 'RESEND',
+        }
+    ]
+    assert client.created == []
+
+
+def test_resend_invitation_maps_unknown_account_without_provider_text() -> None:
+    client = FakeCognitoClient()
+    client._resend_exception = client.exceptions.UserNotFoundException('provider detail')
+    adapter = CognitoUserProvisioningAdapter(client=client, user_pool_id='pool-1')
+
+    with pytest.raises(InvitationRecipientNotFoundError) as exc_info:
+        asyncio.run(adapter.resend_invitation('missing@example.com'))
+
+    assert 'provider detail' not in str(exc_info.value)
+
+
+def test_resend_invitation_maps_already_confirmed_account_without_provider_text() -> None:
+    client = FakeCognitoClient()
+    client._resend_exception = client.exceptions.UnsupportedUserStateException(
+        'User is already confirmed.'
+    )
+    adapter = CognitoUserProvisioningAdapter(client=client, user_pool_id='pool-1')
+
+    with pytest.raises(InvitationNotResendableError) as exc_info:
+        asyncio.run(adapter.resend_invitation('active@example.com'))
+
+    assert 'already confirmed' not in str(exc_info.value)
+
+
+def test_resend_invitation_wraps_unexpected_provider_failures_without_provider_text() -> None:
+    client = FakeCognitoClient()
+    client._resend_exception = RuntimeError('provider detail')
+    adapter = CognitoUserProvisioningAdapter(client=client, user_pool_id='pool-1')
+
+    with pytest.raises(CognitoError) as exc_info:
+        asyncio.run(adapter.resend_invitation('admin@example.com'))
+
+    assert 'provider detail' not in str(exc_info.value)

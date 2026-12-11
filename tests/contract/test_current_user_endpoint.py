@@ -22,6 +22,7 @@ from starlette.testclient import TestClient
 
 import finsight.composition.container as container_mod
 from finsight.core.config import reset_config
+from finsight.domain.entities.user import UserStatus
 from finsight.entrypoints.api import _current_user_profile, auth_middleware, current_user
 from finsight.entrypoints.api.app import create_app
 from finsight.entrypoints.api.auth_middleware import AuthMiddleware
@@ -58,12 +59,37 @@ BEARER = {'Authorization': 'Bearer test-access-token'}
 TokenVerification = Literal['none', 'cognito_jwt']
 
 
+class _FakeAuditLog:
+    """Records the audit entries raised while resolving the current user."""
+
+    def __init__(self) -> None:
+        self.entries: list[dict[str, Any]] = []
+
+    async def append(self, company_id: Any = None, **kwargs: Any) -> None:
+        self.entries.append({'company_id': company_id, **kwargs})
+
+
 class _FakeUserRepository:
     """Minimal fake of the identity-link lookups the bootstrap needs."""
 
     def __init__(self, user: Any | None = None) -> None:
         self.user = user
         self.resolve_calls: list[str] = []
+        self.status_updates: list[tuple[str, Any]] = []
+
+    async def update_user(
+        self,
+        company_id: Any,
+        user_id: Any,
+        email: Any = None,
+        role: Any = None,
+        status: Any = None,
+    ) -> Any | None:
+        if self.user is None:
+            return None
+        self.status_updates.append((str(user_id), status))
+        self.user.status = status
+        return self.user
 
     async def resolve_identity(self, identity_id: str) -> Any | None:
         self.resolve_calls.append(identity_id)
@@ -156,6 +182,7 @@ def _client(
     token_verification: TokenVerification = 'cognito_jwt',  # noqa: S107 - switch value, not a secret
     claims: dict[str, Any] | None = None,
     tracer: _RecordingTracer | None = None,
+    audit_log: _FakeAuditLog | None = None,
 ) -> TestClient:
     monkeypatch.setenv('ENVIRONMENT', 'test')
     reset_config()
@@ -165,6 +192,7 @@ def _client(
         user_repository=repo,
         identity_directory=None,
         company_repository=company_repository,
+        audit_log=audit_log or _FakeAuditLog(),
     )
     monkeypatch.setattr(container_mod, 'get_container', lambda: container)
     monkeypatch.setattr(_current_user_profile, 'get_container', lambda: container)
@@ -218,6 +246,52 @@ def test_first_signin_bootstraps_company_from_verified_identity(
     assert 'manage_users' in body['role_actions']
     assert body['category_permissions'] == {}
     assert repo.resolve_calls == [IDENTITY]
+
+
+def test_first_signin_promotes_an_invited_user_to_active_and_audits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Accepting the provider invitation activates the row on first resolution."""
+    repo = _FakeUserRepository(_linked_user(status=UserStatus.INVITED))
+    audit_log = _FakeAuditLog()
+    client = _client(
+        monkeypatch,
+        repository=repo,
+        claims=_verified_claims(),
+        audit_log=audit_log,
+    )
+
+    response = client.get('/me', headers=BEARER)
+
+    assert response.status_code == 200, response.text
+    assert repo.status_updates == [('user-1', UserStatus.ACTIVE)]
+    assert len(audit_log.entries) == 1
+    entry = audit_log.entries[0]
+    assert entry['company_id'] == COMPANY
+    assert entry['action'] == 'user.activated'
+    assert entry['resource_type'] == 'user'
+    assert entry['resource_id'] == 'user-1'
+    assert entry['detail_display_text'] == 'Invitation accepted.'
+    assert EMAIL not in repr(entry)
+
+
+def test_first_signin_leaves_an_active_user_untouched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _FakeUserRepository(_linked_user(status=UserStatus.ACTIVE))
+    audit_log = _FakeAuditLog()
+    client = _client(
+        monkeypatch,
+        repository=repo,
+        claims=_verified_claims(),
+        audit_log=audit_log,
+    )
+
+    response = client.get('/me', headers=BEARER)
+
+    assert response.status_code == 200, response.text
+    assert repo.status_updates == []
+    assert audit_log.entries == []
 
 
 def test_company_display_name_resolves_from_the_company_repository(
