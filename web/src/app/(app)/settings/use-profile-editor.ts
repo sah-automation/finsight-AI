@@ -277,6 +277,7 @@ export function useProfileEditor(user: CurrentUser) {
     setName,
     setShowCode,
     showCode,
+    stagedPhoto,
     toast,
   };
 }
