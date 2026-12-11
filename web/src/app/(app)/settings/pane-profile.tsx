@@ -27,10 +27,14 @@ export function PaneProfile({ user, permissions }: PaneProfileProps) {
   const handleSave = async () => {
     const baselineCompany = editor.profile?.company_name ?? user.company_name;
     const companyChanged = editor.companyName.trim() !== baselineCompany;
+    // A photo change is staged when stagedPhoto is not undefined (null = remove, object = upload)
+    const photoChanged = editor.stagedPhoto !== undefined;
     const saved = await editor.handleSave();
     // The sidebar company label and every other role's view read the same
     // company record, so refresh the server-rendered shell after a rename.
-    if (saved && companyChanged) router.refresh();
+    // Also refresh when the profile photo changes so the UserMenu/Sidebar
+    // immediately reflect the new avatar without a manual page reload.
+    if (saved && (companyChanged || photoChanged)) router.refresh();
   };
 
   // The prototype card holds these as direct children (card gap var(--s5)
