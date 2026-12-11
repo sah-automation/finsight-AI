@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 
 import {
   commandGroupLabel,
@@ -31,6 +31,7 @@ export function CommandMenu({
   onOpenShortcuts,
 }: CommandMenuProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const inputRef = useRef<HTMLInputElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const [query, setQuery] = useState('');
@@ -58,7 +59,19 @@ export function CommandMenu({
     if (!command) return;
     onClose();
     if (command.action.kind === 'route') {
-      router.push(command.action.href);
+      const { href } = command.action;
+      const hashAt = href.indexOf('#');
+      const targetPath = hashAt >= 0 ? href.slice(0, hashAt) : href;
+      const targetHash = hashAt >= 0 ? href.slice(hashAt) : '';
+      // On the settings page, router.push('/settings#audit') is a pushState:
+      // it changes the URL but never fires hashchange, so the pane stayed put
+      // until the next click. Set the hash directly so the same hashchange
+      // listener that the sidebar uses switches the pane immediately.
+      if (targetHash && targetPath === pathname) {
+        window.location.hash = targetHash;
+        return;
+      }
+      router.push(href);
       return;
     }
     if (command.action.kind === 'shortcuts') {

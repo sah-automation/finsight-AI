@@ -70,14 +70,24 @@ def _collect_cors_allowed_origins(value: object, origins: list[str], seen: set[s
                     _collect_cors_allowed_origins(nested[key], origins, seen)
 
 
+# Retired placeholder origin. It must never reach a deployed bucket: the
+# browser preflight from the real dashboard origin would be rejected.
+_PLACEHOLDER_ORIGINS = frozenset({'https://app.example.com'})
+
+
 def _resolve_cors_allowed_origins(config: dict[str, Any], env_name: str) -> list[str]:
     origins: list[str] = []
     seen: set[str] = set()
     _collect_cors_allowed_origins(config, origins, seen)
+    origins = [origin for origin in origins if origin not in _PLACEHOLDER_ORIGINS]
     if origins:
         return origins
     if str(env_name).lower() in {'prod', 'production'}:
-        return ['https://app.example.com']
+        raise ValueError(
+            f'Environment {env_name!r} is missing data.cors_allowed_origins; '
+            'set it to the deployed dashboard origin(s) so browser uploads '
+            'pass the S3 preflight'
+        )
     return ['*', 'http://localhost:3000', 'http://127.0.0.1:3000']
 
 

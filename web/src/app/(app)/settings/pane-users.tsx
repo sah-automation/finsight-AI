@@ -443,11 +443,12 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
               users.map((row) => {
                 const isSelf = row.user_id === currentUserId;
                 const status = statusLabel(row.status);
+                const displayName = row.name ?? shortName(row.email);
                 return (
                   <tr key={row.user_id}>
                     <td className="u k-t">
                       <b>
-                        {shortName(row.email)}
+                        {displayName}
                         {isSelf && ' '}
                         {isSelf && <span className="badge">{messages.settings.users.you}</span>}
                       </b>

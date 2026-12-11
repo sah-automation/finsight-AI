@@ -60,12 +60,27 @@ async def list_users(
     seat_limit, role_limits = _get_seat_limits(config)
 
     company_id = _get_company_id(principal)
-    current_user_id = _get_user_id(principal)
+    current_identity_id = _get_user_id(principal)
+
+    # Look up the current user's row ID by their Cognito sub (identity_id).
+    # This ensures is_current_user works even when the user hasn't linked
+    # their identity yet (identity_id is NULL or email-shaped).
+    current_user = None
+    if current_identity_id is not None:
+        current_user = await _await(
+            user_repo.get_user_by_identity_id(company_id, str(current_identity_id))
+        )
+        # Update last_active for the current user on each users list request.
+        if current_user is not None:
+            await _await(user_repo.update_last_active(company_id, current_user.id))
+    current_user_row_id = current_user.id if current_user is not None else None
 
     users = await _await(user_repo.list_users(company_id))
     seat_usage = len(users)
 
-    items = [_build_user_list_item(user, current_user_id, principal.user_id) for user in users]
+    items = [
+        _build_user_list_item(user, current_user_row_id, str(current_identity_id)) for user in users
+    ]
 
     return UserListResponse(
         contract_version=1,

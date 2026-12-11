@@ -3006,6 +3006,11 @@ export interface components {
              */
             email: string;
             /**
+             * Name
+             * @description User full name
+             */
+            name?: string | null;
+            /**
              * Role
              * @description User role identifier
              */

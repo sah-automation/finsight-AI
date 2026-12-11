@@ -101,9 +101,9 @@ def _get_seat_limits(config: Any) -> tuple[int, dict[str, int]]:
         'role_limits',
         {
             'executive_leadership': 3,
-            'corporate_finance_planners': 3,
+            'corporate_finance_planners': 4,
             'audit_compliance': 2,
-            'company_admin': 2,
+            'company_admin': 1,
         },
     )
     return seat_limit, role_limits
@@ -165,6 +165,7 @@ def _build_user_list_item(
     return UserListItem(
         user_id=str(user.id),
         email=user.email,
+        name=getattr(user, 'name', None),
         role=role_id,
         role_name=ROLE_NAMES.get(role_id, role_id),
         mfa_status=user.mfa_status.value

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -159,6 +160,15 @@ class _FakeUserRepository:
                 return user
         return None
 
+    async def update_last_active(self, company_id: Any, user_id: Any) -> User | None:
+        company_key = self._get_company_key(company_id)
+        user = self._users.get(str(user_id))
+        if user is None or str(user.company_id) != company_key:
+            return None
+        updated = replace(user, last_active=datetime.now(UTC))
+        self._users[str(user_id)] = updated
+        return updated
+
     async def resolve_identity(self, identity_id: str) -> User | None:
         matches = [
             u for u in self._users.values() if getattr(u, 'identity_id', None) == identity_id
@@ -202,6 +212,7 @@ def _make_user(
     role: str = 'company_admin',
     mfa_status: MfaStatus = MfaStatus.NOT_SET_UP,
     status: UserStatus = UserStatus.INVITED,
+    name: str | None = None,
 ) -> User:
     return User(
         id=user_id,
@@ -210,6 +221,7 @@ def _make_user(
         role=Role(role),
         mfa_status=mfa_status,
         status=status,
+        name=name,
     )
 
 
@@ -227,9 +239,9 @@ def test_list_users_returns_empty_when_no_users(monkeypatch: pytest.MonkeyPatch)
     assert body['seat_usage'] == 0
     assert body['role_limits'] == {
         'executive_leadership': 3,
-        'corporate_finance_planners': 3,
+        'corporate_finance_planners': 4,
         'audit_compliance': 2,
-        'company_admin': 2,
+        'company_admin': 1,
     }
     reset_config()
 
@@ -237,8 +249,15 @@ def test_list_users_returns_empty_when_no_users(monkeypatch: pytest.MonkeyPatch)
 def test_list_users_returns_users_with_correct_fields(monkeypatch: pytest.MonkeyPatch) -> None:
     # Use the same user ID as in HEADERS_ADMIN for the current user test
     current_user_id = '8e1a0000-0000-4000-8000-000000000001'
-    user1 = _make_user(current_user_id, email='alice@example.com', role='company_admin')
-    user2 = _make_user('user-2', email='bob@example.com', role='executive_leadership')
+    user1 = replace(
+        _make_user(
+            current_user_id, email='alice@example.com', role='company_admin', name='Alice Anderson'
+        ),
+        identity_id=USER,
+    )
+    user2 = _make_user(
+        'user-2', email='bob@example.com', role='executive_leadership', name='Bob Baker'
+    )
     repo = _FakeUserRepository([user1, user2])
     client = _client(monkeypatch, repo)
 
@@ -257,6 +276,7 @@ def test_list_users_returns_users_with_correct_fields(monkeypatch: pytest.Monkey
     assert alice['role_name'] == 'Company Admin'
     assert alice['mfa_status'] == 'not_set_up'
     assert alice['status'] == 'invited'
+    assert alice['name'] == 'Alice Anderson'
     assert alice['is_current_user'] is True  # Matches x-user-id header
 
     # Check second user
@@ -264,6 +284,7 @@ def test_list_users_returns_users_with_correct_fields(monkeypatch: pytest.Monkey
     assert bob['user_id'] == 'user-2'
     assert bob['role'] == 'executive_leadership'
     assert bob['role_name'] == 'Executive Leadership'
+    assert bob['name'] == 'Bob Baker'
 
 
 def test_current_user_badge_uses_identity_id_when_linked(

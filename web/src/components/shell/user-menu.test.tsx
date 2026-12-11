@@ -38,6 +38,30 @@ describe('UserMenu', () => {
     expect(avatar).not.toHaveClass('bg-inverse');
   });
 
+  it('shows the uploaded profile photo instead of initials', () => {
+    const { container } = render(
+      <UserMenu
+        user={
+          {
+            ...USER,
+            photo: 'https://finsight-prod-documents.s3.us-east-1.amazonaws.com/avatar.png',
+          } as never
+        }
+      />,
+    );
+
+    const photo = container.querySelector('img');
+    expect(photo).not.toBeNull();
+    expect(photo).toHaveAttribute(
+      'src',
+      'https://finsight-prod-documents.s3.us-east-1.amazonaws.com/avatar.png',
+    );
+    // The accessible name is the visible name beside it, so the image itself
+    // stays decorative.
+    expect(photo).toHaveAttribute('alt', '');
+    expect(screen.queryByText('A')).toBeNull();
+  });
+
   it('anchors the popup flush to the sidebar edges', () => {
     render(<UserMenu user={USER as never} />);
 
