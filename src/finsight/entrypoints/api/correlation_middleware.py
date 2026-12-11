@@ -197,6 +197,12 @@ async def _dispatch_request(
         response = await call_next(request)
         status_code = getattr(response, 'status_code', 200)
     except Exception:
+        _LOGGER.exception(
+            'Unhandled exception during request %s: %s %s',
+            request_id,
+            request.method,
+            request.url.path,
+        )
         await _finalize_and_log(
             tracing,
             request,
