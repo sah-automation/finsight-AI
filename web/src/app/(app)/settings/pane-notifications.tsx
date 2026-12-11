@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { API_BASE_PATH } from '@/lib/api/client';
+import { canReceiveNotification } from '@/lib/auth/permissions';
 import { messages } from '@/lib/messages';
 import { Switch } from '@/components/ui/switch';
 import { CheckIcon } from '@/components/shell/icons';
@@ -36,7 +37,6 @@ const EVENT_DESCRIPTIONS: Record<string, string> = {
 export function PaneNotifications({
   permissions,
 }: PaneNotificationsProps) {
-  void permissions;
   const [items, setItems] = useState<NotificationPref[]>([]);
   const [loading, setLoading] = useState(true);
   const [saved, setSaved] = useState(false);
@@ -124,6 +124,12 @@ export function PaneNotifications({
     [showSaved],
   );
 
+  // Upload- and dashboard-related events are meaningless to roles that cannot
+  // act on them, so their toggles are not rendered (configuration is kept).
+  const visibleItems = items.filter((item) =>
+    canReceiveNotification(permissions, item.event_type),
+  );
+
   return (
     <>
       {/* Prototype settings.html: the notifications card's first child is
@@ -164,7 +170,7 @@ export function PaneNotifications({
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => {
+              {visibleItems.map((item) => {
                 const label = EVENT_LABELS[item.event_type] ?? item.event_type;
                 const desc = EVENT_DESCRIPTIONS[item.event_type] ?? '';
                 // The prototype labels each switch "<event> by email".

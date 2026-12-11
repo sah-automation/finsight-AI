@@ -121,6 +121,26 @@ export function canViewAudit(permissions: readonly string[]): boolean {
   return hasPermission(permissions, 'view_audit_log');
 }
 
+/**
+ * Notification events whose toggles only make sense for users who can act on
+ * them. Upload-related events stay hidden from read-only roles (for example
+ * Company Admin), while events without an entry here are available to all.
+ */
+const notificationEventRequirements: Record<string, readonly PermissionAction[]> = {
+  ingestion_complete: ['upload'],
+  job_failed: ['upload'],
+  dashboard_stale: ['read', 'dashboard_view'],
+};
+
+export function canReceiveNotification(
+  permissions: readonly string[],
+  eventType: string,
+): boolean {
+  const required = notificationEventRequirements[eventType];
+  if (required === undefined) return true;
+  return hasPermission(permissions, required);
+}
+
 /** Cost view is the System Admin and Executive Leadership pane (ADR-0014). */
 export function canViewCost(permissions: readonly string[]): boolean {
   return hasPermission(permissions, 'view_cost');

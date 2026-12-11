@@ -24,6 +24,7 @@ _DISPLAY_DETAIL = {
     'user.email_changed': 'Email changed.',
     'user.photo_changed': 'Profile photo changed.',
     'user.photo_removed': 'Profile photo removed.',
+    'company.name_changed': 'Company name changed.',
 }
 
 
@@ -47,6 +48,29 @@ async def _audit_change(
             actor_display_name=user.name or actor_display_fallback(_user_id(user)),
             resource_display_text=user.email or resource_display_fallback('user'),
             detail_display_text=_DISPLAY_DETAIL.get(action),
+        )
+    )
+
+
+async def _audit_company_change(
+    ports: _ProfilePorts,
+    company_id: CompanyId,
+    user: User,
+    company_name: str,
+) -> None:
+    """Append one company rename event without recording the old name."""
+    await _await(
+        ports.audit_log.append(
+            company_id,
+            action='company.name_changed',
+            actor_id=_user_id(user),
+            user_id=_user_id(user),
+            resource_type='company',
+            resource_id=str(company_id),
+            details={'field': 'company_name'},
+            actor_display_name=user.name or actor_display_fallback(_user_id(user)),
+            resource_display_text=company_name or resource_display_fallback('company'),
+            detail_display_text=_DISPLAY_DETAIL['company.name_changed'],
         )
     )
 

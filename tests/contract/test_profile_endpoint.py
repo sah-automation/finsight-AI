@@ -33,6 +33,7 @@ NEW_EMAIL = 'new@example.com'
 HEADERS = {'x-company-id': COMPANY, 'x-user-id': IDENTITY, 'x-role': 'company_admin'}
 
 NAME_ERROR = 'Enter your name.'
+COMPANY_NAME_ERROR = 'Enter a company name.'
 EMAIL_ERROR = 'Enter a valid email address.'
 CODE_ERROR = 'Enter the 6-digit code.'
 PHOTO_ERROR = 'Use a PNG or JPG up to 2 MB.'
@@ -210,8 +211,20 @@ class _FakeAuditLog:
 
 
 class _FakeCompanyRepository:
+    def __init__(self, name: str = 'Test Company') -> None:
+        self.name = name
+        self.updates: list[str] = []
+
     async def get_company(self, company_id: Any) -> SimpleNamespace:
-        return SimpleNamespace(name='Test Company')
+        return SimpleNamespace(name=self.name)
+
+    async def update_company(
+        self, company_id: Any, name: str | None = None, **_kwargs: Any
+    ) -> SimpleNamespace:
+        if name is not None:
+            self.name = name
+            self.updates.append(name)
+        return SimpleNamespace(name=self.name)
 
 
 def _client(
@@ -221,6 +234,7 @@ def _client(
     repository: _FakeUserRepository | None = None,
     storage: _FakeObjectStorage | None = None,
     audit: _FakeAuditLog | None = None,
+    companies: _FakeCompanyRepository | None = None,
 ) -> TestClient:
     monkeypatch.setattr(
         profile,
@@ -230,7 +244,7 @@ def _client(
             user_repository=repository or _FakeUserRepository(),
             object_storage=storage or _FakeObjectStorage(),
             audit_log=audit or _FakeAuditLog(),
-            company_repository=_FakeCompanyRepository(),
+            company_repository=companies or _FakeCompanyRepository(),
         ),
     )
     app = FastAPI()
@@ -293,6 +307,86 @@ def test_patch_profile_persists_name_and_audits(monkeypatch: pytest.MonkeyPatch)
     assert audit.entries[0]['actor_display_name'] == 'Alice Renamed'
     assert audit.entries[0]['resource_display_text'] == EMAIL
     assert audit.entries[0]['detail_display_text'] == 'Name changed.'
+
+
+def test_patch_profile_renames_the_company_for_a_company_admin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    companies = _FakeCompanyRepository()
+    audit = _FakeAuditLog()
+    client = _client(monkeypatch, companies=companies, audit=audit)
+
+    response = client.patch('/profile', json={'company_name': '  Renamed Co  '}, headers=HEADERS)
+
+    assert response.status_code == 200, response.text
+    assert response.json()['company_name'] == 'Renamed Co'
+    assert companies.name == 'Renamed Co'
+    assert companies.updates == ['Renamed Co']
+    assert [entry['action'] for entry in audit.entries] == ['company.name_changed']
+    assert audit.entries[0]['resource_type'] == 'company'
+    assert audit.entries[0]['details'] == {'field': 'company_name'}
+    assert audit.entries[0]['detail_display_text'] == 'Company name changed.'
+
+
+def test_patch_profile_rejects_company_rename_for_other_roles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    companies = _FakeCompanyRepository()
+    client = _client(monkeypatch, companies=companies)
+
+    response = client.patch(
+        '/profile',
+        json={'company_name': 'Renamed Co'},
+        headers={**HEADERS, 'x-role': 'audit_compliance'},
+    )
+
+    assert response.status_code == 403
+    assert companies.updates == []
+
+
+def test_patch_profile_rejects_an_empty_company_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    companies = _FakeCompanyRepository()
+    client = _client(monkeypatch, companies=companies)
+
+    response = client.patch('/profile', json={'company_name': '   '}, headers=HEADERS)
+
+    assert response.status_code == 400
+    assert response.json()['detail'] == COMPANY_NAME_ERROR
+    assert companies.updates == []
+
+
+def test_patch_profile_requires_at_least_one_field(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _client(monkeypatch)
+
+    response = client.patch('/profile', json={}, headers=HEADERS)
+
+    assert response.status_code == 400
+
+
+def test_patch_profile_can_update_name_and_company_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    companies = _FakeCompanyRepository()
+    audit = _FakeAuditLog()
+    client = _client(monkeypatch, companies=companies, audit=audit)
+
+    response = client.patch(
+        '/profile',
+        json={'name': 'Alice Renamed', 'company_name': 'Renamed Co'},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()['name'] == 'Alice Renamed'
+    assert response.json()['company_name'] == 'Renamed Co'
+    assert [entry['action'] for entry in audit.entries] == [
+        'user.name_changed',
+        'company.name_changed',
+    ]
 
 
 def test_patch_profile_rejects_empty_name_with_approved_copy(

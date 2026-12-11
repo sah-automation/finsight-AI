@@ -47,6 +47,31 @@ async def _resolve_identity_bootstrap(identity_id: str | None) -> Any:
         return None
 
 
+async def _resolve_company_name_from_container(company_id: str) -> str | None:
+    """Resolve the company display name from the composition root.
+
+    The current-user payload feeds the sidebar, which must show the company
+    name. A request context does not carry it, so fall back to the company
+    repository exactly as the Profile endpoint does. Any failure returns None
+    and the caller keeps the documented id fallback.
+    """
+    try:
+        container = container_mod.get_container()
+    except Exception:  # noqa: BLE001 - defensive: any failure means no fallback
+        return None
+    candidates = []
+    for name in ('company_repository', 'companies'):
+        repo = getattr(container, name, None)
+        if repo is not None and repo not in candidates:
+            candidates.append(repo)
+    if not candidates:
+        return None
+    try:
+        return await _fetch_company_name(candidates, company_id)
+    except Exception:  # noqa: BLE001 - defensive: any failure means no fallback
+        return None
+
+
 async def _handle(*args: Any, **kwargs: Any) -> Any:
     context, data = _extract_context_and_ids(*args, **kwargs)
 
@@ -132,6 +157,8 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
     if company_name is None:
         repo_candidates = _find_repo_candidates(args, kwargs, context)
         company_name = await _fetch_company_name(repo_candidates, company_id)
+    if company_name is None:
+        company_name = await _resolve_company_name_from_container(company_id)
     if company_name is None:
         # Fall back to company id only if no display name can be resolved.
         company_name = company_id

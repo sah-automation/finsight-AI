@@ -194,7 +194,16 @@ class TestPermissionPolicy:
             if is_permission_allowed(matrix, role, DocumentCategory.BOARD_REPORT, action)
         }
 
-        assert allowed_roles == {Role.EXECUTIVE_LEADERSHIP, Role.COMPANY_ADMIN}
+        assert allowed_roles == {Role.EXECUTIVE_LEADERSHIP}
+
+    def test_company_admin_can_view_documents_without_financial_read(
+        self, matrix: dict[str, Any]
+    ) -> None:
+        matrix_data = yaml.safe_load(PERMISSIONS_PATH.read_text())
+        role_actions = matrix_data['permissions'].get('company_admin', {}).get('role_actions', [])
+
+        assert 'view_documents' in role_actions
+        assert 'view_cost' not in role_actions
 
     def test_company_admin_cannot_read_financial_content(self, matrix: dict[str, Any]) -> None:
         content_categories = (

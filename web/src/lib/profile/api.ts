@@ -10,6 +10,7 @@ type ProfileOperation =
   | 'load'
   | 'removePhoto'
   | 'requestEmailChange'
+  | 'saveCompany'
   | 'saveName'
   | 'verifyEmailChange';
 
@@ -28,6 +29,7 @@ const BAD_REQUEST_COPY: Record<ProfileOperation, string> = {
   load: messages.settings.profile.serviceError,
   removePhoto: messages.settings.profile.serviceError,
   requestEmailChange: messages.settings.profile.enterValidEmail,
+  saveCompany: messages.settings.profile.enterCompany,
   saveName: messages.settings.profile.enterName,
   verifyEmailChange: messages.settings.profile.enterCode,
 };
@@ -57,6 +59,13 @@ export async function fetchProfile(): Promise<Profile> {
 export async function updateProfileName(name: string): Promise<Profile> {
   const result = await api.PATCH('/profile', { body: { name: name.trim() } });
   return requireData('saveName', result);
+}
+
+export async function updateProfileCompany(companyName: string): Promise<Profile> {
+  const result = await api.PATCH('/profile', {
+    body: { company_name: companyName.trim() },
+  });
+  return requireData('saveCompany', result);
 }
 
 export async function requestEmailChange(email: string): Promise<Profile> {

@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   issuePhotoUpload: vi.fn(),
   removePhoto: vi.fn(async () => undefined),
   requestEmailChange: vi.fn(),
+  updateProfileCompany: vi.fn(),
   updateProfileName: vi.fn(),
   uploadPhoto: vi.fn(async () => undefined),
   verifyEmailChange: vi.fn(),
@@ -43,6 +44,11 @@ describe('useProfileEditor', () => {
       email_pending: true,
     }));
     api.updateProfileName.mockImplementation(async (name: string) => ({ ...PROFILE, name }));
+    api.updateProfileCompany.mockImplementation(async (companyName: string) => {
+      const updated = { ...PROFILE, company_name: companyName };
+      api.fetchProfile.mockResolvedValue(updated);
+      return updated;
+    });
     api.issuePhotoUpload.mockResolvedValue({
       upload_url: 'https://uploads.test/avatar',
       key: 'company-1/avatars/user-1',
@@ -66,8 +72,35 @@ describe('useProfileEditor', () => {
     expect(result.current.showCode).toBe(true);
   });
 
-  it('clears a staged photo after a code request', async () => {
+  it('saves a renamed company and refreshes the baseline', async () => {
     const { result } = renderHook(() => useProfileEditor(USER));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.setCompanyName('Renamed Co'));
+    await act(async () => {
+      await result.current.handleSave();
+    });
+
+    expect(api.updateProfileCompany).toHaveBeenCalledWith('Renamed Co');
+    expect(api.updateProfileName).not.toHaveBeenCalled();
+    expect(result.current.companyName).toBe('Renamed Co');
+    expect(result.current.isDirty).toBe(false);
+  });
+
+  it('rejects an empty company name before saving', async () => {
+    const { result } = renderHook(() => useProfileEditor(USER));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.setCompanyName('   '));
+    await act(async () => {
+      await result.current.handleSave();
+    });
+
+    expect(result.current.badCompany).toBe(true);
+    expect(api.updateProfileCompany).not.toHaveBeenCalled();
+  });
+
+  it('clears a staged photo after a code request', async () => {    const { result } = renderHook(() => useProfileEditor(USER));
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     const file = new File(['photo'], 'avatar.png', { type: 'image/png' });

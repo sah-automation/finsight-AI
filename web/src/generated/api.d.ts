@@ -478,7 +478,7 @@ export interface paths {
         head?: never;
         /**
          * Update Profile
-         * @description Update the authenticated caller's display name.
+         * @description Update the caller's own display name, or the company name as an admin.
          */
         patch: operations["update_profile"];
         trace?: never;
@@ -2955,14 +2955,19 @@ export interface components {
         };
         /**
          * UpdateProfileRequest
-         * @description A new display name; validation copy is returned by the endpoint.
+         * @description Optional profile edits; validation copy is returned by the endpoint.
          */
         UpdateProfileRequest: {
             /**
              * Name
              * @description Display name, trimmed to 1..100 characters.
              */
-            name: string;
+            name?: string | null;
+            /**
+             * Company Name
+             * @description Company display name, trimmed to 1..100 characters.
+             */
+            company_name?: string | null;
         };
         /**
          * UpdateUserRequest
