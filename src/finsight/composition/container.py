@@ -3711,6 +3711,7 @@ def build_session(*args: Any, **kwargs: Any) -> Any:
         max_overflow=pool['max_overflow'],
         pool_timeout=pool['pool_timeout'],
         pool_recycle=pool['pool_recycle'],
+        pool_pre_ping=True,
     )
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     # One AsyncSession cannot run two statements at once. Uvicorn serves each
@@ -3769,6 +3770,7 @@ def build_async_engine(*args: Any, **kwargs: Any) -> Any:
             max_overflow=pool['max_overflow'],
             pool_timeout=pool['pool_timeout'],
             pool_recycle=pool['pool_recycle'],
+            pool_pre_ping=True,
         )
     except Exception:
         return None
