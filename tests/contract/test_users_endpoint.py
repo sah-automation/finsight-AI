@@ -237,15 +237,20 @@ class _FakeUserProvisioning:
         lookup_subject: str | None = None,
         resend_subject: str | None = None,
         resend_failure: Exception | None = None,
+        delete_result: bool = True,
+        delete_failure: Exception | None = None,
     ) -> None:
         self.subject = subject
         self.create_failure = create_failure
         self.lookup_subject_result = lookup_subject
         self.resend_subject = resend_subject if resend_subject is not None else subject
         self.resend_failure = resend_failure
+        self.delete_result = delete_result
+        self.delete_failure = delete_failure
         self.created: list[dict[str, Any]] = []
         self.resent: list[str] = []
         self.looked_up: list[str] = []
+        self.deleted: list[str] = []
 
     async def create_user(
         self,
@@ -275,6 +280,12 @@ class _FakeUserProvisioning:
         if self.resend_failure is not None:
             raise self.resend_failure
         return self.resend_subject
+
+    async def delete_user(self, email: str) -> bool:
+        self.deleted.append(email)
+        if self.delete_failure is not None:
+            raise self.delete_failure
+        return self.delete_result
 
 
 class _FakeAuditLog:
@@ -319,6 +330,7 @@ def _make_user(
     mfa_status: MfaStatus = MfaStatus.NOT_SET_UP,
     status: UserStatus = UserStatus.INVITED,
     name: str | None = None,
+    identity_id: str | None = None,
 ) -> User:
     return User(
         id=user_id,
@@ -328,6 +340,7 @@ def _make_user(
         mfa_status=mfa_status,
         status=status,
         name=name,
+        identity_id=identity_id,
     )
 
 
@@ -1052,6 +1065,195 @@ def test_resend_invite_delivery_failure_is_not_leaked(
     reset_config()
 
 
+def test_permanent_delete_removes_an_inactive_user_and_their_provider_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _make_user('user-1', email='former@example.com', status=UserStatus.INACTIVE)
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning()
+    audit_log = _FakeAuditLog()
+    client = _client(monkeypatch, repo, provisioning=provisioning, audit_log=audit_log)
+
+    response = client.delete('/users/user-1/permanent', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 204
+    assert provisioning.deleted == ['former@example.com']
+    # The seat is freed: the row no longer appears in the Users pane.
+    items = client.get('/users', headers=HEADERS_ADMIN).json()['items']
+    assert items == []
+    assert [entry['action'] for entry in audit_log.entries] == ['user.deleted']
+    assert audit_log.entries[0]['resource_id'] == 'user-1'
+    assert 'former@example.com' not in str(audit_log.entries[0])
+    reset_config()
+
+
+def test_permanent_delete_frees_the_address_for_a_new_invitation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _make_user('user-1', email='former@example.com', status=UserStatus.INACTIVE)
+    repo = _FakeUserRepository([user])
+    client = _client(monkeypatch, repo)
+
+    deleted = client.delete('/users/user-1/permanent', headers=HEADERS_ADMIN)
+    assert deleted.status_code == 204
+
+    reinvited = client.post(
+        '/users',
+        json={'email': 'former@example.com', 'role': 'corporate_finance_planners'},
+        headers=HEADERS_ADMIN,
+    )
+
+    assert reinvited.status_code == 201
+    assert reinvited.json()['email'] == 'former@example.com'
+    reset_config()
+
+
+def test_permanent_delete_rejects_an_active_user_without_touching_the_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _make_user('user-1', email='active@example.com', status=UserStatus.ACTIVE)
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.delete('/users/user-1/permanent', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 409
+    assert 'inactive' in response.json()['detail'].lower()
+    assert provisioning.deleted == []
+    assert client.get('/users', headers=HEADERS_ADMIN).json()['items'][0]['status'] == 'active'
+    reset_config()
+
+
+def test_permanent_delete_rejects_an_invited_user(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _make_user('user-1', email='invited@example.com', status=UserStatus.INVITED)
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.delete('/users/user-1/permanent', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 409
+    assert provisioning.deleted == []
+    reset_config()
+
+
+def test_permanent_delete_rejects_self(monkeypatch: pytest.MonkeyPatch) -> None:
+    user = _make_user(USER, email='admin@example.com', status=UserStatus.INACTIVE)
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.delete(f'/users/{USER}/permanent', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 409
+    assert 'own account' in response.json()['detail']
+    assert provisioning.deleted == []
+    reset_config()
+
+
+def test_permanent_delete_rejects_self_by_identity_subject(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Production principals carry the Cognito subject, while the row keeps its
+    # own id; matching only the row id would let an admin delete themselves.
+    user = _make_user(
+        'row-1',
+        email='admin@example.com',
+        status=UserStatus.INACTIVE,
+        identity_id=USER,
+    )
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.delete('/users/row-1/permanent', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 409
+    assert 'own account' in response.json()['detail']
+    assert provisioning.deleted == []
+    reset_config()
+
+
+def test_permanent_delete_is_company_scoped(monkeypatch: pytest.MonkeyPatch) -> None:
+    other = _make_user(
+        OTHER_USER,
+        company_id=OTHER_COMPANY,
+        email='other@example.com',
+        status=UserStatus.INACTIVE,
+    )
+    repo = _FakeUserRepository([other])
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.delete(f'/users/{OTHER_USER}/permanent', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 404
+    assert provisioning.deleted == []
+    assert len(repo._users) == 1
+    reset_config()
+
+
+def test_permanent_delete_nonexistent_returns_404(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _client(monkeypatch, _FakeUserRepository())
+
+    response = client.delete('/users/nonexistent/permanent', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 404
+    reset_config()
+
+
+def test_permanent_delete_provider_failure_keeps_the_row_and_is_not_leaked(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    user = _make_user('user-1', email='former@example.com', status=UserStatus.INACTIVE)
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning(
+        delete_failure=CognitoError('provider detail that must not leak')
+    )
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.delete('/users/user-1/permanent', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 502
+    assert 'provider detail' not in response.text
+    assert 'provider detail' not in caplog.text
+    # The address stays rowed because its provider account still exists.
+    assert len(repo._users) == 1
+    reset_config()
+
+
+def test_permanent_delete_when_the_provider_account_is_already_gone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _make_user('user-1', email='former@example.com', status=UserStatus.INACTIVE)
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning(delete_result=False)
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.delete('/users/user-1/permanent', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 204
+    assert repo._users == {}
+    reset_config()
+
+
+def test_permanent_delete_audit_failure_does_not_undo_the_delete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _make_user('user-1', email='former@example.com', status=UserStatus.INACTIVE)
+    repo = _FakeUserRepository([user])
+    client = _client(monkeypatch, repo, audit_log=_FakeAuditLog(fail=True))
+
+    response = client.delete('/users/user-1/permanent', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 204
+    assert repo._users == {}
+    reset_config()
+
+
 def test_non_admin_forbidden(monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(monkeypatch, _FakeUserRepository())
 
@@ -1079,6 +1281,9 @@ def test_non_admin_forbidden(monkeypatch: pytest.MonkeyPatch) -> None:
         response = client.post('/users/user-1/resend-invite', headers=headers)
         assert response.status_code == 403, f'POST resend-invite should be forbidden for {headers}'
 
+        response = client.delete('/users/user-1/permanent', headers=headers)
+        assert response.status_code == 403, f'DELETE permanent should be forbidden for {headers}'
+
     reset_config()
 
 
@@ -1096,7 +1301,9 @@ def test_unauthorized_returns_403(monkeypatch: pytest.MonkeyPatch) -> None:
     reset_config()
 
 
-def test_published_openapi_schema_matches_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_published_openapi_schema_matches_contract(  # noqa: PLR0915
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv('ENVIRONMENT', 'test')
     reset_config()
     schema = create_app().openapi()
@@ -1147,6 +1354,14 @@ def test_published_openapi_schema_matches_contract(monkeypatch: pytest.MonkeyPat
     assert '204' in resend_op['responses']
     assert '404' in resend_op['responses']
     assert '409' in resend_op['responses']
+
+    # Check DELETE /users/{user_id}/permanent
+    permanent_op = schema['paths']['/users/{user_id}/permanent']['delete']
+    assert permanent_op['operationId'] == 'permanently_delete_user'
+    assert '204' in permanent_op['responses']
+    assert '404' in permanent_op['responses']
+    assert '409' in permanent_op['responses']
+    assert '502' in permanent_op['responses']
 
     # Check schemas exist
     assert 'UserListResponse' in schema['components']['schemas']

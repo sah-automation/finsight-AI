@@ -59,5 +59,8 @@ class DevelopmentUserProvisioningRecorder(CognitoUserProvisioning):
             )
         return subject
 
+    async def delete_user(self, email: str) -> bool:
+        return self._subjects.pop(email, None) is not None
+
 
 __all__ = ['DevelopmentUserProvisioningRecorder']

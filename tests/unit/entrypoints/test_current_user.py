@@ -164,6 +164,101 @@ def test_current_user_falls_back_to_identity_directory(
     assert result.photo is None
 
 
+def test_current_user_records_last_active_on_every_resolution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Users pane's Last activity column is fed by ``/me``.
+
+    The admin-only ``GET /users`` handler used to be the only writer, and it
+    stamped the *caller's* row. An invitee who never opened the Users pane (all
+    non-admins) therefore stayed at "Never" forever.
+    """
+
+    class _ActivityRepo:
+        def __init__(self) -> None:
+            self.user = SimpleNamespace(
+                id='user-1',
+                company_id='company-1',
+                identity_id='sub-1',
+                email='member@example.com',
+                role='corporate_finance_planners',
+                name='Member',
+                status='active',
+            )
+            self.heartbeats: list[tuple[str, str]] = []
+
+        async def resolve_identity(self, identity_id: str) -> Any:
+            assert identity_id == 'sub-1'
+            return self.user
+
+        async def update_last_active(self, company_id: str, user_id: str) -> Any:
+            self.heartbeats.append((company_id, user_id))
+            return self.user
+
+    repo = _ActivityRepo()
+    container = SimpleNamespace(user_repository=repo, audit_log=None)
+    monkeypatch.setattr(container_mod, 'get_container', lambda: container)
+    monkeypatch.setattr(_current_user_profile, 'get_container', lambda: container)
+
+    async def run() -> CurrentUser:
+        class Ctx:
+            company_id = 'company-1'
+            company_name = 'Acme Corp'
+            role = 'corporate_finance_planners'
+            user_id = 'sub-1'
+
+        return await _handle(context=Ctx())
+
+    asyncio.run(run())
+
+    assert repo.heartbeats == [('company-1', 'user-1')]
+
+
+def test_current_user_survives_a_failing_last_active_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A broken activity write must never block sign-in."""
+
+    class _FailingRepo:
+        def __init__(self) -> None:
+            self.user = SimpleNamespace(
+                id='user-1',
+                company_id='company-1',
+                identity_id='sub-1',
+                email='member@example.com',
+                role='corporate_finance_planners',
+                name='Member',
+                status='active',
+            )
+            self.attempts = 0
+
+        async def resolve_identity(self, identity_id: str) -> Any:
+            return self.user
+
+        async def update_last_active(self, company_id: str, user_id: str) -> Any:
+            self.attempts += 1
+            raise RuntimeError('database unavailable')
+
+    repo = _FailingRepo()
+    container = SimpleNamespace(user_repository=repo, audit_log=None)
+    monkeypatch.setattr(container_mod, 'get_container', lambda: container)
+    monkeypatch.setattr(_current_user_profile, 'get_container', lambda: container)
+
+    async def run() -> CurrentUser:
+        class Ctx:
+            company_id = 'company-1'
+            company_name = 'Acme Corp'
+            role = 'corporate_finance_planners'
+            user_id = 'sub-1'
+
+        return await _handle(context=Ctx())
+
+    result = asyncio.run(run())
+
+    assert repo.attempts == 1
+    assert result.company_id == 'company-1'
+
+
 def test_current_user_activates_an_invited_row_even_with_complete_claims(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

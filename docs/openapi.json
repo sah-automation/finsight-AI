@@ -2191,6 +2191,54 @@
         }
       }
     },
+    "/users/{user_id}/permanent": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Permanently Delete User",
+        "description": "Permanently delete an inactive user and free their seat.",
+        "operationId": "permanently_delete_user",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden - requires manage_users permission"
+          },
+          "404": {
+            "description": "User not found"
+          },
+          "409": {
+            "description": "Conflict - only inactive users can be deleted"
+          },
+          "502": {
+            "description": "Provider account deletion failed"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/users/{user_id}/reset-mfa": {
       "post": {
         "tags": [

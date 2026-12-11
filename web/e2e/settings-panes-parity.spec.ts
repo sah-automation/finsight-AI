@@ -1568,6 +1568,7 @@ test.describe('Settings users API integration', () => {
     let resetCount = 0;
     let resendCount = 0;
     let deactivateCount = 0;
+    let permanentDeleteCount = 0;
 
     await routePath(page, '/api/backend/users', (route) =>
       route.fulfill(jsonBody(userList(items, { role_change_propagation_seconds: 45 }))),
@@ -1612,6 +1613,11 @@ test.describe('Settings users API integration', () => {
     });
     await routePath(page, '/api/backend/users/u-3/resend-invite', async (route) => {
       resendCount += 1;
+      return route.fulfill({ status: 204 });
+    });
+    await routePath(page, '/api/backend/users/u-2/permanent', async (route) => {
+      permanentDeleteCount += 1;
+      items = items.filter((item) => item.user_id !== 'u-2');
       return route.fulfill({ status: 204 });
     });
 
@@ -1663,6 +1669,23 @@ test.describe('Settings users API integration', () => {
     await expect(toast).toContainText('User reactivated.');
     await expect(bobRow).toContainText('Active');
     expect(changes[1]).toEqual({ status: 'active' });
+
+    // Permanent deletion is only offered once a row is inactive.
+    await openRowMenu(page, 'bob@example.com');
+    await expect(page.getByRole('menuitem', { name: 'Delete user' })).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Deactivate' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Deactivate' }).click();
+    await expect(bobRow).toContainText('Inactive');
+
+    await openRowMenu(page, 'bob@example.com');
+    await page.getByRole('menuitem', { name: 'Delete user' }).click();
+    await expect(page.getByRole('dialog')).toContainText(
+      'This permanently removes bob. Their past activity stays in the audit log.',
+    );
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete user' }).click();
+    await expect(toast).toContainText('User deleted.');
+    await expect(page.locator('#users tbody tr')).toHaveCount(2);
+    expect(permanentDeleteCount).toBe(1);
   });
 
   test('row actions are unavailable while a request is in flight', async ({ page }) => {
