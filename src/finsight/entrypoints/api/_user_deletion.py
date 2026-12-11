@@ -72,11 +72,11 @@ async def _audit_user_deleted(
         logger.warning('Deletion audit failed: %s', type(exc).__name__)
 
 
-async def _delete_provider_account(user: Any) -> None:
+async def _delete_provider_account(user: Any, company_id: CompanyId) -> None:
     """Remove the provider account, never surfacing provider text."""
     provisioning = _get_user_provisioning()
     try:
-        await _await(provisioning.delete_user(str(user.email)))
+        await _await(provisioning.delete_user(str(user.email), company_id))
     except Exception as exc:  # provider text can name the account or its state
         logger.warning('Provider account deletion failed: %s', type(exc).__name__)
         raise HTTPException(status_code=502, detail=_DELETE_DETAIL) from exc

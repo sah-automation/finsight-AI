@@ -14,11 +14,11 @@ def test_delete_user_removes_the_in_memory_provider_account() -> None:
 
     asyncio.run(recorder.create_user('gone@example.com', 'company-1'))
 
-    assert asyncio.run(recorder.delete_user('gone@example.com')) is True
+    assert asyncio.run(recorder.delete_user('gone@example.com', 'company-1')) is True
     assert asyncio.run(recorder.lookup_subject('gone@example.com')) is None
 
 
 def test_delete_user_is_idempotent_for_an_unknown_account() -> None:
     recorder = DevelopmentUserProvisioningRecorder()
 
-    assert asyncio.run(recorder.delete_user('missing@example.com')) is False
+    assert asyncio.run(recorder.delete_user('missing@example.com', 'company-1')) is False

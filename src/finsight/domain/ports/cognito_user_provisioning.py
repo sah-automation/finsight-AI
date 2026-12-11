@@ -72,12 +72,17 @@ class CognitoUserProvisioning(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    async def delete_user(self, email: str) -> bool:
+    async def delete_user(self, email: str, company_id: CompanyId) -> bool:
         """Permanently remove the provider account for an address.
 
         Used when an operator deletes an inactive user, so the seat is freed
         and the same address can be invited again. Must be idempotent: an
         account that is already gone is not an error.
+
+        Args:
+            email: The address that is also the provider username.
+            company_id: Tenant context required of every data-access method;
+                the provider itself keys accounts by username.
 
         Returns:
             True when an account was removed, False when none existed.

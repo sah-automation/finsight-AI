@@ -16,7 +16,6 @@ Generated from tests/architecture/test_standards_checklist.py
 ✅ **switch_both_paths_tested**: All config switches have ON and OFF tests implemented
 ✅ **constructor_injection**: No hidden os.getenv/environ access in business code
 ⏭️ **company_id_on_all_data_calls**: All data access methods require company_id
-  - domain/ports/cognito_user_provisioning.py:75 delete_user
 ✅ **no_model_math**: No float math on monetary values in domain
 ✅ **no_raw_errors_to_user**: No bare Exception raised in entrypoints (specific exceptions OK - caught by middleware)
 ✅ **no_sensitive_data_in_logs**: No sensitive data in logs
@@ -39,7 +38,7 @@ Generated from tests/architecture/test_standards_checklist.py
   - adapters/rerank/traced_reranker.py: 419 lines
   - entrypoints/api/upload.py: 950 lines
   - entrypoints/api/charts.py: 418 lines
-  - entrypoints/api/users.py: 345 lines
+  - entrypoints/api/users.py: 344 lines
   - entrypoints/api/ask.py: 520 lines
   - entrypoints/api/feedback.py: 1166 lines
 ⏭️ **import_checker_passes**: Import linter configuration exists in pyproject.toml (CI enforces contracts)

@@ -59,7 +59,10 @@ class DevelopmentUserProvisioningRecorder(CognitoUserProvisioning):
             )
         return subject
 
-    async def delete_user(self, email: str) -> bool:
+    async def delete_user(self, email: str, company_id: CompanyId) -> bool:
+        # Tenant context is carried for the data-access contract; the recorder
+        # keys accounts by email exactly like the provider.
+        del company_id
         return self._subjects.pop(email, None) is not None
 
 

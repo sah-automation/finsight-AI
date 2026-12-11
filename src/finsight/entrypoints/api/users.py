@@ -264,7 +264,7 @@ async def permanently_delete_user(
     _check_delete_eligible(existing, current_user_id)
 
     # Provider first: a surviving account would block re-inviting the address.
-    await _delete_provider_account(existing)
+    await _delete_provider_account(existing, company_id)
 
     deleted = await _await(user_repo.permanently_delete_user(company_id, target_user_id))
     if not deleted:

@@ -90,7 +90,10 @@ class CognitoUserProvisioningAdapter(CognitoUserProvisioning):
         user = response.get('User', {})
         return self._read_subject(user.get('Attributes'))
 
-    async def delete_user(self, email: str) -> bool:
+    async def delete_user(self, email: str, company_id: CompanyId) -> bool:
+        # Tenant context is carried for the data-access contract; Cognito keys
+        # accounts by username, which is the email address in this pool.
+        del company_id
         try:
             self._client.admin_delete_user(
                 UserPoolId=self._user_pool_id,

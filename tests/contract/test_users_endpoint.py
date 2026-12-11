@@ -251,6 +251,7 @@ class _FakeUserProvisioning:
         self.resent: list[str] = []
         self.looked_up: list[str] = []
         self.deleted: list[str] = []
+        self.deleted_company_ids: list[str] = []
 
     async def create_user(
         self,
@@ -281,8 +282,9 @@ class _FakeUserProvisioning:
             raise self.resend_failure
         return self.resend_subject
 
-    async def delete_user(self, email: str) -> bool:
+    async def delete_user(self, email: str, company_id: Any) -> bool:
         self.deleted.append(email)
+        self.deleted_company_ids.append(str(company_id))
         if self.delete_failure is not None:
             raise self.delete_failure
         return self.delete_result
@@ -1078,6 +1080,7 @@ def test_permanent_delete_removes_an_inactive_user_and_their_provider_account(
 
     assert response.status_code == 204
     assert provisioning.deleted == ['former@example.com']
+    assert provisioning.deleted_company_ids == [COMPANY]
     # The seat is freed: the row no longer appears in the Users pane.
     items = client.get('/users', headers=HEADERS_ADMIN).json()['items']
     assert items == []

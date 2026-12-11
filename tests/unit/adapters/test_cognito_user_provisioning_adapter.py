@@ -235,7 +235,7 @@ def test_delete_user_removes_the_provider_account() -> None:
     client = FakeCognitoClient()
     adapter = CognitoUserProvisioningAdapter(client=client, user_pool_id='pool-1')
 
-    removed = asyncio.run(adapter.delete_user('gone@example.com'))
+    removed = asyncio.run(adapter.delete_user('gone@example.com', 'company-1'))
 
     assert removed is True
     assert client.deleted == [
@@ -248,7 +248,7 @@ def test_delete_user_is_idempotent_when_the_account_is_already_gone() -> None:
     client._delete_exception = client.exceptions.UserNotFoundException('provider detail')
     adapter = CognitoUserProvisioningAdapter(client=client, user_pool_id='pool-1')
 
-    removed = asyncio.run(adapter.delete_user('gone@example.com'))
+    removed = asyncio.run(adapter.delete_user('gone@example.com', 'company-1'))
 
     assert removed is False
 
@@ -259,7 +259,7 @@ def test_delete_user_wraps_failures_without_provider_text() -> None:
     adapter = CognitoUserProvisioningAdapter(client=client, user_pool_id='pool-1')
 
     with pytest.raises(CognitoError) as exc_info:
-        asyncio.run(adapter.delete_user('gone@example.com'))
+        asyncio.run(adapter.delete_user('gone@example.com', 'company-1'))
 
     assert 'provider detail' not in str(exc_info.value)
 
