@@ -128,6 +128,26 @@ class TestUserRepositoryContract:
         assert untouched is not None
         assert untouched.status == UserStatus.INVITED
 
+    async def test_permanent_removal_is_company_scoped_and_leaves_no_row(
+        self, repository: UserRepository
+    ) -> None:
+        await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
+        await repository.create_user(
+            OTHER_COMPANY, OTHER_USER, 'bob@example.com', Role('company_admin')
+        )
+
+        assert await repository.permanently_delete_user(OTHER_COMPANY, USER) is False
+        assert await repository.get_user(COMPANY, USER) is not None
+
+        assert await repository.permanently_delete_user(COMPANY, USER) is True
+        assert await repository.get_user(COMPANY, USER) is None
+        assert await repository.get_user_by_email(COMPANY, 'alice@example.com') is None
+        assert await repository.count_all_users(COMPANY) == 0
+
+        # Idempotent absence: a retry reports that there was nothing to remove.
+        assert await repository.permanently_delete_user(COMPANY, USER) is False
+        assert await repository.get_user(OTHER_COMPANY, OTHER_USER) is not None
+
     async def test_create_is_idempotent(self, repository: UserRepository) -> None:
         await repository.create_user(COMPANY, USER, 'alice@example.com', Role('company_admin'))
         await repository.create_user(

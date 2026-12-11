@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-import secrets
 from typing import TYPE_CHECKING, Any
 
-from finsight.core.errors import CognitoError
+from finsight.core.errors import (
+    CognitoError,
+    InvitationNotResendableError,
+    InvitationRecipientNotFoundError,
+)
+from finsight.core.security.cognito_password import generate_cognito_compliant_password
 from finsight.domain.ports.cognito_user_provisioning import CognitoUserProvisioning
 
 if TYPE_CHECKING:
@@ -31,7 +35,7 @@ class CognitoUserProvisioningAdapter(CognitoUserProvisioning):
         temporary_password: str | None = None,
         role: str | None = None,
     ) -> str | None:
-        temp_pwd = temporary_password or secrets.token_urlsafe(16)
+        temp_pwd = temporary_password or generate_cognito_compliant_password()
         cognito_sub: str | None = None
         try:
             cognito_sub = self._create_cognito_user(email, company_id, temp_pwd, role)
@@ -64,6 +68,27 @@ class CognitoUserProvisioningAdapter(CognitoUserProvisioning):
         except Exception as exc:
             raise CognitoError(f'Failed to look up Cognito user: {exc}') from exc
         return self._read_subject(response.get('UserAttributes'))
+
+    async def resend_invitation(self, email: str) -> str | None:
+        try:
+            response = self._client.admin_create_user(
+                UserPoolId=self._user_pool_id,
+                Username=email,
+                MessageAction='RESEND',
+            )
+        except self._client.exceptions.UserNotFoundException as exc:
+            raise InvitationRecipientNotFoundError(
+                'No provider account exists for the invitation recipient.'
+            ) from exc
+        except self._client.exceptions.UnsupportedUserStateException as exc:
+            raise InvitationNotResendableError(
+                'The provider cannot reissue this invitation.'
+            ) from exc
+        except Exception as exc:
+            # Never surface provider text: it can name the account or its state.
+            raise CognitoError('Failed to resend the Cognito invitation.') from exc
+        user = response.get('User', {})
+        return self._read_subject(user.get('Attributes'))
 
     def _create_cognito_user(
         self, email: str, company_id: CompanyId, temporary_password: str, role: str | None

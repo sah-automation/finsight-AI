@@ -243,6 +243,20 @@ class CognitoError(ExternalServiceError):
     """Cognito error."""
 
 
+class InvitationRecipientNotFoundError(CognitoError):
+    """The provider has no account for the invitation recipient."""
+
+    def __init__(self, message: str = 'No provider account exists for the recipient.') -> None:
+        super().__init__(message)
+
+
+class InvitationNotResendableError(CognitoError):
+    """The provider reports the invitation can no longer be reissued."""
+
+    def __init__(self, message: str = 'The provider cannot reissue this invitation.') -> None:
+        super().__init__(message)
+
+
 class EmailDeliveryError(ExternalServiceError):
     """Verification-code email delivery error."""
 
@@ -358,6 +372,8 @@ __all__ = [
     'InvalidDocumentVersionTransitionError',
     'InvalidStateTransitionError',
     'InvalidTransitionError',
+    'InvitationNotResendableError',
+    'InvitationRecipientNotFoundError',
     'LLMContextWindowError',
     'LLMError',
     'LLMRateLimitError',

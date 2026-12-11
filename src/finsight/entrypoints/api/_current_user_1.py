@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from ._current_user_0 import *
+from ._current_user_activation import _promote_invited_user
 from ._current_user_profile import _profile_fields
 from finsight.entrypoints.api.correlation_identity import extract_identity
 import finsight.composition.container as container_mod
@@ -117,6 +118,7 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
     if (company_id_raw is None or role_id is None) and user_id is not None:
         linked_user = await _resolve_identity_bootstrap(user_id)
         if linked_user is not None:
+            linked_user = await _promote_invited_user(linked_user)
             if company_id_raw is None:
                 company_id_raw = _get(linked_user, 'company_id', 'companyId')
             if role_id is None:

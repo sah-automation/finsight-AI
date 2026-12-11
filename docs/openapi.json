@@ -2086,6 +2086,9 @@
           },
           "422": {
             "description": "Validation error - invalid role or email format"
+          },
+          "502": {
+            "description": "Invitation delivery failed"
           }
         }
       }
@@ -2246,7 +2249,7 @@
           "users"
         ],
         "summary": "Resend User Invite",
-        "description": "Resend invitation email for a user.",
+        "description": "Resend the provider sign-in invitation for an invited user.",
         "operationId": "resend_user_invite",
         "parameters": [
           {

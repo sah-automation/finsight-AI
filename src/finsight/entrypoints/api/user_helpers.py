@@ -16,6 +16,7 @@ from .user_list_response import UserListItem
 from .user_response import UserResponse
 
 if TYPE_CHECKING:
+    from finsight.domain.ports.cognito_user_provisioning import CognitoUserProvisioning
     from finsight.domain.ports.user_repository import UserRepository
     from finsight.domain.ports.verification_code_sender import VerificationCodeSender
 
@@ -87,6 +88,20 @@ def _get_email_sender() -> VerificationCodeSender:
     if sender is None:
         raise HTTPException(status_code=500, detail='Email delivery is not configured.')
     return cast('VerificationCodeSender', sender)
+
+
+def _get_user_provisioning() -> CognitoUserProvisioning:
+    """Get the provider user-provisioning port from the container."""
+    container = get_container()
+    provisioning = getattr(container, 'cognito_user_provisioning', None)
+    if provisioning is None:
+        raise HTTPException(status_code=500, detail='User provisioning is not configured.')
+    return cast('CognitoUserProvisioning', provisioning)
+
+
+def _get_audit_log() -> Any | None:
+    """Return the audit log when configured; invitation audit is best-effort."""
+    return getattr(get_container(), 'audit_log', None)
 
 
 def _get_seat_limits(config: Any) -> tuple[int, dict[str, int]]:
@@ -273,10 +288,12 @@ __all__ = [
     '_check_role_limit',
     '_check_seat_limit',
     '_check_self_action',
+    '_get_audit_log',
     '_get_company_id',
     '_get_seat_limits',
     '_get_user_id',
     '_get_user_or_404',
+    '_get_user_provisioning',
     '_get_user_repo',
     '_resolve_config',
     '_validate_role',

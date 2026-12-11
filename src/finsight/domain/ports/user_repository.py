@@ -160,6 +160,20 @@ class UserRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def permanently_delete_user(
+        self,
+        company_id: CompanyId,
+        user_id: UserId,
+    ) -> bool:
+        """Remove a user row outright within the tenant scope.
+
+        Used only to roll back an invitation that never reached the recipient.
+        This is not the operator-facing deactivation path; soft delete remains
+        the way users are retired. Returns True when a row was removed.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
     async def reset_mfa(
         self,
         company_id: CompanyId,

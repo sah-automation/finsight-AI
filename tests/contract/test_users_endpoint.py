@@ -12,7 +12,13 @@ from fastapi import FastAPI
 from starlette.testclient import TestClient
 
 from finsight.core.config import reset_config
-from finsight.core.errors import EmailDeliveryError
+from finsight.core.errors import (
+    CognitoError,
+    EmailDeliveryError,
+    InvitationNotResendableError,
+    InvitationRecipientNotFoundError,
+)
+from finsight.core.security.cognito_password import validate_cognito_password
 from finsight.core.types import Role
 from finsight.domain.entities.user import MfaStatus, User, UserStatus
 from finsight.entrypoints.api import user_helpers, users
@@ -83,6 +89,37 @@ class _FakeUserRepository:
         )
         self._users[str(user_id)] = user
         return user
+
+    async def link_identity(self, company_id: Any, user_id: Any, identity_id: str) -> User | None:
+        user = await self.get_user(company_id, user_id)
+        if user is None:
+            return None
+        if user.identity_id:
+            return user
+        updated = replace(user, identity_id=identity_id)
+        self._users[str(user_id)] = updated
+        return updated
+
+    async def repair_identity_link(
+        self, company_id: Any, user_id: Any, identity_id: str
+    ) -> User | None:
+        user = await self.get_user(company_id, user_id)
+        if user is None:
+            return None
+        current = user.identity_id
+        if current and '@' not in current:
+            return None
+        updated = replace(user, identity_id=identity_id)
+        self._users[str(user_id)] = updated
+        return updated
+
+    async def permanently_delete_user(self, company_id: Any, user_id: Any) -> bool:
+        company_key = self._get_company_key(company_id)
+        user = self._users.get(str(user_id))
+        if user is None or str(user.company_id) != company_key:
+            return False
+        del self._users[str(user_id)]
+        return True
 
     async def update_user(
         self,
@@ -189,15 +226,84 @@ class _FakeEmailSender:
         self.invitations.append(email)
 
 
+class _FakeUserProvisioning:
+    """Records provider provisioning calls without reaching a provider."""
+
+    def __init__(
+        self,
+        *,
+        subject: str | None = 'sub-new',
+        create_failure: Exception | None = None,
+        lookup_subject: str | None = None,
+        resend_subject: str | None = None,
+        resend_failure: Exception | None = None,
+    ) -> None:
+        self.subject = subject
+        self.create_failure = create_failure
+        self.lookup_subject_result = lookup_subject
+        self.resend_subject = resend_subject if resend_subject is not None else subject
+        self.resend_failure = resend_failure
+        self.created: list[dict[str, Any]] = []
+        self.resent: list[str] = []
+        self.looked_up: list[str] = []
+
+    async def create_user(
+        self,
+        email: str,
+        company_id: Any,
+        temporary_password: str | None = None,
+        role: str | None = None,
+    ) -> str | None:
+        self.created.append(
+            {
+                'email': email,
+                'company_id': str(company_id),
+                'temporary_password': temporary_password,
+                'role': role,
+            }
+        )
+        if self.create_failure is not None:
+            raise self.create_failure
+        return self.subject
+
+    async def lookup_subject(self, email: str) -> str | None:
+        self.looked_up.append(email)
+        return self.lookup_subject_result
+
+    async def resend_invitation(self, email: str) -> str | None:
+        self.resent.append(email)
+        if self.resend_failure is not None:
+            raise self.resend_failure
+        return self.resend_subject
+
+
+class _FakeAuditLog:
+    """Records audit entries and can fail without leaking provider text."""
+
+    def __init__(self, *, fail: bool = False) -> None:
+        self.entries: list[dict[str, Any]] = []
+        self._fail = fail
+
+    async def append(self, company_id: Any = None, **kwargs: Any) -> None:
+        if self._fail:
+            raise RuntimeError('audit detail that must not leak')
+        self.entries.append({'company_id': company_id, **kwargs})
+
+
 def _client(
     monkeypatch: pytest.MonkeyPatch,
     repository: _FakeUserRepository,
     sender: _FakeEmailSender | None = None,
+    provisioning: _FakeUserProvisioning | None = None,
+    audit_log: _FakeAuditLog | None = None,
 ) -> TestClient:
     monkeypatch.setenv('ENVIRONMENT', 'test')
     reset_config()
     container = SimpleNamespace(
-        user_repository=repository, verification_code_sender=sender or _FakeEmailSender()
+        user_repository=repository,
+        verification_code_sender=sender or _FakeEmailSender(),
+        cognito_user_provisioning=provisioning or _FakeUserProvisioning(),
+        audit_log=audit_log or _FakeAuditLog(),
     )
     monkeypatch.setattr(user_helpers, 'get_container', lambda: container)
     app = FastAPI()
@@ -327,6 +433,159 @@ def test_invite_user_returns_201_and_user(monkeypatch: pytest.MonkeyPatch) -> No
     reset_config()
 
 
+def test_invite_creates_provider_account_links_identity_and_audits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _FakeUserRepository()
+    sender = _FakeEmailSender()
+    provisioning = _FakeUserProvisioning(subject='sub-invited')
+    audit_log = _FakeAuditLog()
+    client = _client(monkeypatch, repo, sender, provisioning, audit_log)
+
+    response = client.post(
+        '/users',
+        json={'email': 'newuser@example.com', 'role': 'executive_leadership'},
+        headers=HEADERS_ADMIN,
+    )
+
+    assert response.status_code == 201
+    assert len(provisioning.created) == 1
+    call = provisioning.created[0]
+    assert call['email'] == 'newuser@example.com'
+    assert call['company_id'] == COMPANY
+    assert call['role'] == 'executive_leadership'
+    validate_cognito_password(call['temporary_password'])
+
+    created_id = response.json()['user_id']
+    stored = repo._users[created_id]
+    assert stored.identity_id == 'sub-invited'
+    assert stored.status == UserStatus.INVITED
+
+    # The provider email is the credential; the application must not send one.
+    assert sender.invitations == []
+
+    assert len(audit_log.entries) == 1
+    entry = audit_log.entries[0]
+    assert entry['action'] == 'user.invited'
+    assert entry['actor_id'] == USER
+    assert entry['resource_type'] == 'user'
+    assert entry['resource_id'] == created_id
+    assert entry['details'] == {'role': 'executive_leadership'}
+    assert entry['detail_display_text'] == 'Invited as Executive Leadership'
+    serialized = repr(entry)
+    assert 'newuser@example.com' not in serialized
+    assert call['temporary_password'] not in serialized
+    reset_config()
+
+
+def test_invite_existing_provider_account_links_the_existing_subject(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _FakeUserRepository()
+    provisioning = _FakeUserProvisioning(subject=None, lookup_subject='sub-existing')
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.post(
+        '/users',
+        json={'email': 'existing@example.com', 'role': 'executive_leadership'},
+        headers=HEADERS_ADMIN,
+    )
+
+    assert response.status_code == 201
+    assert provisioning.looked_up == ['existing@example.com']
+    stored = repo._users[response.json()['user_id']]
+    assert stored.identity_id == 'sub-existing'
+    reset_config()
+
+
+def test_invite_provider_failure_removes_the_row_and_returns_502(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo = _FakeUserRepository()
+    provisioning = _FakeUserProvisioning(create_failure=CognitoError('provider detail'))
+    audit_log = _FakeAuditLog()
+    client = _client(monkeypatch, repo, provisioning=provisioning, audit_log=audit_log)
+
+    response = client.post(
+        '/users',
+        json={'email': 'newuser@example.com', 'role': 'executive_leadership'},
+        headers=HEADERS_ADMIN,
+    )
+
+    assert response.status_code == 502
+    assert 'provider detail' not in response.text
+    assert 'provider detail' not in caplog.text
+    assert repo._users == {}
+    assert audit_log.entries == []
+    reset_config()
+
+
+def test_invite_retry_after_a_failure_succeeds_for_the_same_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _FakeUserRepository()
+    failing = _FakeUserProvisioning(create_failure=CognitoError('provider detail'))
+    retry = _FakeUserProvisioning(subject='sub-retry')
+    payload = {'email': 'newuser@example.com', 'role': 'executive_leadership'}
+
+    failed = _client(monkeypatch, repo, provisioning=failing).post(
+        '/users', json=payload, headers=HEADERS_ADMIN
+    )
+    assert failed.status_code == 502
+
+    succeeded = _client(monkeypatch, repo, provisioning=retry).post(
+        '/users', json=payload, headers=HEADERS_ADMIN
+    )
+
+    assert succeeded.status_code == 201
+    assert succeeded.json()['email'] == 'newuser@example.com'
+    assert len(repo._users) == 1
+    assert repo._users[succeeded.json()['user_id']].identity_id == 'sub-retry'
+    reset_config()
+
+
+def test_invite_existing_account_without_a_subject_rolls_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _FakeUserRepository()
+    provisioning = _FakeUserProvisioning(subject=None, lookup_subject=None)
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.post(
+        '/users',
+        json={'email': 'newuser@example.com', 'role': 'executive_leadership'},
+        headers=HEADERS_ADMIN,
+    )
+
+    assert response.status_code == 502
+    assert repo._users == {}
+    reset_config()
+
+
+def test_invite_audit_failure_does_not_undo_a_delivered_invitation(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo = _FakeUserRepository()
+    provisioning = _FakeUserProvisioning(subject='sub-invited')
+    client = _client(
+        monkeypatch,
+        repo,
+        provisioning=provisioning,
+        audit_log=_FakeAuditLog(fail=True),
+    )
+
+    response = client.post(
+        '/users',
+        json={'email': 'newuser@example.com', 'role': 'executive_leadership'},
+        headers=HEADERS_ADMIN,
+    )
+
+    assert response.status_code == 201
+    assert len(repo._users) == 1
+    assert 'audit detail' not in caplog.text
+    reset_config()
+
+
 def test_invite_user_at_seat_limit_returns_409(monkeypatch: pytest.MonkeyPatch) -> None:
     # Create 20 users (seat limit in test config)
     users_list = [
@@ -373,7 +632,9 @@ def test_invite_user_at_role_limit_returns_409(monkeypatch: pytest.MonkeyPatch) 
 def test_invite_user_duplicate_email_returns_409(monkeypatch: pytest.MonkeyPatch) -> None:
     user = _make_user('user-1', email='existing@example.com', role='company_admin')
     repo = _FakeUserRepository([user])
-    client = _client(monkeypatch, repo)
+    sender = _FakeEmailSender()
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, repo, sender, provisioning)
 
     response = client.post(
         '/users',
@@ -384,11 +645,14 @@ def test_invite_user_duplicate_email_returns_409(monkeypatch: pytest.MonkeyPatch
     assert response.status_code == 409
     body = response.json()
     assert 'already exists' in body['detail']
+    assert provisioning.created == []
+    assert sender.invitations == []
     reset_config()
 
 
 def test_invite_user_invalid_role_returns_422(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = _client(monkeypatch, _FakeUserRepository())
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, _FakeUserRepository(), provisioning=provisioning)
 
     response = client.post(
         '/users',
@@ -399,6 +663,7 @@ def test_invite_user_invalid_role_returns_422(monkeypatch: pytest.MonkeyPatch) -
     assert response.status_code == 422
     body = response.json()
     assert 'Invalid role' in body['detail']
+    assert provisioning.created == []
     reset_config()
 
 
@@ -618,7 +883,9 @@ def test_reset_mfa_nonexistent_returns_404(monkeypatch: pytest.MonkeyPatch) -> N
     reset_config()
 
 
-def test_resend_invite_delivers_a_fresh_invitation(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resend_invite_asks_the_provider_to_reissue_without_app_email(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     user = _make_user(
         'user-1',
         email='invited@example.com',
@@ -627,12 +894,69 @@ def test_resend_invite_delivers_a_fresh_invitation(monkeypatch: pytest.MonkeyPat
     )
     repo = _FakeUserRepository([user])
     sender = _FakeEmailSender()
-    client = _client(monkeypatch, repo, sender)
+    provisioning = _FakeUserProvisioning(subject='sub-invited')
+    audit_log = _FakeAuditLog()
+    client = _client(monkeypatch, repo, sender, provisioning, audit_log)
 
     response = client.post('/users/user-1/resend-invite', headers=HEADERS_ADMIN)
 
     assert response.status_code == 204
-    assert sender.invitations == ['invited@example.com']
+    assert provisioning.resent == ['invited@example.com']
+    assert sender.invitations == []
+    assert len(audit_log.entries) == 1
+    assert audit_log.entries[0]['action'] == 'user.invited'
+    assert audit_log.entries[0]['resource_id'] == 'user-1'
+    assert audit_log.entries[0]['detail_display_text'] == 'Invited as Executive Leadership'
+    reset_config()
+
+
+def test_resend_invite_links_an_existing_provider_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _make_user(
+        'user-1',
+        email='invited@example.com',
+        role='executive_leadership',
+        status=UserStatus.INVITED,
+    )
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning(subject=None, resend_subject='sub-existing')
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.post('/users/user-1/resend-invite', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 204
+    assert repo._users['user-1'].identity_id == 'sub-existing'
+    reset_config()
+
+
+def test_resend_invite_repairs_an_invited_row_without_a_provider_user(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _make_user(
+        'user-1',
+        email='invited@example.com',
+        role='executive_leadership',
+        status=UserStatus.INVITED,
+    )
+    repo = _FakeUserRepository([user])
+    sender = _FakeEmailSender()
+    provisioning = _FakeUserProvisioning(
+        subject='sub-repaired',
+        resend_failure=InvitationRecipientNotFoundError(),
+    )
+    client = _client(monkeypatch, repo, sender, provisioning)
+
+    response = client.post('/users/user-1/resend-invite', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 204
+    assert len(provisioning.created) == 1
+    assert provisioning.created[0]['email'] == 'invited@example.com'
+    assert provisioning.created[0]['company_id'] == COMPANY
+    assert provisioning.created[0]['role'] == 'executive_leadership'
+    validate_cognito_password(provisioning.created[0]['temporary_password'])
+    assert repo._users['user-1'].identity_id == 'sub-repaired'
+    assert sender.invitations == []
     reset_config()
 
 
@@ -645,15 +969,18 @@ def test_resend_invite_is_company_scoped(monkeypatch: pytest.MonkeyPatch) -> Non
     )
     repo = _FakeUserRepository([other])
     sender = _FakeEmailSender()
-    client = _client(monkeypatch, repo, sender)
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, repo, sender, provisioning)
 
     denied = client.post(f'/users/{OTHER_USER}/resend-invite', headers=HEADERS_ADMIN)
     assert denied.status_code == 404
+    assert provisioning.resent == []
     assert sender.invitations == []
 
     allowed = client.post(f'/users/{OTHER_USER}/resend-invite', headers=HEADERS_OTHER_ADMIN)
     assert allowed.status_code == 204
-    assert sender.invitations == ['other@example.com']
+    assert provisioning.resent == ['other@example.com']
+    assert sender.invitations == []
     reset_config()
 
 
@@ -664,13 +991,32 @@ def test_resend_invite_returns_409_for_active_user_without_delivery(
         'user-1', email='active@example.com', role='executive_leadership', status=UserStatus.ACTIVE
     )
     sender = _FakeEmailSender()
-    client = _client(monkeypatch, _FakeUserRepository([user]), sender)
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, _FakeUserRepository([user]), sender, provisioning)
 
     response = client.post('/users/user-1/resend-invite', headers=HEADERS_ADMIN)
 
     assert response.status_code == 409
     assert 'invited status' in response.json()['detail']
+    assert provisioning.resent == []
     assert sender.invitations == []
+    reset_config()
+
+
+def test_resend_invite_returns_409_when_the_provider_cannot_reissue(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _make_user('user-1', email='invited@example.com', status=UserStatus.INVITED)
+    provisioning = _FakeUserProvisioning(
+        resend_failure=InvitationNotResendableError('provider detail')
+    )
+    client = _client(monkeypatch, _FakeUserRepository([user]), provisioning=provisioning)
+
+    response = client.post('/users/user-1/resend-invite', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 409
+    assert 'invited status' in response.json()['detail']
+    assert 'provider detail' not in response.text
     reset_config()
 
 
@@ -678,23 +1024,31 @@ def test_resend_invite_nonexistent_returns_404_without_delivery(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sender = _FakeEmailSender()
-    client = _client(monkeypatch, _FakeUserRepository(), sender)
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, _FakeUserRepository(), sender, provisioning)
 
     response = client.post('/users/nonexistent/resend-invite', headers=HEADERS_ADMIN)
 
     assert response.status_code == 404
+    assert provisioning.resent == []
     assert sender.invitations == []
     reset_config()
 
 
-def test_resend_invite_delivery_failure_is_not_leaked(monkeypatch: pytest.MonkeyPatch) -> None:
-    user = _make_user('user-1', email='invited.example.com', status=UserStatus.INVITED)
-    client = _client(monkeypatch, _FakeUserRepository([user]), _FakeEmailSender(fail=True))
+def test_resend_invite_delivery_failure_is_not_leaked(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    user = _make_user('user-1', email='invited@example.com', status=UserStatus.INVITED)
+    provisioning = _FakeUserProvisioning(
+        resend_failure=CognitoError('provider detail that must not leak')
+    )
+    client = _client(monkeypatch, _FakeUserRepository([user]), provisioning=provisioning)
 
     response = client.post('/users/user-1/resend-invite', headers=HEADERS_ADMIN)
 
     assert response.status_code == 502
     assert 'provider detail' not in response.text
+    assert 'provider detail' not in caplog.text
     reset_config()
 
 
@@ -760,6 +1114,7 @@ def test_published_openapi_schema_matches_contract(monkeypatch: pytest.MonkeyPat
     assert '201' in post_op['responses']
     assert '409' in post_op['responses']
     assert '422' in post_op['responses']
+    assert '502' in post_op['responses']
     post_201 = post_op['responses']['201']['content']['application/json']['schema']
     assert post_201['$ref'] == '#/components/schemas/UserResponse'
 

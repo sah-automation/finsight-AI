@@ -827,7 +827,7 @@ export interface paths {
         put?: never;
         /**
          * Resend User Invite
-         * @description Resend invitation email for a user.
+         * @description Resend the provider sign-in invitation for an invited user.
          */
         post: operations["resend_user_invite"];
         delete?: never;
@@ -4661,6 +4661,13 @@ export interface operations {
             };
             /** @description Validation error - invalid role or email format */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invitation delivery failed */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
