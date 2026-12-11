@@ -45,6 +45,7 @@ def build_platform_engine(config: Config) -> AsyncEngine:
         max_overflow=max_overflow,
         pool_timeout=pool_timeout,
         pool_recycle=pool_recycle,
+        pool_pre_ping=True,
     )
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from finsight.adapters.cache.answer_cache import AnswerCache
+from finsight.adapters.identity import DevelopmentUserProvisioningRecorder
 from finsight.adapters.messaging.change_event_publisher import ChangeEventPublisher
 from finsight.adapters.repositories.postgres_chunk_repository import (
     PostgresChunkRepository,
@@ -156,6 +157,28 @@ def test_provided_dependencies_are_not_replaced() -> None:
 
     assert container.answer_cache is cache
     assert container.vector_write is not None
+
+
+def test_container_exposes_the_user_provisioning_port() -> None:
+    """The users API resolves provider provisioning from the container."""
+    container = build_container(config=load_config('test'))
+
+    assert isinstance(
+        container.cognito_user_provisioning,
+        DevelopmentUserProvisioningRecorder,
+    )
+    assert container['cognito_user_provisioning'] is container.cognito_user_provisioning
+
+
+def test_injected_user_provisioning_is_not_replaced() -> None:
+    provisioning = DevelopmentUserProvisioningRecorder()
+
+    container = build_container(
+        config=load_config('test'),
+        cognito_user_provisioning=provisioning,
+    )
+
+    assert container.cognito_user_provisioning is provisioning
 
 
 class _FakeTable:

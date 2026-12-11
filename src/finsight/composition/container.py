@@ -755,6 +755,8 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
                 'meter',
                 'metering_port',
                 'usage_metering',
+                'cognito_user_provisioning',
+                'cognito_user_provisioning_adapter',
                 'tracing',
                 'tracer',
                 'tracing_port',
@@ -1177,6 +1179,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         user_repository=user_repository,
         identity_directory=identity_directory,
         verification_code_sender=verification_code_sender,
+        cognito_user_provisioning=cognito_user_provisioning,
         partition_manager=partition_manager,
         partition_metadata_repository=partition_metadata_repository,
         onboarding_use_case=onboarding_use_case,
@@ -3711,6 +3714,7 @@ def build_session(*args: Any, **kwargs: Any) -> Any:
         max_overflow=pool['max_overflow'],
         pool_timeout=pool['pool_timeout'],
         pool_recycle=pool['pool_recycle'],
+        pool_pre_ping=True,
     )
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     # One AsyncSession cannot run two statements at once. Uvicorn serves each
@@ -3769,6 +3773,7 @@ def build_async_engine(*args: Any, **kwargs: Any) -> Any:
             max_overflow=pool['max_overflow'],
             pool_timeout=pool['pool_timeout'],
             pool_recycle=pool['pool_recycle'],
+            pool_pre_ping=True,
         )
     except Exception:
         return None

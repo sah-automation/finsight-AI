@@ -7,6 +7,8 @@ from typing import Any
 
 from sqlalchemy import text
 
+from finsight.adapters.database.retry import retry_transient_db
+
 
 class BaseRepository:
     """Common helpers for repositories that set RLS context per transaction."""
@@ -60,7 +62,8 @@ class BaseRepository:
         if kwargs.get('company_id') is not None:
             self._rls_company_id = kwargs.get('company_id')
         tenant = self._rls_company_id
-        try:
+
+        async def _do_execute() -> Any:
             if tenant is not None:
                 await self._raw_execute(
                     "SELECT set_config('app.company_id', :company_id, true)",
@@ -71,6 +74,12 @@ class BaseRepository:
                 commit_result = session.commit()
                 if inspect.isawaitable(commit_result):
                     await commit_result
+            return result
+
+        try:
+            return await retry_transient_db(
+                _do_execute, max_attempts=3, base_delay=0.1, max_delay=1.0
+            )
         except Exception:
             if hasattr(session, 'rollback') and callable(getattr(session, 'rollback', None)):
                 try:
@@ -81,8 +90,6 @@ class BaseRepository:
                     pass
             self._rls_company_id = None
             raise
-        else:
-            return result
 
     async def _run(self, sql: str, params: dict[str, Any] | None = None) -> Any:
         return await self._execute(sql, params)

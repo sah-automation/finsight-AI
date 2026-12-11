@@ -15,6 +15,7 @@ class CompositionContainer:
         user_repository: Any = None,
         identity_directory: Any = None,
         verification_code_sender: Any = None,
+        cognito_user_provisioning: Any = None,
         partition_manager: Any = None,
         partition_metadata_repository: Any = None,
         job_repository: Any = None,
@@ -100,6 +101,12 @@ class CompositionContainer:
             verification_code_sender
             if verification_code_sender is not None
             else deps.get('verification_code_sender')
+        )
+        self.cognito_user_provisioning = (
+            cognito_user_provisioning
+            if cognito_user_provisioning is not None
+            else deps.get('cognito_user_provisioning')
+            or deps.get('cognito_user_provisioning_adapter')
         )
         self.partition_manager = partition_manager
         self.partition_gateway = partition_manager
