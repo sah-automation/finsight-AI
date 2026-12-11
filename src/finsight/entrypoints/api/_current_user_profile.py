@@ -56,6 +56,34 @@ async def _photo_url(container: Any, company_id: str, user: User | None) -> str 
     return getattr(presigned, 'url', None) or (str(presigned) or None)
 
 
+async def _record_activity(user: User | None) -> None:
+    """Stamp the caller's last_active timestamp on every session resolution.
+
+    ``/me`` runs on each application load, so it is the only place every role
+    touches. The Users pane's admin-only list endpoint used to own this write,
+    which meant non-admin members (who never open Settings) never advanced
+    past "Never". Best-effort: a failed write must not block sign-in.
+    """
+    if user is None:
+        return
+    user_id = getattr(user, 'id', None)
+    company_id = getattr(user, 'company_id', None)
+    if user_id is None or company_id is None:
+        return
+    try:
+        container = get_container()
+    except Exception:  # noqa: BLE001 - defensive: no container means no heartbeat
+        return
+    repository = getattr(container, 'user_repository', None)
+    update = getattr(repository, 'update_last_active', None)
+    if not callable(update):
+        return
+    try:
+        await _await(update(company_id, user_id))
+    except Exception as exc:  # noqa: BLE001
+        _LOGGER.warning('Last-active update failed (%s).', type(exc).__name__)
+
+
 async def _profile_fields(
     company_id: str, identity_id: str | None, context: Any
 ) -> tuple[str | None, str | None, str | None]:

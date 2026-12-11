@@ -350,10 +350,11 @@ class ComputeStack(Stack):
         *workflow_candidates: object,
     ) -> None:
         # Cognito admin API. The Profile entrypoint reads and updates identity
-        # attributes (AdminGetUser/AdminUpdateUserAttributes) and onboarding
+        # attributes (AdminGetUser/AdminUpdateUserAttributes), onboarding
         # provisions users (AdminCreateUser/AdminConfirmSignUp/
-        # AdminAddUserToGroup). Grants are scoped to the Auth stack's user-pool
-        # ARN, never a wildcard.
+        # AdminAddUserToGroup), and permanent deletion in Settings -> Users
+        # removes the provider account (AdminDeleteUser). Grants are scoped to
+        # the Auth stack's user-pool ARN, never a wildcard.
         user_pool = getattr(auth, 'user_pool', None) if auth is not None else None
         if user_pool is not None and hasattr(user_pool, 'grant'):
             user_pool.grant(
@@ -361,6 +362,7 @@ class ComputeStack(Stack):
                 'cognito-idp:AdminAddUserToGroup',
                 'cognito-idp:AdminConfirmSignUp',
                 'cognito-idp:AdminCreateUser',
+                'cognito-idp:AdminDeleteUser',
                 'cognito-idp:AdminGetUser',
                 'cognito-idp:AdminUpdateUserAttributes',
             )

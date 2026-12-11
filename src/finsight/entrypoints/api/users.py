@@ -11,6 +11,11 @@ from finsight.core.types import Role, UserId
 from finsight.domain.entities.user import UserStatus
 
 from ._shared import _await
+from ._user_deletion import (
+    _audit_user_deleted,
+    _check_delete_eligible,
+    _delete_provider_account,
+)
 from ._user_invitations import (
     _audit_user_invited,
     _deliver_invitation,
@@ -232,6 +237,40 @@ async def deactivate_user(
     deleted = await _await(user_repo.delete_user(company_id, target_user_id))
     if not deleted:
         raise HTTPException(status_code=404, detail='User not found.')
+
+
+@router.delete(
+    '/{user_id}/permanent',
+    operation_id='permanently_delete_user',
+    status_code=204,
+    responses={
+        403: {'description': 'Forbidden - requires manage_users permission'},
+        404: {'description': 'User not found'},
+        409: {'description': 'Conflict - only inactive users can be deleted'},
+        502: {'description': 'Provider account deletion failed'},
+    },
+)
+async def permanently_delete_user(
+    user_id: str,
+    principal: ApiPrincipal = Depends(users_dependency),
+) -> None:
+    """Permanently delete an inactive user and free their seat."""
+    user_repo = _get_user_repo()
+    company_id = _get_company_id(principal)
+    target_user_id = UserId(user_id)
+    current_user_id = _get_user_id(principal)
+
+    existing = await _get_user_or_404(user_repo, company_id, target_user_id)
+    _check_delete_eligible(existing, current_user_id)
+
+    # Provider first: a surviving account would block re-inviting the address.
+    await _delete_provider_account(existing, company_id)
+
+    deleted = await _await(user_repo.permanently_delete_user(company_id, target_user_id))
+    if not deleted:
+        raise HTTPException(status_code=404, detail='User not found.')
+
+    await _audit_user_deleted(_get_audit_log(), company_id, current_user_id, existing)
 
 
 @router.post(

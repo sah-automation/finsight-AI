@@ -461,7 +461,7 @@ Layout: page bar "Settings", then a centered column (max 840px). Desktop: sectio
 - Header with "N of 10 users" (limit from API, "Maximum reached." when full) and **Invite user**.
 - Seat tiles, one per role: "Executive Leadership 2 of 3", and so on (4 across, 2 across on phones).
 - Card with a switch: "Require multi-factor sign-in. Applies to System Admin and Executive Leadership. They set it up at next sign in."
-- Table: User (name, "You" badge for yourself, email), Role, MFA (Enabled, Required not set up, Not set up), Status (Active, Invited), Last active, row menu (three dots) with actions such as change role, reset MFA, resend invite, deactivate. Menus and dialogs follow section 11.
+- Table: User (name, "You" badge for yourself, email), Role, MFA (Enabled, Required not set up, Not set up), Status (Active, Invited, Inactive), Last active, row menu (three dots) with actions such as change role, reset MFA, resend invite, deactivate, and permanently delete for inactive users. Menus and dialogs follow section 11.
 - Hint "Role changes take effect within 60 seconds." (value from API).
 - Every change is an audit log entry.
 

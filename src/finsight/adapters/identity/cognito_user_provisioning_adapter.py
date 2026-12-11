@@ -90,6 +90,23 @@ class CognitoUserProvisioningAdapter(CognitoUserProvisioning):
         user = response.get('User', {})
         return self._read_subject(user.get('Attributes'))
 
+    async def delete_user(self, email: str, company_id: CompanyId) -> bool:
+        # Tenant context is carried for the data-access contract; Cognito keys
+        # accounts by username, which is the email address in this pool.
+        del company_id
+        try:
+            self._client.admin_delete_user(
+                UserPoolId=self._user_pool_id,
+                Username=email,
+            )
+        except self._client.exceptions.UserNotFoundException:
+            # Idempotent: a row whose provider account is already gone is fine.
+            return False
+        except Exception as exc:
+            # Never surface provider text: it can name the account or its state.
+            raise CognitoError('Failed to delete the Cognito user.') from exc
+        return True
+
     def _create_cognito_user(
         self, email: str, company_id: CompanyId, temporary_password: str, role: str | None
     ) -> str | None:

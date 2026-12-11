@@ -26,18 +26,21 @@ class FakeCognitoClient:
         get_user_response: dict[str, Any] | None = None,
         get_user_exception: Exception | None = None,
         resend_exception: Exception | None = None,
+        delete_exception: Exception | None = None,
     ) -> None:
         self.created: list[dict[str, Any]] = []
         self.resent: list[dict[str, Any]] = []
         self.confirmed: list[dict[str, Any]] = []
         self.group_adds: list[dict[str, Any]] = []
         self.get_user_calls: list[dict[str, Any]] = []
+        self.deleted: list[dict[str, Any]] = []
         self._create_response = create_response or {}
         self._create_exception = create_exception
         self._confirm_exception = confirm_exception
         self._get_user_response = get_user_response or {}
         self._get_user_exception = get_user_exception
         self._resend_exception = resend_exception
+        self._delete_exception = delete_exception
         self.exceptions = SimpleNamespace(
             UsernameExistsException=type('UsernameExistsException', (Exception,), {}),
             NotAuthorizedException=type('NotAuthorizedException', (Exception,), {}),
@@ -71,6 +74,12 @@ class FakeCognitoClient:
         if self._get_user_exception is not None:
             raise self._get_user_exception
         return self._get_user_response
+
+    def admin_delete_user(self, **kwargs: Any) -> dict[str, Any]:
+        self.deleted.append(kwargs)
+        if self._delete_exception is not None:
+            raise self._delete_exception
+        return {}
 
 
 def _created_user_response(username: str, sub: str) -> dict[str, Any]:
@@ -220,6 +229,39 @@ def test_lookup_subject_wraps_lookup_failures() -> None:
 
     with pytest.raises(CognitoError):
         asyncio.run(adapter.lookup_subject('admin@example.com'))
+
+
+def test_delete_user_removes_the_provider_account() -> None:
+    client = FakeCognitoClient()
+    adapter = CognitoUserProvisioningAdapter(client=client, user_pool_id='pool-1')
+
+    removed = asyncio.run(adapter.delete_user('gone@example.com', 'company-1'))
+
+    assert removed is True
+    assert client.deleted == [
+        {'UserPoolId': 'pool-1', 'Username': 'gone@example.com'},
+    ]
+
+
+def test_delete_user_is_idempotent_when_the_account_is_already_gone() -> None:
+    client = FakeCognitoClient()
+    client._delete_exception = client.exceptions.UserNotFoundException('provider detail')
+    adapter = CognitoUserProvisioningAdapter(client=client, user_pool_id='pool-1')
+
+    removed = asyncio.run(adapter.delete_user('gone@example.com', 'company-1'))
+
+    assert removed is False
+
+
+def test_delete_user_wraps_failures_without_provider_text() -> None:
+    client = FakeCognitoClient()
+    client._delete_exception = RuntimeError('provider detail')
+    adapter = CognitoUserProvisioningAdapter(client=client, user_pool_id='pool-1')
+
+    with pytest.raises(CognitoError) as exc_info:
+        asyncio.run(adapter.delete_user('gone@example.com', 'company-1'))
+
+    assert 'provider detail' not in str(exc_info.value)
 
 
 def test_resend_invitation_asks_the_provider_to_reissue_the_message() -> None:

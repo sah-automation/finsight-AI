@@ -25,7 +25,8 @@ type DialogState =
   | { kind: 'edit'; row: UserRow }
   | { kind: 'reset-mfa'; row: UserRow }
   | { kind: 'deactivate'; row: UserRow }
-  | { kind: 'reactivate'; row: UserRow };
+  | { kind: 'reactivate'; row: UserRow }
+  | { kind: 'delete'; row: UserRow };
 
 const ROLE_ORDER = [
   'executive_leadership',
@@ -355,6 +356,26 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
     [closeDialog, load, runAction],
   );
 
+  const permanentlyDelete = useCallback(
+    (row: UserRow) => {
+      void runAction(async () => {
+        const result = await api.DELETE('/users/{user_id}/permanent', {
+          params: { path: { user_id: row.user_id } },
+        });
+        if (result.response.ok) {
+          await load();
+          setToast(messages.settings.users.userDeleted);
+          closeDialog();
+          return;
+        }
+        setDialogError(
+          errorDetail(result.error) || messages.results.temporarilyUnavailable,
+        );
+      });
+    },
+    [closeDialog, load, runAction],
+  );
+
   const currentUserId = users.find((u) => u.is_current_user)?.user_id ?? '';
   const seatFull = seatLimit !== null && users.length >= seatLimit;
   const roleCount = (role: string) => users.filter((u) => u.role === role).length;
@@ -443,7 +464,7 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
               users.map((row) => {
                 const isSelf = row.user_id === currentUserId;
                 const status = statusLabel(row.status);
-                const displayName = row.name ?? shortName(row.email);
+                const displayName = row.name || shortName(row.email);
                 return (
                   <tr key={row.user_id}>
                     <td className="u k-t">
@@ -566,6 +587,17 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
                                   : messages.settings.users.deactivate}
                               </button>
                             )}
+                            {!isSelf && row.status.toLowerCase() === 'inactive' && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={saving}
+                                className="block w-full rounded px-3 py-2 text-left text-negative hover:bg-subtle disabled:opacity-50"
+                                onClick={() => openRowAction('delete', row)}
+                              >
+                                {messages.settings.users.deleteUser}
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -597,7 +629,9 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
                     ? messages.settings.users.resetMfaTitle
                     : dialog.kind === 'deactivate'
                       ? messages.settings.users.deactivateTitle
-                      : messages.settings.users.reactivateTitle}
+                      : dialog.kind === 'reactivate'
+                        ? messages.settings.users.reactivateTitle
+                        : messages.settings.users.deleteTitle}
             </h2>
 
             {(dialog.kind === 'invite' || dialog.kind === 'edit') && (
@@ -664,6 +698,14 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
                 )}
               </p>
             )}
+            {dialog.kind === 'delete' && (
+              <p className="mt-4">
+                {messages.settings.users.deleteBody.replace(
+                  '{name}',
+                  shortName(dialog.row.email),
+                )}
+              </p>
+            )}
 
             {dialogError && (
               <p role="alert" className="mt-4 text-sm text-negative">
@@ -676,14 +718,19 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
                 {messages.settings.profile.cancel}
               </Button>
               <Button
-                variant={dialog.kind === 'deactivate' ? 'destructive' : 'primary'}
+                variant={
+                  dialog.kind === 'deactivate' || dialog.kind === 'delete'
+                    ? 'destructive'
+                    : 'primary'
+                }
                 disabled={saving}
                 onClick={() => {
                   if (dialog.kind === 'invite') submitInvite();
                   else if (dialog.kind === 'edit') submitEdit(dialog.row);
                   else if (dialog.kind === 'reset-mfa') submitResetMfa(dialog.row);
                   else if (dialog.kind === 'deactivate') deactivate(dialog.row);
-                  else reactivate(dialog.row);
+                  else if (dialog.kind === 'reactivate') reactivate(dialog.row);
+                  else permanentlyDelete(dialog.row);
                 }}
               >
                 {dialog.kind === 'invite'
@@ -694,7 +741,9 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
                       ? messages.settings.users.resetMfaOk
                       : dialog.kind === 'deactivate'
                         ? messages.settings.users.deactivateOk
-                        : messages.settings.users.reactivateOk}
+                        : dialog.kind === 'reactivate'
+                          ? messages.settings.users.reactivateOk
+                          : messages.settings.users.deleteOk}
               </Button>
             </div>
           </div>

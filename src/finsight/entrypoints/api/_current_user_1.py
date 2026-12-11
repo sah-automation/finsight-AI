@@ -4,7 +4,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from ._current_user_0 import *
 from ._current_user_activation import _promote_invited_user
-from ._current_user_profile import _profile_fields
+from ._current_user_profile import _profile_fields, _record_activity
 from finsight.entrypoints.api.correlation_identity import extract_identity
 import finsight.composition.container as container_mod
 
@@ -120,6 +120,7 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
         linked_user = await _resolve_identity_bootstrap(user_id)
         if linked_user is not None:
             linked_user = await _promote_invited_user(linked_user)
+            await _record_activity(linked_user)
             if company_id_raw is None:
                 company_id_raw = _get(linked_user, 'company_id', 'companyId')
             if role_id is None:

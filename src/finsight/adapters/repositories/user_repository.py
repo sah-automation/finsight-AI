@@ -360,9 +360,7 @@ class UserRepository(UserRepositoryPort, BaseRepository):
             return self._memory.get(str(company_id), {}).get(str(user_id))
         await self._set_rls_context(company_id)
         query = (
-            f'SELECT id, company_id, email, role, mfa_status, status, '
-            f'last_active, created_at, updated_at '
-            f'FROM {_TABLE} WHERE company_id = :company_id AND id = :id'
+            f'SELECT {_SELECT_COLUMNS} FROM {_TABLE} WHERE company_id = :company_id AND id = :id'
         )
         result = await self._execute(
             query,
@@ -383,8 +381,7 @@ class UserRepository(UserRepositoryPort, BaseRepository):
             return None
         await self._set_rls_context(company_id)
         query = (
-            f'SELECT id, company_id, email, role, mfa_status, status, '
-            f'last_active, created_at, updated_at '
+            f'SELECT {_SELECT_COLUMNS} '
             f'FROM {_TABLE} WHERE company_id = :company_id AND email = :email'
         )
         result = await self._execute(
@@ -402,8 +399,7 @@ class UserRepository(UserRepositoryPort, BaseRepository):
             return list(self._memory.get(str(company_id), {}).values())
         await self._set_rls_context(company_id)
         query = (
-            f'SELECT id, company_id, email, role, mfa_status, status, '
-            f'last_active, created_at, updated_at '
+            f'SELECT {_SELECT_COLUMNS} '
             f'FROM {_TABLE} WHERE company_id = :company_id ORDER BY created_at DESC'
         )
         result = await self._execute(
