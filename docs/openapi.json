@@ -1372,7 +1372,7 @@
           "profile"
         ],
         "summary": "Update Profile",
-        "description": "Update the authenticated caller's display name.",
+        "description": "Update the caller's own display name, or the company name as an admin.",
         "operationId": "update_profile",
         "requestBody": {
           "content": {
@@ -7650,17 +7650,33 @@
       "UpdateProfileRequest": {
         "properties": {
           "name": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Name",
             "description": "Display name, trimmed to 1..100 characters."
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name",
+            "description": "Company display name, trimmed to 1..100 characters."
           }
         },
         "type": "object",
-        "required": [
-          "name"
-        ],
         "title": "UpdateProfileRequest",
-        "description": "A new display name; validation copy is returned by the endpoint."
+        "description": "Optional profile edits; validation copy is returned by the endpoint."
       },
       "UpdateUserRequest": {
         "properties": {

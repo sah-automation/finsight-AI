@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 _LOGGER = get_logger(__name__)
 
 NAME_ERROR = 'Enter your name.'
+COMPANY_NAME_ERROR = 'Enter a company name.'
 EMAIL_ERROR = 'Enter a valid email address.'
 CODE_ERROR = 'Enter the 6-digit code.'
 PHOTO_ERROR = 'Use a PNG or JPG up to 2 MB.'
@@ -48,6 +49,13 @@ def _validate_name(name: str) -> str:
     text = name.strip()
     if not text or len(text) > MAX_NAME_LENGTH:
         raise HTTPException(status_code=400, detail=NAME_ERROR)
+    return text
+
+
+def _validate_company_name(name: str) -> str:
+    text = name.strip()
+    if not text or len(text) > MAX_NAME_LENGTH:
+        raise HTTPException(status_code=400, detail=COMPANY_NAME_ERROR)
     return text
 
 

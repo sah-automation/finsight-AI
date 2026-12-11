@@ -10,6 +10,7 @@ import {
   issuePhotoUpload,
   removePhoto,
   requestEmailChange,
+  updateProfileCompany,
   updateProfileName,
   uploadPhoto,
   verifyEmailChange,
@@ -44,6 +45,7 @@ export function useProfileEditor(user: CurrentUser) {
   const [loading, setLoading] = useState(true);
   const [name, setName] = useState(user.name ?? '');
   const [email, setEmail] = useState(user.email ?? '');
+  const [companyName, setCompanyName] = useState(user.company_name ?? '');
   const [photoUrl, setPhotoUrl] = useState<string | null>(user.photo ?? null);
   const [stagedPhoto, setStagedPhoto] = useState<StagedPhoto | null | undefined>(undefined);
   const [showCode, setShowCode] = useState(false);
@@ -51,6 +53,7 @@ export function useProfileEditor(user: CurrentUser) {
   const [saving, setSaving] = useState(false);
   const [badName, setBadName] = useState(false);
   const [badEmail, setBadEmail] = useState(false);
+  const [badCompany, setBadCompany] = useState(false);
   const [badCode, setBadCode] = useState(false);
   const [badPhoto, setBadPhoto] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +73,7 @@ export function useProfileEditor(user: CurrentUser) {
         if (!active) return;
         setName(body.name);
         setEmail(body.email);
+        setCompanyName(body.company_name);
         setPhotoUrl(body.photo_url ?? null);
         // A code may be outstanding across a reload; show the code box so the
         // user can finish the email change they started (spec: email_pending
@@ -92,21 +96,27 @@ export function useProfileEditor(user: CurrentUser) {
       profile ?? {
         name: user.name ?? '',
         email: user.email ?? '',
+        company_name: user.company_name ?? '',
         photo_url: user.photo ?? null,
       },
-    [profile, user.email, user.name, user.photo],
+    [profile, user.company_name, user.email, user.name, user.photo],
   );
   const isDirty =
-    name !== baseline.name || email !== baseline.email || stagedPhoto !== undefined;
+    name !== baseline.name ||
+    email !== baseline.email ||
+    companyName !== baseline.company_name ||
+    stagedPhoto !== undefined;
 
   const revert = useCallback(() => {
     setName(baseline.name);
     setEmail(baseline.email);
+    setCompanyName(baseline.company_name);
     setStagedPhoto(undefined);
     setShowCode(false);
     setCode('');
     setBadName(false);
     setBadEmail(false);
+    setBadCompany(false);
     setBadCode(false);
     setBadPhoto(false);
     setError(null);
@@ -153,16 +163,21 @@ export function useProfileEditor(user: CurrentUser) {
     setStagedPhoto(undefined);
   }, [load, stagedPhoto]);
 
-  const handleSave = useCallback(async () => {
+  const handleSave = useCallback(async (): Promise<boolean> => {
     const trimmedName = name.trim();
     const trimmedEmail = email.trim();
+    const trimmedCompany = companyName.trim();
     const nameChanged = trimmedName !== baseline.name;
+    const companyChanged = trimmedCompany !== baseline.company_name;
     // A user with no name on record may still change their email.
     const invalidName = nameChanged && (!trimmedName || trimmedName.length > MAX_NAME_LENGTH);
+    const invalidCompany =
+      companyChanged && (!trimmedCompany || trimmedCompany.length > MAX_NAME_LENGTH);
     const invalidEmail = !EMAIL_RE.test(trimmedEmail);
     setBadName(invalidName);
+    setBadCompany(invalidCompany);
     setBadEmail(invalidEmail);
-    if (invalidName || invalidEmail) return;
+    if (invalidName || invalidCompany || invalidEmail) return false;
 
     setSaving(true);
     setError(null);
@@ -171,6 +186,10 @@ export function useProfileEditor(user: CurrentUser) {
       if (nameChanged) {
         const updated = await updateProfileName(trimmedName);
         setName(updated.name);
+      }
+      if (companyChanged) {
+        const updated = await updateProfileCompany(trimmedCompany);
+        setCompanyName(updated.company_name);
       }
       await commitPhoto();
       if (trimmedEmail !== baseline.email) {
@@ -183,18 +202,21 @@ export function useProfileEditor(user: CurrentUser) {
         // something (the email stays pending verification until the code lands).
         await load();
         setEmail(trimmedEmail);
-        return;
+        return true;
       }
       const refreshed = await load();
       setName(refreshed.name);
+      setCompanyName(refreshed.company_name);
       setStagedPhoto(undefined);
       setToast(messages.settings.profile.profileSaved);
+      return true;
     } catch (caught) {
       setError(failureMessage(caught));
+      return false;
     } finally {
       setSaving(false);
     }
-  }, [baseline, commitPhoto, email, load, name]);
+  }, [baseline, commitPhoto, companyName, email, load, name]);
 
   const handleVerifyCode = useCallback(async () => {
     const trimmed = code.trim();
@@ -227,10 +249,12 @@ export function useProfileEditor(user: CurrentUser) {
   return {
     avatar,
     badCode,
+    badCompany,
     badEmail,
     badName,
     badPhoto,
     code,
+    companyName,
     email,
     error,
     handleAvatarChange,
@@ -246,7 +270,9 @@ export function useProfileEditor(user: CurrentUser) {
     revert,
     saving,
     setBadCode,
+    setBadCompany,
     setCode,
+    setCompanyName,
     setEmail,
     setName,
     setShowCode,

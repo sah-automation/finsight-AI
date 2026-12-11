@@ -369,6 +369,7 @@ export const messages = {
       codePlaceholder: '6 digits',
       weSentCode: (email: string) => `We sent a 6-digit code to ${email}.`,
       enterName: 'Enter your name.',
+      enterCompany: 'Enter a company name.',
       enterValidEmail: 'Enter a valid email address.',
       enterCode: 'Enter the 6-digit code.',
       emailConflict: 'That email address is already in use.',

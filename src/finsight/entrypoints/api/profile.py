@@ -14,6 +14,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from finsight.composition.container import get_container
 
 from ._profile_audit import _as_text, _audit_change
+from ._profile_name_updates import _request_company_name, _request_name
 from ._profile_ports import _get_port, _ProfilePorts
 from ._profile_resolution import (
     _caller_ids,
@@ -28,6 +29,7 @@ from ._profile_validation import (
     SERVICE_ERROR,
     _profile_errors,
     _validate_code,
+    _validate_company_name,
     _validate_email,
     _validate_name,
     _validate_photo,
@@ -50,6 +52,8 @@ router = APIRouter(prefix='/profile', tags=['profile'])
 authenticated = AuthenticatedPrincipal()
 
 NAME_CONFLICT_DETAIL = 'That email address is already in use.'
+COMPANY_ADMIN_DETAIL = 'Only a company admin can change the company name.'
+NOTHING_TO_UPDATE_DETAIL = 'Choose a profile field to update.'
 
 
 def _ports() -> _ProfilePorts:
@@ -74,23 +78,6 @@ def _ports() -> _ProfilePorts:
 
 def _ids(principal: ApiPrincipal) -> tuple[CompanyId, str]:
     return _caller_ids(principal.company_id, principal.user_id)
-
-
-async def _request_name(
-    ports: _ProfilePorts,
-    company_id: CompanyId,
-    identity_id: str,
-    name: str,
-) -> ProfileResponse:
-    """Commit the name in both stores and append one audit event."""
-    user, _ = await _resolve_user(ports, company_id, identity_id)
-    with _profile_errors():
-        attributes = await _await(ports.identity_directory.set_name(company_id, identity_id, name))
-    updated = await _await(ports.user_repository.update_name(company_id, user.id, name))
-    if updated is None:
-        raise HTTPException(status_code=500, detail='Unable to update the profile.')
-    await _audit_change(ports, company_id, updated, 'user.name_changed', 'name')
-    return await _profile_response(ports, company_id, updated, attributes)
 
 
 async def _request_email_change(
@@ -231,10 +218,25 @@ async def update_profile(
     request: UpdateProfileRequest = Body(...),
     principal: ApiPrincipal = Depends(authenticated),
 ) -> ProfileResponse:
-    """Update the authenticated caller's display name."""
+    """Update the caller's own display name, or the company name as an admin."""
+    if request.name is None and request.company_name is None:
+        raise HTTPException(status_code=400, detail=NOTHING_TO_UPDATE_DETAIL)
+    name = _validate_name(request.name) if request.name is not None else None
+    company_name = (
+        _validate_company_name(request.company_name) if request.company_name is not None else None
+    )
+    if company_name is not None and 'manage_settings' not in principal.role_actions:
+        raise HTTPException(status_code=403, detail=COMPANY_ADMIN_DETAIL)
+
     ports = _ports()
     company_id, identity_id = _ids(principal)
-    return await _request_name(ports, company_id, identity_id, _validate_name(request.name))
+    response: ProfileResponse | None = None
+    if name is not None:
+        response = await _request_name(ports, company_id, identity_id, name)
+    if company_name is not None:
+        response = await _request_company_name(ports, company_id, identity_id, company_name)
+    assert response is not None
+    return response
 
 
 @router.post('/email-change', operation_id='request_profile_email_change')

@@ -4,6 +4,7 @@ import {
   canAccessSettings,
   canAsk,
   canManageSettings,
+  canReceiveNotification,
   canUpload,
   canViewAudit,
   canViewCost,
@@ -173,5 +174,22 @@ describe('permissions', () => {
   it('keeps Company Admin from Asking (Ask still keys on read alone)', () => {
     expect(canAsk(companyAdmin)).toBe(false);
     expect(canAsk(executive)).toBe(true);
+  });
+
+  it('hides upload-related notification toggles from read-only roles', () => {
+    expect(canReceiveNotification(planner, 'ingestion_complete')).toBe(true);
+    expect(canReceiveNotification(planner, 'job_failed')).toBe(true);
+    expect(canReceiveNotification(planner, 'dashboard_stale')).toBe(true);
+    expect(canReceiveNotification(planner, 'weekly_digest')).toBe(true);
+
+    expect(canReceiveNotification(companyAdmin, 'ingestion_complete')).toBe(false);
+    expect(canReceiveNotification(companyAdmin, 'job_failed')).toBe(false);
+    expect(canReceiveNotification(companyAdmin, 'dashboard_stale')).toBe(false);
+    expect(canReceiveNotification(companyAdmin, 'weekly_digest')).toBe(true);
+
+    expect(canReceiveNotification(auditor, 'ingestion_complete')).toBe(false);
+    expect(canReceiveNotification(auditor, 'dashboard_stale')).toBe(true);
+    expect(canReceiveNotification(executive, 'job_failed')).toBe(false);
+    expect(canReceiveNotification(executive, 'dashboard_stale')).toBe(true);
   });
 });
