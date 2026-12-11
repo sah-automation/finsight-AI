@@ -4,10 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Shell } from '@/components/Shell';
 
-const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+const { push, pathname } = vi.hoisted(() => ({
+  push: vi.fn(),
+  pathname: { current: '/ask' },
+}));
 
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/ask',
+  usePathname: () => pathname.current,
   useRouter: () => ({ push }),
 }));
 
@@ -26,11 +29,21 @@ const USER = {
   category_permissions: {},
 };
 
+const SETTINGS_USER = {
+  ...USER,
+  permissions: ['manage_settings', 'manage_users', 'view_audit_log', 'view_documents'],
+  permission_actions: ['manage_settings', 'manage_users', 'view_audit_log', 'view_documents'],
+  actions: ['manage_settings', 'manage_users', 'view_audit_log', 'view_documents'],
+  role_actions: ['manage_settings', 'manage_users', 'view_audit_log', 'view_documents'],
+};
+
 describe('Shell command menu', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
     push.mockClear();
+    pathname.current = '/ask';
+    window.location.hash = '';
   });
 
   it('opens with the keyboard and lists only API-authorized commands', async () => {
@@ -208,6 +221,27 @@ describe('Shell command menu', () => {
     expect(screen.getAllByRole('option')).toHaveLength(1);
     await user.keyboard('{Enter}');
     expect(push).toHaveBeenCalledWith('/charts');
+  });
+
+  it('switches settings panes in one click from the command menu on /settings', async () => {
+    pathname.current = '/settings';
+    const user = userEvent.setup();
+    render(
+      <Shell user={SETTINGS_USER as never}>
+        <h1>Settings</h1>
+      </Shell>,
+    );
+
+    await user.keyboard('{Control>}k{/Control}');
+    const input = screen.getByRole('combobox');
+    await user.type(input, 'Audit');
+    await user.keyboard('{Enter}');
+
+    // A same-path router.push('/settings#audit') is a pushState, which never
+    // fires hashchange, so the pane only changed on the next click. The menu
+    // must set the hash directly instead.
+    expect(push).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe('#audit');
   });
 
   it('stops at the last command instead of wrapping to the first', async () => {

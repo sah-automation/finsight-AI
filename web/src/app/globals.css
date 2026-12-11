@@ -758,7 +758,6 @@
   background: var(--bg-subtle);
   padding: 2px 6px;
   border-radius: var(--r-sm);
-  white-space: nowrap;
 }
 
 /* Sidebar subs (desktop settings nav group) */

@@ -9,8 +9,9 @@ from __future__ import annotations
 import copy
 
 import aws_cdk as cdk
+import pytest
 from aws_cdk.assertions import Template
-from stacks.data import DataStack
+from stacks.data import DataStack, _resolve_cors_allowed_origins
 from stacks.env_config import load_env_config
 from stacks.network import NetworkStack
 
@@ -184,3 +185,22 @@ def test_production_upload_buckets_do_not_allow_wildcard_origin() -> None:
     for bucket in _s3_buckets(template).values():
         rule = bucket['Properties']['CorsConfiguration']['CorsRules'][0]
         assert '*' not in rule['AllowedOrigins']
+
+
+def test_production_upload_buckets_allow_the_deployed_web_origin() -> None:
+    """Browsers upload photos directly to S3 with a presigned PUT.
+
+    The preflight is rejected unless the deployed dashboard origin is on the
+    bucket CORS rule, which surfaced as "Profile service is unavailable".
+    """
+    template = _data_template('prod')
+    for bucket in _s3_buckets(template).values():
+        rule = bucket['Properties']['CorsConfiguration']['CorsRules'][0]
+        assert 'https://finsight.sahcreatives.com' in rule['AllowedOrigins']
+        assert 'https://app.example.com' not in rule['AllowedOrigins']
+
+
+def test_production_cors_origins_are_required_not_placeholders() -> None:
+    """A missing prod origin must fail synthesis instead of shipping a stub."""
+    with pytest.raises(ValueError, match='cors_allowed_origins'):
+        _resolve_cors_allowed_origins({'data': {}}, 'prod')
