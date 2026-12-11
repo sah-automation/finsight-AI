@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 from functools import cache
 from typing import Any
 from urllib.parse import urlencode
@@ -22,6 +23,8 @@ from urllib.parse import urlencode
 from finsight.entrypoints.api.app import create_app
 
 __all__ = ['create_app', 'handler']
+
+_LOGGER = logging.getLogger(__name__)
 
 
 # Lambda reuses one execution environment for many invocations, and the cached
@@ -196,11 +199,12 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     app = _get_app()
     try:
         return _run(_asgi_response(app, event, context))
-    except Exception as exc:  # noqa: BLE001  # pragma: no cover - defensive gateway fallback
+    except Exception:
+        _LOGGER.exception('Unhandled gateway failure')
         return {
             'statusCode': 502,
             'headers': {'content-type': 'application/json'},
-            'body': json.dumps({'message': 'upstream error', 'detail': str(exc)}),
+            'body': json.dumps({'message': 'Service temporarily unavailable.'}),
         }
 
 
