@@ -10,14 +10,12 @@ duplication.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from aws_cdk import Duration, Stack
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_s3 as s3
-from aws_cdk import aws_stepfunctions as sfn
 from constructs import Construct
 
 from stacks.env_config import load_billing_export_bucket, load_env_config
@@ -257,7 +255,7 @@ class LambdaStackBase(Stack):
 
     def _create_lambda_function(
         self,
-        id: str,
+        construct_id: str,
         function_name: str,
         handler: str,
         code: lambda_.Code,
@@ -286,7 +284,7 @@ class LambdaStackBase(Stack):
 
         return lambda_.Function(
             self,
-            id,
+            construct_id,
             function_name=function_name,
             runtime=lambda_.Runtime.PYTHON_3_12,
             handler=handler,

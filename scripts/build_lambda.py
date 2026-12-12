@@ -446,7 +446,8 @@ def build_lambda(
     """
     if package not in ('api', 'gateway', 'auth_layer', 'ingestion', 'all'):
         raise ValueError(
-            f"Unknown package {package!r}; expected 'api', 'gateway', 'auth_layer', 'ingestion', or 'all'"
+            f"Unknown package {package!r}; expected 'api', 'gateway', "
+            f"'auth_layer', 'ingestion', or 'all'"
         )
     packages = ('api', 'gateway', 'auth_layer', 'ingestion') if package == 'all' else (package,)
 

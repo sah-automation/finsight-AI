@@ -23,12 +23,9 @@ from __future__ import annotations
 from aws_cdk import Duration
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
-from aws_cdk import aws_sqs as sqs
 from constructs import Construct
 
-from stacks.env_config import load_billing_export_bucket
 from stacks.lambda_stack_base import LambdaStackBase
-
 
 PLACEHOLDER_CODE = """\
 def handler(event, context):
@@ -86,9 +83,9 @@ class IngestionComputeStack(LambdaStackBase):
         # Create the 8 ingestion Lambda functions
         self.ingestion_functions: dict[str, lambda_.Function] = {}
 
-        for task_name, func_suffix, worker_key in task_configs:
+        for task_name, func_suffix, _worker_key in task_configs:
             fn = self._create_lambda_function(
-                id=f'Ingestion{task_name}Function{env_name}',
+                construct_id=f'Ingestion{task_name}Function{env_name}',
                 function_name=f'finsight-{env_name}-{func_suffix}',
                 handler='finsight.entrypoints.ingestion.worker:handler',
                 code=code,

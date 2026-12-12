@@ -18,12 +18,12 @@ from stacks.auth import AuthStack
 from stacks.compute import ComputeStack
 from stacks.data import DataStack
 from stacks.env_config import load_envs, uses_aurora_vpc
+from stacks.ingestion_compute import IngestionComputeStack
 from stacks.messaging import MessagingStack
 from stacks.network import NetworkStack
 from stacks.observability import ObservabilityStack
 from stacks.step_functions import StepFunctionsStack
 from stacks.web_logging import WebLoggingStack
-from stacks.ingestion_compute import IngestionComputeStack
 
 CDK_ROOT = Path(__file__).resolve().parent.parent
 

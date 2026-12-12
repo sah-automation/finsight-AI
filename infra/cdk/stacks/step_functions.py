@@ -16,7 +16,6 @@ import json
 from typing import Any
 
 from aws_cdk import Duration, Stack
-from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_sqs as sqs
 from aws_cdk import aws_stepfunctions as sfn
 from constructs import Construct
@@ -109,7 +108,7 @@ class StepFunctionsStack(Stack):
 
         # Grant the state machine permission to invoke the ingestion Lambda functions
         if ingestion_functions is not None:
-            for name, fn in ingestion_functions.items():
+            for fn in ingestion_functions.values():
                 if hasattr(fn, 'grant_invoke'):
                     fn.grant_invoke(self.state_machine)
 

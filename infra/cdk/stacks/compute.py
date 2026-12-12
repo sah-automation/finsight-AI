@@ -12,8 +12,8 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from constructs import Construct
 
+from stacks.env_config import load_env_config
 from stacks.lambda_stack_base import LambdaStackBase, _app_environment
-
 
 PLACEHOLDER_CODE = """\
 def handler(event, context):
@@ -65,7 +65,7 @@ class ComputeStack(LambdaStackBase):
         )
 
         self.api_fn = self._create_lambda_function(
-            id=f'ApiFunction{env_name}',
+            construct_id=f'ApiFunction{env_name}',
             function_name=f'finsight-{env_name}-api',
             handler='finsight.entrypoints.api.main.handler',
             code=code,
@@ -178,8 +178,6 @@ class ComputeStack(LambdaStackBase):
 
     def _load_env_config(self, env_name: str) -> dict[str, Any]:
         """Load environment configuration."""
-        from stacks.env_config import load_env_config
-
         return load_env_config(env_name)
 
     def _grant_cognito_permissions(self, role: iam.IRole) -> None:
