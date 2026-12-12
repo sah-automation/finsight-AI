@@ -1082,7 +1082,17 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         _upload_extra = {
             k: v
             for k, v in _extra.items()
-            if k not in {'document_repository', 'document_repo', 'documents'}
+            if k
+            not in {
+                'document_repository',
+                'document_repo',
+                'documents',
+                'tracing',
+                'tracer',
+                'tracing_port',
+                'span_tracer',
+                'span_tracing',
+            }
         }
         upload_use_case = build_upload_use_case(
             config=config,
@@ -1093,6 +1103,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             document_repository=document_repository,
             job_repository=job_repository,
             queue=queue,
+            tracing=tracing,
             **_upload_extra,
         )
 
