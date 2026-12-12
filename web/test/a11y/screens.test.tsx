@@ -65,7 +65,7 @@ vi.mock('@/lib/api/client', () => {
       return ok({
         contract_version: 1,
         items: [],
-        seat_usage: 1,
+        seat_usage: 3,
         seat_limit: 5,
         role_limits: {},
         role_change_propagation_seconds: 60,
@@ -398,5 +398,20 @@ describe('settings screen accessibility (vitest-axe)', () => {
       await expectNoSeriousViolations(view.container);
       view.unmount();
     }
+  });
+});
+
+describe('users pane seat summary', () => {
+  it('renders the server seat usage, not the length of the fetched list', async () => {
+    // The contract test fixture returns no rows but a seat_usage of 3: the
+    // header must follow the API's enforced count, otherwise a filtered or
+    // partial list would silently change what "N of M users" means.
+    pathname.current = '/settings';
+    window.location.hash = '#users';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+
+    render(<SettingsScreen user={COMPANY_ADMIN} permissions={COMPANY_ADMIN_PERMISSIONS} />);
+
+    expect(await screen.findByText('3 of 5 users')).toBeInTheDocument();
   });
 });
