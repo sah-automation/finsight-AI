@@ -258,15 +258,6 @@ def _check_mfa_reset_eligible(user_role: str) -> None:
         )
 
 
-def _check_self_action(target_user_id: UserId, current_user_id: UserId) -> None:
-    """Check if action targets self, raise 409 if so."""
-    if str(target_user_id) == str(current_user_id):
-        raise HTTPException(
-            status_code=409,
-            detail='Cannot deactivate your own account.',
-        )
-
-
 def _check_invited_status(user: Any) -> None:
     """Check if user has invited status, raise 409 if not."""
     user_status = user.status.value if hasattr(user.status, 'value') else str(user.status)
@@ -287,7 +278,6 @@ __all__ = [
     '_check_mfa_reset_eligible',
     '_check_role_limit',
     '_check_seat_limit',
-    '_check_self_action',
     '_get_audit_log',
     '_get_company_id',
     '_get_seat_limits',

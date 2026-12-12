@@ -885,6 +885,43 @@ def test_deactivate_self_returns_409(monkeypatch: pytest.MonkeyPatch) -> None:
     reset_config()
 
 
+def test_deactivate_self_by_identity_subject_returns_409(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Production principals carry the Cognito subject while the row keeps its
+    # own id; matching only the row id would let an admin deactivate themselves
+    # and disable their own provider account.
+    user = _make_user('row-1', email='admin@example.com', identity_id=USER)
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.delete('/users/row-1', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 409
+    assert 'own account' in response.json()['detail']
+    assert provisioning.disabled == []
+    assert repo._users['row-1'].status == UserStatus.INVITED
+    reset_config()
+
+
+def test_patch_deactivate_self_by_identity_subject_returns_409(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _make_user('row-1', email='admin@example.com', identity_id=USER)
+    repo = _FakeUserRepository([user])
+    provisioning = _FakeUserProvisioning()
+    client = _client(monkeypatch, repo, provisioning=provisioning)
+
+    response = client.patch('/users/row-1', json={'status': 'inactive'}, headers=HEADERS_ADMIN)
+
+    assert response.status_code == 409
+    assert 'own account' in response.json()['detail']
+    assert provisioning.disabled == []
+    assert repo._users['row-1'].status == UserStatus.INVITED
+    reset_config()
+
+
 def test_deactivate_nonexistent_returns_404(monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(monkeypatch, _FakeUserRepository())
 
@@ -983,6 +1020,86 @@ def test_reactivate_provider_failure_returns_502_and_stays_inactive(
     assert response.status_code == 502
     assert 'provider detail' not in response.text
     assert 'provider detail' not in caplog.text
+    reset_config()
+
+
+def test_deactivate_records_an_audit_event(monkeypatch: pytest.MonkeyPatch) -> None:
+    user = _make_user('user-1', email='alice@example.com', status=UserStatus.ACTIVE)
+    repo = _FakeUserRepository([user])
+    audit_log = _FakeAuditLog()
+    client = _client(monkeypatch, repo, audit_log=audit_log)
+
+    response = client.delete('/users/user-1', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 204
+    assert [entry['action'] for entry in audit_log.entries] == ['user.deactivated']
+    entry = audit_log.entries[0]
+    assert entry['resource_type'] == 'user'
+    assert entry['resource_id'] == 'user-1'
+    assert entry['actor_id'] == USER
+    assert entry['detail_display_text'] == 'Deactivated the user account.'
+    assert 'alice@example.com' not in str(entry)
+    reset_config()
+
+
+def test_patch_deactivate_records_an_audit_event(monkeypatch: pytest.MonkeyPatch) -> None:
+    user = _make_user('user-1', email='alice@example.com', status=UserStatus.ACTIVE)
+    repo = _FakeUserRepository([user])
+    audit_log = _FakeAuditLog()
+    client = _client(monkeypatch, repo, audit_log=audit_log)
+
+    response = client.patch('/users/user-1', json={'status': 'inactive'}, headers=HEADERS_ADMIN)
+
+    assert response.status_code == 200
+    assert [entry['action'] for entry in audit_log.entries] == ['user.deactivated']
+    reset_config()
+
+
+def test_reactivate_records_an_audit_event(monkeypatch: pytest.MonkeyPatch) -> None:
+    user = _make_user('user-1', email='alice@example.com', status=UserStatus.INACTIVE)
+    repo = _FakeUserRepository([user])
+    audit_log = _FakeAuditLog()
+    client = _client(monkeypatch, repo, audit_log=audit_log)
+
+    response = client.patch('/users/user-1', json={'status': 'active'}, headers=HEADERS_ADMIN)
+
+    assert response.status_code == 200
+    assert [entry['action'] for entry in audit_log.entries] == ['user.reactivated']
+    assert audit_log.entries[0]['detail_display_text'] == 'Reactivated the user account.'
+    reset_config()
+
+
+def test_edit_without_a_status_change_records_no_state_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _make_user('user-1', email='alice@example.com', role='company_admin')
+    repo = _FakeUserRepository([user])
+    audit_log = _FakeAuditLog()
+    client = _client(monkeypatch, repo, audit_log=audit_log)
+
+    response = client.patch(
+        '/users/user-1',
+        json={'email': 'alice2@example.com', 'role': 'executive_leadership'},
+        headers=HEADERS_ADMIN,
+    )
+
+    assert response.status_code == 200
+    assert audit_log.entries == []
+    reset_config()
+
+
+def test_audit_failure_does_not_undo_a_deactivation(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    user = _make_user('user-1', email='alice@example.com', status=UserStatus.ACTIVE)
+    repo = _FakeUserRepository([user])
+    client = _client(monkeypatch, repo, audit_log=_FakeAuditLog(fail=True))
+
+    response = client.delete('/users/user-1', headers=HEADERS_ADMIN)
+
+    assert response.status_code == 204
+    assert client.get('/users', headers=HEADERS_ADMIN).json()['items'][0]['status'] == 'inactive'
+    assert 'audit detail' not in caplog.text
     reset_config()
 
 

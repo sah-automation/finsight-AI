@@ -26,6 +26,8 @@ from ._user_invitations import (
     _deliver_invitation,
     _resend_invitation,
 )
+from ._user_lifecycle_audit import _audit_user_state_change
+from ._user_self_action import _check_self_action
 from .action_permission import ActionPermission
 from .mfa_reset_response import MfaResetResponse
 from .user_helpers import (
@@ -36,7 +38,6 @@ from .user_helpers import (
     _check_mfa_reset_eligible,
     _check_role_limit,
     _check_seat_limit,
-    _check_self_action,
     _get_audit_log,
     _get_company_id,
     _get_seat_limits,
@@ -204,7 +205,11 @@ async def update_user(
 
     # Provider first: the row must not claim a state the provider contradicts.
     if deactivating:
-        _check_self_action(target_user_id, _get_user_id(principal))
+        _check_self_action(
+            target_user_id,
+            _get_user_id(principal),
+            getattr(existing, 'identity_id', None),
+        )
         await _disable_provider_account(existing, company_id)
     if reactivating:
         await _enable_provider_account(existing, company_id)
@@ -234,6 +239,15 @@ async def update_user(
             email=str(existing.email),
         )
 
+    if deactivating:
+        await _audit_user_state_change(
+            _get_audit_log(), company_id, _get_user_id(principal), 'user.deactivated', updated
+        )
+    elif reactivating:
+        await _audit_user_state_change(
+            _get_audit_log(), company_id, _get_user_id(principal), 'user.reactivated', updated
+        )
+
     return _build_user_response(updated)
 
 
@@ -257,11 +271,12 @@ async def deactivate_user(
     target_user_id = UserId(user_id)
     current_user_id = _get_user_id(principal)
 
-    # Prevent self-deactivation
-    _check_self_action(target_user_id, current_user_id)
-
     # Check if user exists
     existing = await _get_user_or_404(user_repo, company_id, target_user_id)
+
+    # Prevent self-deactivation, matching either the row id or the provider
+    # subject that production principals carry.
+    _check_self_action(target_user_id, current_user_id, getattr(existing, 'identity_id', None))
 
     # Provider first: disabling the provider account is what actually blocks
     # sign-in, so the row must not be marked inactive until that succeeded.
@@ -271,6 +286,10 @@ async def deactivate_user(
     deleted = await _await(user_repo.delete_user(company_id, target_user_id))
     if not deleted:
         raise HTTPException(status_code=404, detail='User not found.')
+
+    await _audit_user_state_change(
+        _get_audit_log(), company_id, current_user_id, 'user.deactivated', existing
+    )
 
 
 @router.delete(

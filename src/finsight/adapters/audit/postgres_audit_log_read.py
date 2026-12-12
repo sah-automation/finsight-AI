@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import Any, override
 from uuid import UUID
 
+from finsight.adapters.audit._actor_name_lookup import fill_actor_names
 from finsight.adapters.base import BaseRepository
 from finsight.domain.ports.audit_log_read import AuditLogRead
 from finsight.domain.value_objects.audit_log_entry import AuditLogEntry
@@ -225,7 +226,14 @@ class PostgresAuditLogRead(BaseRepository, AuditLogRead):
         except Exception as exc:
             raise RuntimeError('Failed to query audit logs.') from exc
 
-        return [AuditLogEntry.from_row(dict(row._mapping)) for row in rows]
+        records = [dict(row._mapping) for row in rows]
+        await fill_actor_names(
+            self._execute,
+            self._fetchall,
+            params.get('company_id'),
+            records,
+        )
+        return [AuditLogEntry.from_row(record) for record in records]
 
     @override
     async def list_actions(self, company_id: UUID) -> list[str]:
