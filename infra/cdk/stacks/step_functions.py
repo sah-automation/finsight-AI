@@ -173,8 +173,8 @@ class StepFunctionsStack(Stack):
                     'state.$': '$',
                 },
                 'TimeoutSeconds': task_timeout.to_seconds(),
-                'Retry': retry_config,
-                'Catch': catch_config,
+                'Retry': [retry_config],
+                'Catch': [catch_config],
             }
             if index + 1 < len(INGESTION_TASKS):
                 state['Next'] = INGESTION_TASKS[index + 1]
@@ -191,7 +191,7 @@ class StepFunctionsStack(Stack):
                 'MessageBody.$': '$',
             },
             'TimeoutSeconds': dlq_timeout.to_seconds(),
-            'Retry': retry_config,
+            'Retry': [retry_config],
             'End': True,
         }
 

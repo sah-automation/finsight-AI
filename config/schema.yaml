@@ -295,33 +295,6 @@ security:
   max_context_tokens: 100000
 
 # ============================================================
-# Lambda Function Configuration
-# ============================================================
-lambda:
-  api:
-    memory_mb: 1024
-    timeout_seconds: 30
-  gateway:
-    memory_mb: 512
-    timeout_seconds: 900
-  ingestion:
-    memory_mb: 1024
-    timeout_seconds: 300
-  ingestion_starter:
-    memory_mb: 256
-    timeout_seconds: 30
-  step_functions:
-    task_timeout_seconds: 300
-    dlq_timeout_seconds: 60
-    max_attempts: 3
-    interval_seconds: 2
-    backoff_rate: 2.0
-  sqs_trigger:
-    batch_size: 1
-    max_batching_window_seconds: 0
-    retry_attempts: 3
-
-# ============================================================
 # Phase 1
 # ============================================================
 ingestion:

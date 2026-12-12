@@ -61,6 +61,7 @@ class LambdaStackBase(Stack):
         vpc: object = None,
         data: object = None,
         messaging: object = None,
+        auth: object = None,
         observability: object = None,
         **kwargs: object,
     ) -> None:
@@ -81,6 +82,7 @@ class LambdaStackBase(Stack):
         self._vpc = vpc
         self._data = data
         self._messaging = messaging
+        self._auth = auth
 
         # Common environment variables for all Lambda functions
         self.common_environment = self._build_common_environment()
@@ -153,6 +155,14 @@ class LambdaStackBase(Stack):
                 self._messaging, 'reports', lambda q: q.queue_url
             )
             environment['DLQ_URL'] = _resolve(self._messaging, 'dlq', lambda q: q.queue_url)
+
+        if self._auth is not None:
+            environment['COGNITO_USER_POOL_ID'] = _resolve(
+                self._auth, 'user_pool', lambda p: p.user_pool_id
+            )
+            environment['COGNITO_CLIENT_ID'] = _resolve(
+                self._auth, 'user_pool_client', lambda c: c.user_pool_client_id
+            )
 
         return environment
 

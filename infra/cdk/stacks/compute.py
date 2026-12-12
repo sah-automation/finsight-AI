@@ -50,6 +50,7 @@ class ComputeStack(LambdaStackBase):
             vpc=vpc,
             data=data,
             messaging=messaging,
+            auth=auth,
             observability=observability,
             **kwargs,
         )
