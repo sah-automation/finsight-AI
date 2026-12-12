@@ -54,6 +54,11 @@ _TOKEN_METRIC_KEYS: frozenset[str] = frozenset(
     }
 )
 
+# Aggregate counters that are safe to keep even though their names contain
+# sensitive substrings: they are integers, never content. Step spans report
+# how many chunks a step handled, not the chunks themselves (ADR-0007).
+_AGGREGATE_COUNT_KEYS: frozenset[str] = frozenset({'chunk_count'})
+
 _PII_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'),
     re.compile(r'\b\d{3}-\d{2}-\d{4}\b'),
@@ -122,7 +127,7 @@ def _sanitize_attribute(key: Any, value: Any) -> tuple[bool, Any]:
     # Allow-list LLM token-count and latency metrics. Their names contain
     # substrings ("token", "prompt") that would otherwise trip the
     # sensitive-name blocklist, but the values are aggregates, not content.
-    if lowered in _TOKEN_METRIC_KEYS:
+    if lowered in _TOKEN_METRIC_KEYS or lowered in _AGGREGATE_COUNT_KEYS:
         if isinstance(value, Mapping):
             return True, _sanitize_mapping(value)
         return True, value

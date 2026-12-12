@@ -89,6 +89,7 @@ class MetricStep(PipelineStepWorker):
         app: Any = None,
         context: Any = None,
         delta_tracking: Any = None,
+        tracing: Any = None,
     ) -> None:
         def _pick(mapping: dict[str, Any]) -> Any:
             for value in mapping.values():
@@ -156,6 +157,7 @@ class MetricStep(PipelineStepWorker):
             if object_storage is not None
             else (storage if storage is not None else s3),
             page_router_enabled=page_router_enabled,
+            tracing=tracing,
             step_name='metric',
             **({'delta_tracking': delta_tracking} if delta_tracking is not None else {}),
         )

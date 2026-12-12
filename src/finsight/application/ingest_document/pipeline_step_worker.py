@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
+from finsight.application._step_span import run_traced_step
 from finsight.core.errors import (
     DatabaseError,
     DocumentVersionNotFoundError,
@@ -171,6 +172,35 @@ def _config_answer_cache(config: Any) -> bool:
     return True
 
 
+# Content-free step signals the step results already expose; text, chunks and
+# vectors stay out of spans (ADR-0005). The tracing adapter fills the rest of
+# the ADR-0007 standard set.
+_STEP_SPAN_ATTRIBUTE_KEYS: dict[str, tuple[str, ...]] = {
+    'read': ('branch', 'delta_tracking'),
+    'delta': ('branch', 'delta_branch'),
+    'chunk': ('chunk_count', 'changed_count', 'removed_count', 'unchanged_count'),
+    'embed': ('embedded_count',),
+    'save': (
+        'chunk_count',
+        'vector_count',
+        'metric_count',
+        'kpi_count',
+        'table_count',
+        'removed_count',
+        'cache_cleared',
+        'change_event_published',
+        'kpi_recomputed_published',
+    ),
+    'cascade': ('cache_cleared', 'affected_count'),
+}
+
+# Collections that stay on the step result; only their size reaches the span.
+_STEP_SPAN_DERIVED_COUNTS: dict[str, tuple[tuple[str, str], ...]] = {
+    'read': (('metric_count', 'metrics'),),
+    'delta': (('page_count', 'page_hashes'),),
+}
+
+
 _READER_DATA_FIELDS: tuple[str, ...] = (
     'reader_result',
     'metrics',
@@ -314,6 +344,17 @@ class PipelineStepWorker:
         self.config = _first(
             kwargs, 'config', 'settings', 'configuration', 'app_config', default=None
         )
+        # Tracing is a cross-cutting dependency: each step emits one completion
+        # span with duration and outcome (ADR-0007, #499).
+        self._tracing = _first(
+            kwargs,
+            'tracing',
+            'tracer',
+            'tracing_port',
+            'span_tracer',
+            'span_tracing',
+            default=None,
+        )
         # Allow selecting a named step explicitly through construction so each step
         # can be exercised independently without a dedicated subclass.
         _step_name_override = _first(kwargs, 'step_name', 'step', default=None)
@@ -395,6 +436,8 @@ class PipelineStepWorker:
                     self.config = getattr(c, 'config', self.config)
                 if self.job_repository is None:
                     self.job_repository = getattr(c, 'job_repository', self.job_repository)
+                if self._tracing is None:
+                    self._tracing = getattr(c, 'tracing', None)
 
         # page router enabled
         self.state_store = _first(
@@ -769,7 +812,68 @@ class PipelineStepWorker:
         # de-dupe too noisy? keep list for extraction evidence
         return metrics
 
+    def _span_company_id(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
+        """Best-effort company id for the step span.
+
+        Resolved from the request envelope before the step runs, so a failing
+        step still records a span against the right company.
+        """
+        sources: list[Any] = []
+        if args:
+            first = args[0]
+            if isinstance(first, dict) or not isinstance(first, (str, bytes)):
+                sources.append(first)
+        sources.append(kwargs)
+        for source in sources:
+            value = _first(source, 'company_id', 'company', 'tenant_id', default=None)
+            if value is not None:
+                return _coerce_company(value)
+        return None
+
     async def _handle_request(self, *args: Any, **kwargs: Any) -> Any:
+        """Run one ingestion step and emit its completion span (ADR-0007, #499)."""
+        company_id = self._span_company_id(args, kwargs)
+        step_name = str(getattr(self, 'step_name', None) or 'step')
+        return await run_traced_step(
+            self._tracing,
+            company_id,
+            step_name,
+            lambda: self._execute_request(*args, **kwargs),
+            attributes=self._step_span_attributes,
+        )
+
+    def _step_span_attributes(self, result: Any) -> dict[str, object]:
+        """Content-free signals the step result already exposes (ADR-0007)."""
+        if not isinstance(result, dict):
+            return {}
+        step = str(getattr(self, 'step_name', None) or '')
+        attributes: dict[str, object] = {}
+        for name in _STEP_SPAN_ATTRIBUTE_KEYS.get(step, ()):
+            value = result.get(name)
+            if isinstance(value, (bool, int, float, str)):
+                attributes[name] = value
+        for name, source in _STEP_SPAN_DERIVED_COUNTS.get(step, ()):
+            value = result.get(source)
+            if isinstance(value, (list, tuple)):
+                attributes[name] = len(value)
+        if step == 'embed':
+            model_name = self._embedding_model_name()
+            if model_name is not None:
+                attributes['model_name'] = model_name
+        return attributes
+
+    def _embedding_model_name(self) -> str | None:
+        """Embedding model identifier for the embed span; never document content."""
+        embedder = getattr(self, 'embedding', None)
+        llm = getattr(getattr(self, 'config', None), 'llm', None)
+        for owner in (embedder, getattr(llm, 'embedding_model', None)):
+            for name in ('model_id', 'model_name', 'model'):
+                value = getattr(owner, name, None)
+                if isinstance(value, str) and value:
+                    return value
+        return None
+
+    async def _execute_request(self, *args: Any, **kwargs: Any) -> Any:
         # resolve event/request
         request = None
         extra: dict[str, Any] = {}

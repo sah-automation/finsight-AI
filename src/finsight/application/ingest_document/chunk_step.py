@@ -76,6 +76,7 @@ class ChunkStep(ChunkStepOperations, PipelineStepWorker):
         context_store: Any = None,
         step_state_store: Any = None,
         delta_tracking: Any = None,
+        tracing: Any = None,
     ) -> None:
         super().__init__(
             reader=reader
@@ -103,6 +104,7 @@ class ChunkStep(ChunkStepOperations, PipelineStepWorker):
             if object_storage is not None
             else (storage if storage is not None else s3),
             page_router_enabled=page_router_enabled,
+            tracing=tracing,
             step_name='chunk',
             **({'delta_tracking': delta_tracking} if delta_tracking is not None else {}),
         )

@@ -110,6 +110,14 @@ def _existing(kwargs: dict[str, Any], *keys: str) -> Any:
     return None
 
 
+def _resolve_tracing(kwargs: dict[str, Any], container: Any = None) -> Any:
+    """Tracing dependency: explicit arguments first, then the container's."""
+    tracing = _existing(kwargs, *_TRACING_KEYS)
+    if tracing is None and container is not None:
+        tracing = getattr(container, 'tracing', None)
+    return tracing
+
+
 def build_company_repository(*args: Any, **kwargs: Any) -> Any:
     provided = _existing(
         kwargs,
@@ -868,6 +876,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             'metric_repository',
             'kpi_repository',
             'kpi_computation_service',
+            *_TRACING_KEYS,
         }
     }
     scan_worker = provided_deps.get('scan_worker') or build_scan_worker(
@@ -926,6 +935,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         virus_scanner=virus_scanner,
         object_storage=object_storage,
         scan_worker=scan_worker,
+        tracing=tracing,
         **_worker_extra,
     )
 
@@ -2977,6 +2987,7 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
             'delta_tracking',
             'virus_scan_enabled',
             'scan_worker',
+            *_TRACING_KEYS,
         }
     }
     container = None
@@ -2985,6 +2996,10 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
         if c is not None:
             container = c
             break
+
+    # Tracing is a cross-cutting dependency: every ingestion step emits one
+    # completion span with duration and outcome (ADR-0007, #499).
+    tracing = _resolve_tracing(kwargs, container)
 
     reader_registry = kwargs.get('reader_registry')
     if not isinstance(reader_registry, dict):
@@ -3159,6 +3174,7 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
         virus_scanner=virus_scanner,
         object_storage=object_storage,
         delta_tracking=delta_tracking,
+        tracing=tracing,
         **factory_extra,
     )
 
@@ -3229,6 +3245,7 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
             object_storage=object_storage,
             delta_tracking=delta_tracking,
             state_store=state_store,
+            tracing=tracing,
             container=container,
             pipeline_worker_set=mapping,
             workers=None,
@@ -3521,9 +3538,7 @@ def _build_reprocess_use_case_impl(*args: Any, **kwargs: Any) -> Any:
     if unit_of_work is None:
         unit_of_work = _from_container('unit_of_work')
 
-    tracing = _existing(kwargs, *_TRACING_KEYS)
-    if tracing is None:
-        tracing = _from_container('tracing')
+    tracing = _resolve_tracing(kwargs, container)
 
     from finsight.application.reprocess import Reprocess
 

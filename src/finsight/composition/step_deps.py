@@ -19,6 +19,7 @@ class StepDeps:
 STEP_SPECS: dict[str, StepDeps] = {
     'read': StepDeps(
         known={
+            'tracing',
             'reader',
             'document_reader',
             'primary_reader',
@@ -45,6 +46,7 @@ STEP_SPECS: dict[str, StepDeps] = {
     ),
     'delta': StepDeps(
         known={
+            'tracing',
             'reader',
             'document_reader',
             'primary_reader',
@@ -71,6 +73,7 @@ STEP_SPECS: dict[str, StepDeps] = {
     ),
     'chunk': StepDeps(
         known={
+            'tracing',
             'reader',
             'document_reader',
             'primary_reader',
@@ -101,6 +104,7 @@ STEP_SPECS: dict[str, StepDeps] = {
     ),
     'embed': StepDeps(
         known={
+            'tracing',
             'embedding',
             'embedding_adapter',
             'embedder',
@@ -132,6 +136,7 @@ STEP_SPECS: dict[str, StepDeps] = {
     ),
     'save': StepDeps(
         known={
+            'tracing',
             'document_repository',
             'document_repo',
             'documents',
@@ -196,6 +201,7 @@ STEP_SPECS: dict[str, StepDeps] = {
     ),
     'cascade': StepDeps(
         known={
+            'tracing',
             'document_repository',
             'document_repo',
             'documents',
@@ -231,6 +237,7 @@ STEP_SPECS: dict[str, StepDeps] = {
     ),
     'cache': StepDeps(
         known={
+            'tracing',
             'answer_cache',
             'cache',
             'answer_cache_port',
@@ -254,6 +261,7 @@ STEP_SPECS: dict[str, StepDeps] = {
     ),
     'metric': StepDeps(
         known={
+            'tracing',
             'metric_repository',
             'metrics',
             'metrics_repository',
@@ -292,6 +300,7 @@ STEP_SPECS: dict[str, StepDeps] = {
     ),
     'delta_tracking_check': StepDeps(
         known={
+            'tracing',
             'config',
             'settings',
             'configuration',
@@ -308,6 +317,7 @@ STEP_SPECS: dict[str, StepDeps] = {
     ),
     'processing': StepDeps(
         known={
+            'tracing',
             'document_repository',
             'document_repo',
             'documents',

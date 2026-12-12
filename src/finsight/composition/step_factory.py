@@ -35,6 +35,7 @@ class StepFactory:
         virus_scanner: Any = None,
         object_storage: Any = None,
         delta_tracking: bool = True,
+        tracing: Any = None,
         **extra: Any,
     ) -> None:
         self._common = dict(
@@ -60,6 +61,7 @@ class StepFactory:
             virus_scanner=virus_scanner,
             object_storage=object_storage,
             delta_tracking=delta_tracking,
+            tracing=tracing,
             **extra,
         )
 

@@ -625,10 +625,10 @@ OVERSIZED_PRIVATE_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
         'owner': 'application',
         'removal_condition': 'Split the helper once a focused seam is extracted.',
     },
-    'application/ingest_document/pipeline_step_worker.py::_handle_request': {
-        'reason': 'Private helper exceeds the 60-line ratchet; pending refactor.',
+    'application/ingest_document/pipeline_step_worker.py::_execute_request': {
+        'reason': 'Pre-existing ingestion dispatch body; renamed only so tracing can wrap it.',
         'owner': 'application',
-        'removal_condition': 'Split the helper once a focused seam is extracted.',
+        'removal_condition': 'Split dispatch into per-step handlers once each branch is tested.',
     },
     'application/ingest_document/pipeline_step_worker.py::_run_step': {
         'reason': 'Private helper exceeds the 60-line ratchet; pending refactor.',
