@@ -87,6 +87,7 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
   void permissions;
   const [users, setUsers] = useState<UserRow[]>([]);
   const [seatLimit, setSeatLimit] = useState<number | null>(null);
+  const [seatUsage, setSeatUsage] = useState<number | null>(null);
   const [roleLimits, setRoleLimits] = useState<Record<string, number>>({});
   const [roleChangeSeconds, setRoleChangeSeconds] = useState(60);
   const [loading, setLoading] = useState(true);
@@ -142,11 +143,13 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
     if (list) {
       setUsers(list.items);
       setSeatLimit(list.seat_limit);
+      setSeatUsage(list.seat_usage);
       setRoleLimits(list.role_limits);
       setRoleChangeSeconds(list.role_change_propagation_seconds ?? 60);
       setActionError(null);
     } else {
       setUsers([]);
+      setSeatUsage(null);
       setActionError(messages.results.temporarilyUnavailable);
     }
   }, []);
@@ -377,7 +380,10 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
   );
 
   const currentUserId = users.find((u) => u.is_current_user)?.user_id ?? '';
-  const seatFull = seatLimit !== null && users.length >= seatLimit;
+  // The API owns the seat count: the list it returns and the limit it enforces
+  // must agree, so never re-derive usage from the rows this pane happens to hold.
+  const usage = seatUsage ?? users.length;
+  const seatFull = seatLimit !== null && usage >= seatLimit;
   const roleCount = (role: string) => users.filter((u) => u.role === role).length;
 
   if (loading) {
@@ -395,7 +401,7 @@ export function PaneUsers({ user, permissions }: PaneUsersProps) {
         <div>
           <h2>{messages.settings.users.title}</h2>
           <p className="d">
-            {users.length}
+            {usage}
             {seatLimit !== null ? ` of ${seatLimit} users` : ' users'}
             {seatFull && <span>{messages.settings.users.maxReached}</span>}
           </p>
