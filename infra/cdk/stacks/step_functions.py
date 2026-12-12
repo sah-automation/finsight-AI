@@ -20,7 +20,7 @@ from aws_cdk import aws_sqs as sqs
 from aws_cdk import aws_stepfunctions as sfn
 from constructs import Construct
 
-from stacks.env_config import load_env_config
+from stacks.env_config import StepFunctionsSizing, load_lambda_sizing
 
 # One task per named ingestion step. Order matches the ingestion pipeline.
 INGESTION_TASKS: tuple[str, ...] = (
@@ -35,18 +35,12 @@ INGESTION_TASKS: tuple[str, ...] = (
 )
 
 
-def _load_sfn_config(env_name: str) -> dict[str, Any]:
-    """Load Step Functions configuration from environment config."""
-    env_config = load_env_config(env_name)
-    return env_config.get('lambda', {}).get('step_functions', {})
-
-
-def _get_retry_options(config: dict[str, Any]) -> dict[str, Any]:
+def _get_retry_options(sizing: StepFunctionsSizing) -> dict[str, Any]:
     return {
         'errors': ['States.ALL'],
-        'max_attempts': config.get('max_attempts', 3),
-        'interval': Duration.seconds(config.get('interval_seconds', 2)),
-        'backoff_rate': config.get('backoff_rate', 2.0),
+        'max_attempts': sizing.max_attempts,
+        'interval': Duration.seconds(sizing.interval_seconds),
+        'backoff_rate': sizing.backoff_rate,
     }
 
 
@@ -71,9 +65,9 @@ class StepFunctionsStack(Stack):
         self.env_name = env_name
         self.ingestion_functions = ingestion_functions or {}
 
-        sfn_config = _load_sfn_config(env_name)
-        task_timeout = Duration.seconds(sfn_config.get('task_timeout_seconds', 300))
-        dlq_timeout = Duration.seconds(sfn_config.get('dlq_timeout_seconds', 60))
+        sfn_config = load_lambda_sizing(env_name).step_functions
+        task_timeout = Duration.seconds(sfn_config.task_timeout_seconds)
+        dlq_timeout = Duration.seconds(sfn_config.dlq_timeout_seconds)
         retry_options = _get_retry_options(sfn_config)
 
         # Prefer an injected messaging stack's DLQ; otherwise create one so the

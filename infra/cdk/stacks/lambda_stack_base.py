@@ -18,13 +18,7 @@ from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_s3 as s3
 from constructs import Construct
 
-from stacks.env_config import load_billing_export_bucket, load_env_config
-
-
-def _load_lambda_config(env_name: str) -> dict[str, Any]:
-    """Load lambda configuration for the given environment."""
-    env_config = load_env_config(env_name)
-    return env_config.get('lambda', {})
+from stacks.env_config import load_billing_export_bucket, load_env_config, load_lambda_sizing
 
 
 def _app_environment(env_name: str) -> str:
@@ -69,7 +63,7 @@ class LambdaStackBase(Stack):
 
         self.env_name = env_name
         self.observability = observability
-        self._lambda_config = _load_lambda_config(env_name)
+        self._lambda_sizing = load_lambda_sizing(env_name)
 
         # Basic execution role. Least privilege is tightened by subclasses.
         self.execution_role = iam.Role(
@@ -308,12 +302,13 @@ class LambdaStackBase(Stack):
         )
 
     def _get_lambda_defaults(self, config_key: str | None) -> dict[str, int]:
-        """Get default memory and timeout for a Lambda function type."""
-        if config_key and config_key in self._lambda_config:
-            cfg = self._lambda_config[config_key]
-            return {
-                'memory_mb': cfg.get('memory_mb', 1024),
-                'timeout_seconds': cfg.get('timeout_seconds', 300),
-            }
-        # Fallback defaults
-        return {'memory_mb': 1024, 'timeout_seconds': 300}
+        """Return the configured memory and timeout for a Lambda function type."""
+        if config_key is None:
+            raise ValueError('config_key is required; Lambda sizing comes from env config')
+        sizing = getattr(self._lambda_sizing, config_key, None)
+        if sizing is None:
+            raise ValueError(
+                f'No Lambda sizing configured for {config_key!r}; '
+                f'add it under lambda.{config_key} in envs.yaml'
+            )
+        return {'memory_mb': sizing.memory_mb, 'timeout_seconds': sizing.timeout_seconds}

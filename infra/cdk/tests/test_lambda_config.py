@@ -8,11 +8,13 @@ The compute and ingestion stacks read ``lambda.*`` from
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
-from stacks.env_config import load_env_config
+from stacks.env_config import LambdaSizingConfig, load_env_config, load_lambda_sizing
 
 ENVIRONMENTS = ('dev', 'staging', 'prod')
 
@@ -24,30 +26,64 @@ FUNCTION_SECTIONS = (
 )
 
 
-def _lambda_config(env_name: str) -> dict[str, Any]:
-    config = load_env_config(env_name)
-    assert 'lambda' in config, f'{env_name} is missing the lambda sizing section'
-    return config['lambda']
+def _sizing(env_name: str) -> LambdaSizingConfig:
+    return load_lambda_sizing(env_name)
+
+
+def _dev_config() -> dict[str, Any]:
+    return copy.deepcopy(load_env_config('dev'))
 
 
 def test_every_environment_configures_lambda_sizing() -> None:
     for env_name in ENVIRONMENTS:
-        lambda_config = _lambda_config(env_name)
+        sizing = _sizing(env_name)
 
         for section in FUNCTION_SECTIONS:
-            assert section in lambda_config, f'{env_name} is missing lambda.{section}'
-            assert lambda_config[section]['memory_mb'] > 0
-            assert lambda_config[section]['timeout_seconds'] > 0
+            function = getattr(sizing, section)
+            assert function.memory_mb > 0
+            assert function.timeout_seconds > 0
 
-        assert lambda_config['step_functions']['task_timeout_seconds'] > 0
-        assert lambda_config['step_functions']['dlq_timeout_seconds'] > 0
-        assert lambda_config['step_functions']['max_attempts'] >= 1
-        assert lambda_config['step_functions']['interval_seconds'] > 0
-        assert lambda_config['step_functions']['backoff_rate'] >= 1
+        assert sizing.step_functions.task_timeout_seconds > 0
+        assert sizing.step_functions.dlq_timeout_seconds > 0
+        assert sizing.step_functions.max_attempts >= 1
+        assert sizing.step_functions.interval_seconds > 0
+        assert sizing.step_functions.backoff_rate >= 1
 
-        sqs_trigger = lambda_config['sqs_trigger']
-        assert sqs_trigger['batch_size'] >= 1
-        assert sqs_trigger['max_batching_window_seconds'] >= 0
+        assert sizing.sqs_trigger.batch_size >= 1
+        assert sizing.sqs_trigger.max_batching_window_seconds >= 0
+        assert sizing.sqs_trigger.retry_attempts >= 0
+
+
+def test_missing_lambda_section_fails_loudly() -> None:
+    config = _dev_config()
+    config.pop('lambda')
+
+    with pytest.raises(ValueError, match='missing a lambda sizing section'):
+        load_lambda_sizing('dev', config=config)
+
+
+def test_unknown_lambda_key_fails_loudly() -> None:
+    config = _dev_config()
+    config['lambda']['api']['memory_mb_typo'] = 1024
+
+    with pytest.raises(ValueError, match='unknown key'):
+        load_lambda_sizing('dev', config=config)
+
+
+def test_missing_function_section_fails_loudly() -> None:
+    config = _dev_config()
+    config['lambda'].pop('gateway')
+
+    with pytest.raises(ValueError, match='missing key'):
+        load_lambda_sizing('dev', config=config)
+
+
+def test_non_positive_memory_fails_loudly() -> None:
+    config = _dev_config()
+    config['lambda']['api']['memory_mb'] = 0
+
+    with pytest.raises(ValueError, match='must be >= 1'):
+        load_lambda_sizing('dev', config=config)
 
 
 def test_application_schema_does_not_declare_the_cdk_lambda_section() -> None:

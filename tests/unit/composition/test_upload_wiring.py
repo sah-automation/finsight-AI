@@ -36,7 +36,7 @@ def test_upload_use_case_receives_the_disabled_tracer_when_switched_off() -> Non
     assert isinstance(use_case._tracing, DisabledTracer)
 
 
-def test_upload_use_case_overrides_a_caller_supplied_tracing_alias() -> None:
+def test_upload_use_case_receives_a_caller_supplied_tracer() -> None:
     injected = build_tracing(config=load_config('test'))
     container = build_container(config=load_config('test'), tracing=injected)
     use_case = _application_use_case(container)

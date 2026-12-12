@@ -186,11 +186,8 @@ def handler(event, context):
             },
         )
 
-        # Get SQS trigger config from lambda config
-        sqs_trigger_config = self._lambda_config.get('sqs_trigger', {})
-        batch_size = sqs_trigger_config.get('batch_size', 1)
-        max_batching_window_seconds = sqs_trigger_config.get('max_batching_window_seconds', 0)
-        retry_attempts = sqs_trigger_config.get('retry_attempts', 3)
+        # Get SQS trigger config from the typed lambda sizing section
+        sqs_trigger = self._lambda_sizing.sqs_trigger
 
         # Create event source mapping from SQS to the starter Lambda
         lambda_.EventSourceMapping(
@@ -198,7 +195,7 @@ def handler(event, context):
             f'IngestionSqsTrigger{self.env_name}',
             event_source_arn=ingestion_queue.queue_arn,
             target=starter_fn,
-            batch_size=batch_size,
-            max_batching_window=Duration.seconds(max_batching_window_seconds),
-            retry_attempts=retry_attempts,
+            batch_size=sqs_trigger.batch_size,
+            max_batching_window=Duration.seconds(sqs_trigger.max_batching_window_seconds),
+            retry_attempts=sqs_trigger.retry_attempts,
         )

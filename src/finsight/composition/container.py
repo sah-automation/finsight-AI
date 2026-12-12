@@ -46,6 +46,14 @@ _CONTAINER_KEYS = (
     'context',
 )
 
+_TRACING_KEYS = (
+    'tracing',
+    'tracer',
+    'tracing_port',
+    'span_tracer',
+    'span_tracing',
+)
+
 
 def _resolve_from(kwargs: dict[str, Any], keys: tuple[str, ...]) -> Any:
     for key in keys:
@@ -734,7 +742,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
     )
     tracing = (
         provided_deps.get('tracing')
-        or _existing(kwargs, 'tracing', 'tracer', 'tracing_port', 'span_tracer', 'span_tracing')
+        or _existing(kwargs, *_TRACING_KEYS)
         or build_tracing(config=config, **_extra)
     )
     onboarding_use_case = provided_deps.get('onboarding_use_case') or build_onboarding_use_case(
@@ -757,11 +765,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
                 'usage_metering',
                 'cognito_user_provisioning',
                 'cognito_user_provisioning_adapter',
-                'tracing',
-                'tracer',
-                'tracing_port',
-                'span_tracer',
-                'span_tracing',
+                *_TRACING_KEYS,
             }
         },
     )
@@ -1087,11 +1091,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
                 'document_repository',
                 'document_repo',
                 'documents',
-                'tracing',
-                'tracer',
-                'tracing_port',
-                'span_tracer',
-                'span_tracing',
+                *_TRACING_KEYS,
             }
         }
         upload_use_case = build_upload_use_case(
@@ -1146,7 +1146,6 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
                     'change_event_publisher',
                     'company_repository',
                     'unit_of_work',
-                    'tracing',
                     'cache',
                     'chunks',
                     'documents',
@@ -1156,10 +1155,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
                     'uow',
                     'transaction',
                     'tx',
-                    'tracer',
-                    'tracing_port',
-                    'span_tracer',
-                    'span_tracing',
+                    *_TRACING_KEYS,
                 }
             },
         )
@@ -2125,11 +2121,7 @@ def _build_tracing_impl(*args: Any, **kwargs: Any) -> Any:
     """Build the tracing adapter."""
     provided = _existing(
         kwargs,
-        'tracing',
-        'tracer',
-        'tracing_port',
-        'span_tracer',
-        'span_tracing',
+        *_TRACING_KEYS,
     )
     if provided is not None:
         return provided
@@ -2141,11 +2133,7 @@ def _build_tracing_impl(*args: Any, **kwargs: Any) -> Any:
         and k not in _CONFIG_KEYS
         and k
         not in {
-            'tracing',
-            'tracer',
-            'tracing_port',
-            'span_tracer',
-            'span_tracing',
+            *_TRACING_KEYS,
         }
     }
     switches = None
@@ -3533,7 +3521,7 @@ def _build_reprocess_use_case_impl(*args: Any, **kwargs: Any) -> Any:
     if unit_of_work is None:
         unit_of_work = _from_container('unit_of_work')
 
-    tracing = _existing(kwargs, 'tracing', 'tracer', 'tracing_port', 'span_tracer', 'span_tracing')
+    tracing = _existing(kwargs, *_TRACING_KEYS)
     if tracing is None:
         tracing = _from_container('tracing')
 
@@ -3587,11 +3575,7 @@ def _build_reprocess_use_case_impl(*args: Any, **kwargs: Any) -> Any:
                 'uow',
                 'transaction',
                 'tx',
-                'tracing',
-                'tracer',
-                'tracing_port',
-                'span_tracer',
-                'span_tracing',
+                *_TRACING_KEYS,
                 'reprocess_use_case',
                 'reprocess',
                 'use_case',
