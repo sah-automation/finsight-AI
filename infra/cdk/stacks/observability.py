@@ -26,6 +26,13 @@ __all__ = [
     'ObservabilityStack',
 ]
 
+# Deterministic log group name patterns (issue #497).
+# The API Lambda writes structured span JSON records to its default log group.
+_API_LOG_GROUP_PATTERN = '/aws/lambda/finsight-{env}-api'
+# The custom Observability log group is reserved for future SigV4-signed OTLP
+# export via ADOT layer (issue #501). Not used by current metric filters.
+_OBSERVABILITY_LOG_GROUP_PATTERN = '/aws/lambda/finsight-{env}'
+
 # The five degradation signals requiring operator visibility. Names match the
 # structured fields already emitted by tracing/metering and the alert switches
 # in ``config/*.yaml``.
@@ -132,12 +139,23 @@ class ObservabilityStack(Stack):
         self.env_name = env_name
         retention = RemovalPolicy.RETAIN if env_name == 'prod' else RemovalPolicy.DESTROY
 
+        # Custom Observability log group — reserved for future SigV4-signed OTLP
+        # export via ADOT layer (issue #501). Not used by current metric filters.
         self.log_group = logs.LogGroup(
             self,
             f'AppLogGroup{env_name}',
-            log_group_name=f'/aws/lambda/finsight-{env_name}',
+            log_group_name=_OBSERVABILITY_LOG_GROUP_PATTERN.format(env=env_name),
             retention=logs.RetentionDays.ONE_MONTH,
             removal_policy=retention,
+        )
+
+        # The API Lambda's log group — deterministic name based on function name.
+        # This is where structured span JSON records ("tracing span emitted")
+        # actually land today. All metric filters and the dashboard query this group.
+        self.api_log_group = logs.LogGroup.from_log_group_name(
+            self,
+            f'ApiLogGroup{env_name}',
+            log_group_name=_API_LOG_GROUP_PATTERN.format(env=env_name),
         )
 
         # Log stream the API Lambda writes OTLP spans to. CloudWatch Logs OTLP
@@ -153,178 +171,106 @@ class ObservabilityStack(Stack):
         self.metric_filters: dict[str, logs.MetricFilter] = {}
         self.alarms: dict[str, cloudwatch.Alarm] = {}
 
-        # 1. Fallback model 3 was used.
-        self.metric_filters['fallback_model_3_used'] = logs.MetricFilter(
-            self,
-            'FallbackModel3UsedMetricFilter',
-            log_group=self.log_group,
-            filter_pattern=logs.FilterPattern.literal(
-                '{ ($.fallback_3_used = true) || ($.span.attributes.fallback_3_used = true) }'
+        # Define metric filter configurations:
+        # (key, construct_id, filter_pattern, metric_name, metric_value, alarm_statistic)
+        filter_specs = [
+            (
+                'fallback_model_3_used',
+                'FallbackModel3UsedMetricFilter',
+                ('{ ($.fallback_3_used = true) || ($.span.attributes.fallback_3_used = true) }'),
+                'fallback_model_3_used',
+                '1',
+                'Sum',
             ),
-            metric_name='fallback_model_3_used',
-            metric_namespace=namespace,
-            metric_value='1',
-        )
-        self.alarms['fallback_model_3_used'] = cloudwatch.Alarm(
-            self,
-            'FallbackModel3UsedAlarm',
-            alarm_name=f'finsight-{env_name}-fallback-model-3-used',
-            metric=cloudwatch.Metric(
-                namespace=namespace,
-                metric_name='fallback_model_3_used',
-                statistic='Sum',
-                period=period,
+            (
+                'reranker_down',
+                'RerankerDownMetricFilter',
+                (
+                    '{ ($.reranker_down = true) || ($.alert = "reranker_down") || '
+                    '($.span.attributes.reranker_down = true) || '
+                    '($.span.attributes.alert = "reranker_down") }'
+                ),
+                'reranker_down',
+                '1',
+                'Sum',
             ),
-            threshold=float(thresholds['fallback_model_3_used']),
-            evaluation_periods=1,
-            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
-        )
+            (
+                'embedding_retries_exceeded',
+                'EmbeddingRetriesExceededMetricFilter',
+                ('{ ($.embedding_retries >= 1) || ($.span.attributes.embedding_retries >= 1) }'),
+                'embedding_retries_exceeded',
+                '$.embedding_retries',
+                'Sum',
+            ),
+            (
+                'job_in_retry_list',
+                'JobInRetryListMetricFilter',
+                (
+                    '{ ($.job_in_retry_list = true) || '
+                    '($.span.attributes.job_in_retry_list = true) }'
+                ),
+                'job_in_retry_list',
+                '1',
+                'Sum',
+            ),
+            (
+                'role_cache_stale_seconds',
+                'RoleCacheStaleMetricFilter',
+                (
+                    '{ ($.role_cache_stale_seconds >= 1) || '
+                    '($.span.attributes.role_cache_stale_seconds >= 1) }'
+                ),
+                'role_cache_stale_seconds',
+                '$.role_cache_stale_seconds',
+                'Maximum',
+            ),
+            (
+                'dashboard_latency_ms',
+                'DashboardLatencyMetricFilter',
+                (
+                    '{ ($.span.name = "http_request") && '
+                    '(( $.span.attributes.route = "/kpis" ) || '
+                    '( $.span.attributes.route = "/charts/*" ) || '
+                    '( $.span.attributes.route = "/dashboard/*" )) }'
+                ),
+                'dashboard_latency_ms',
+                '$.span.attributes.duration',
+                'Maximum',
+            ),
+        ]
 
-        # 2. Reranker fell back to search order (reranker down).
-        self.metric_filters['reranker_down'] = logs.MetricFilter(
-            self,
-            'RerankerDownMetricFilter',
-            log_group=self.log_group,
-            filter_pattern=logs.FilterPattern.literal(
-                '{ ($.reranker_down = true) || ($.alert = "reranker_down") || ($.span.attributes.reranker_down = true) || ($.span.attributes.alert = "reranker_down") }'  # noqa: E501
-            ),
-            metric_name='reranker_down',
-            metric_namespace=namespace,
-            metric_value='1',
-        )
-        self.alarms['reranker_down'] = cloudwatch.Alarm(
-            self,
-            'RerankerDownAlarm',
-            alarm_name=f'finsight-{env_name}-reranker-down',
-            metric=cloudwatch.Metric(
-                namespace=namespace,
-                metric_name='reranker_down',
-                statistic='Sum',
-                period=period,
-            ),
-            threshold=float(thresholds['reranker_down']),
-            evaluation_periods=1,
-            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
-        )
+        for key, cid, pattern, metric_name, metric_value, statistic in filter_specs:
+            self.metric_filters[key] = self._create_metric_filter(
+                cid, pattern, metric_name, metric_value, namespace
+            )
+            alarm_kwargs = {
+                'alarm_name': f'finsight-{env_name}-{key.replace("_", "-")}',
+                'metric': cloudwatch.Metric(
+                    namespace=namespace,
+                    metric_name=metric_name,
+                    statistic=statistic,
+                    period=period
+                    if key != 'dashboard_latency_ms'
+                    else Duration.seconds(thresholds['dashboard_latency_period_seconds']),
+                ),
+                'threshold': float(thresholds[key]),
+                'evaluation_periods': 1,
+                'treat_missing_data': cloudwatch.TreatMissingData.NOT_BREACHING,
+            }
+            if key == 'dashboard_latency_ms':
+                alarm_kwargs['comparison_operator'] = (
+                    cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD
+                )
+            else:
+                alarm_kwargs['comparison_operator'] = (
+                    cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD
+                )
 
-        # 3. Embedding retries exceeded the configured bound.
-        self.metric_filters['embedding_retries_exceeded'] = logs.MetricFilter(
-            self,
-            'EmbeddingRetriesExceededMetricFilter',
-            log_group=self.log_group,
-            filter_pattern=logs.FilterPattern.literal(
-                '{ ($.embedding_retries >= 1) || ($.span.attributes.embedding_retries >= 1) }'
-            ),
-            metric_name='embedding_retries_exceeded',
-            metric_namespace=namespace,
-            metric_value='$.embedding_retries',
-        )
-        self.alarms['embedding_retries_exceeded'] = cloudwatch.Alarm(
-            self,
-            'EmbeddingRetriesExceededAlarm',
-            alarm_name=f'finsight-{env_name}-embedding-retries-exceeded',
-            metric=cloudwatch.Metric(
-                namespace=namespace,
-                metric_name='embedding_retries_exceeded',
-                statistic='Sum',
-                period=period,
-            ),
-            threshold=float(thresholds['embedding_retries_exceeded']),
-            evaluation_periods=1,
-            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
-        )
-
-        # 4. A job landed in the retry list.
-        self.metric_filters['job_in_retry_list'] = logs.MetricFilter(
-            self,
-            'JobInRetryListMetricFilter',
-            log_group=self.log_group,
-            filter_pattern=logs.FilterPattern.literal(
-                '{ ($.job_in_retry_list = true) || ($.span.attributes.job_in_retry_list = true) }'
-            ),
-            metric_name='job_in_retry_list',
-            metric_namespace=namespace,
-            metric_value='1',
-        )
-        self.alarms['job_in_retry_list'] = cloudwatch.Alarm(
-            self,
-            'JobInRetryListAlarm',
-            alarm_name=f'finsight-{env_name}-job-in-retry-list',
-            metric=cloudwatch.Metric(
-                namespace=namespace,
-                metric_name='job_in_retry_list',
-                statistic='Sum',
-                period=period,
-            ),
-            threshold=float(thresholds['job_in_retry_list']),
-            evaluation_periods=1,
-            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
-        )
-
-        # 5. Role cache entries are stale.
-        self.metric_filters['role_cache_stale_seconds'] = logs.MetricFilter(
-            self,
-            'RoleCacheStaleMetricFilter',
-            log_group=self.log_group,
-            filter_pattern=logs.FilterPattern.literal(
-                '{ ($.role_cache_stale_seconds >= 1) || ($.span.attributes.role_cache_stale_seconds >= 1) }'  # noqa: E501
-            ),
-            metric_name='role_cache_stale_seconds',
-            metric_namespace=namespace,
-            metric_value='$.role_cache_stale_seconds',
-        )
-        self.alarms['role_cache_stale_seconds'] = cloudwatch.Alarm(
-            self,
-            'RoleCacheStaleAlarm',
-            alarm_name=f'finsight-{env_name}-role-cache-stale',
-            metric=cloudwatch.Metric(
-                namespace=namespace,
-                metric_name='role_cache_stale_seconds',
-                statistic='Maximum',
-                period=period,
-            ),
-            threshold=float(thresholds['role_cache_stale_seconds']),
-            evaluation_periods=1,
-            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
-        )
-
-        # 6. Dashboard latency alarm (issue #367): http_request spans for the
-        # dashboard/chart/KPI routes. Fires when the observed duration exceeds
-        # the configured threshold and evaluation period from config.
-        self.metric_filters['dashboard_latency_ms'] = logs.MetricFilter(
-            self,
-            'DashboardLatencyMetricFilter',
-            log_group=self.log_group,
-            filter_pattern=logs.FilterPattern.literal(
-                '{ ($.span.name = "http_request") && '
-                '(( $.span.attributes.route = "/kpis" ) || '
-                '( $.span.attributes.route = "/charts/*" ) || '
-                '( $.span.attributes.route = "/dashboard/*" )) }'
-            ),
-            metric_name='dashboard_latency_ms',
-            metric_namespace=namespace,
-            metric_value='$.span.attributes.duration',
-        )
-        self.alarms['dashboard_latency_ms'] = cloudwatch.Alarm(
-            self,
-            'DashboardLatencyAlarm',
-            alarm_name=f'finsight-{env_name}-dashboard-latency',
-            metric=cloudwatch.Metric(
-                namespace=namespace,
-                metric_name='dashboard_latency_ms',
-                statistic='Maximum',
-                period=Duration.seconds(thresholds['dashboard_latency_period_seconds']),
-            ),
-            threshold=float(thresholds['dashboard_latency_ms']),
-            evaluation_periods=1,
-            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
-            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
-        )
+            self.alarms[key] = cloudwatch.Alarm(
+                self,
+                f'{cid}Alarm',
+                **alarm_kwargs,
+            )
 
         # CloudWatch dashboard (issue #328): single pane of glass for the
         # environment — alarm states plus the structured log group the OTLP
@@ -354,7 +300,7 @@ class ObservabilityStack(Stack):
         self.dashboard.add_widgets(
             cloudwatch.LogQueryWidget(
                 title='Recent OTLP spans',
-                log_group_names=[self.log_group.log_group_name],
+                log_group_names=[self.api_log_group.log_group_name],
                 query_string=(
                     'fields @timestamp, span.name, span.attributes.fallback_3_used '
                     '| sort @timestamp desc | limit 20'
@@ -362,6 +308,29 @@ class ObservabilityStack(Stack):
                 width=24,
                 height=6,
             )
+        )
+
+    def _create_metric_filter(
+        self,
+        construct_id: str,
+        filter_pattern: str,
+        metric_name: str,
+        metric_value: str,
+        namespace: str,
+    ) -> logs.MetricFilter:
+        """Create a MetricFilter targeting the API Lambda's log group.
+
+        Centralizes the common structure so each filter only declares its
+        unique pattern and metric transformation.
+        """
+        return logs.MetricFilter(
+            self,
+            construct_id,
+            log_group=self.api_log_group,
+            filter_pattern=logs.FilterPattern.literal(filter_pattern),
+            metric_name=metric_name,
+            metric_namespace=namespace,
+            metric_value=metric_value,
         )
 
     def otlp_routing_headers(self) -> dict[str, str]:
