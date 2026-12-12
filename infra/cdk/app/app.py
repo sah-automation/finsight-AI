@@ -23,6 +23,7 @@ from stacks.network import NetworkStack
 from stacks.observability import ObservabilityStack
 from stacks.step_functions import StepFunctionsStack
 from stacks.web_logging import WebLoggingStack
+from stacks.ingestion_compute import IngestionComputeStack
 
 CDK_ROOT = Path(__file__).resolve().parent.parent
 
@@ -43,6 +44,13 @@ def _auth_layer_asset() -> str | None:
     """Return the auth layer zip path when it has been built, otherwise None."""
     return _require_zip_or_none(
         'AUTH_LAYER_ZIP', CDK_ROOT.parents[1] / 'dist' / 'lambda' / 'auth_layer.zip'
+    )
+
+
+def _ingestion_asset() -> str | None:
+    """Return the ingestion zip path when it has been built, otherwise None."""
+    return _require_zip_or_none(
+        'INGESTION_ZIP', CDK_ROOT.parents[1] / 'dist' / 'lambda' / 'ingestion.zip'
     )
 
 
@@ -121,15 +129,31 @@ def main() -> None:
         env_name=env_name,
         env_config=env_config,
     )
+    observability = ObservabilityStack(
+        app, f'FinSight-{env_name}-Observability', env=env, env_name=env_name
+    )
+
+    # Ingestion compute stack: creates the 8 Lambda functions for Step Functions tasks
+    # Must be created before StepFunctionsStack so the Lambda functions can be passed to it
+    ingestion_compute = IngestionComputeStack(
+        app,
+        f'FinSight-{env_name}-IngestionCompute',
+        env=env,
+        env_name=env_name,
+        vpc=vpc,
+        data=data,
+        messaging=msg,
+        observability=observability,
+        ingestion_zip=_ingestion_asset(),
+    )
+
     step_functions = StepFunctionsStack(
         app,
         f'FinSight-{env_name}-StepFunctions',
         env=env,
         env_name=env_name,
         messaging=msg,
-    )
-    observability = ObservabilityStack(
-        app, f'FinSight-{env_name}-Observability', env=env, env_name=env_name
+        ingestion_functions=ingestion_compute.ingestion_functions,
     )
     if isinstance(env_config, dict) and isinstance(env_config.get('web_logging'), dict):
         WebLoggingStack(
