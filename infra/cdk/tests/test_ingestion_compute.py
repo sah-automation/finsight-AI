@@ -21,6 +21,7 @@ from stacks.ingestion_compute import IngestionComputeStack
 from stacks.messaging import MessagingStack
 from stacks.network import NetworkStack
 from stacks.observability import ObservabilityStack
+from stacks.step_functions import INGESTION_TASKS
 
 _ENV = cdk.Environment(account='123456789012', region='us-east-1')
 
@@ -110,7 +111,8 @@ def test_ingestion_lambdas_receive_the_documents_bucket_for_durable_state() -> N
             )
         )
     }
-    assert len(task_functions) == 8, sorted(task_functions)
+    # One task per INGESTION_TASKS entry
+    assert len(task_functions) == len(INGESTION_TASKS), sorted(task_functions)
     for name, resource in task_functions.items():
         variables = resource['Properties']['Environment']['Variables']
         assert 'DOCUMENTS_BUCKET' in variables, name
