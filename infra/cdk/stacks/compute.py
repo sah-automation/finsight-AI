@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from aws_cdk import Duration
@@ -237,7 +238,7 @@ class ComputeStack(LambdaStackBase):
         master_key_param_name = f'/finsight/{env_name}/model_gateway_master_key'
 
         gateway_environment: dict[str, str] = {
-            'OTLP_ENDPOINT': f'https://logs.{self.region}.amazonaws.com/v1/logs',
+            'OTLP_ENDPOINT': f'https://xray.{self.region}.amazonaws.com/v1/traces',
             'ENVIRONMENT': _app_environment(env_name),
             'MODEL_GATEWAY_MASTER_KEY_PARAM': master_key_param_name,
             'AWS_LAMBDA_EXEC_WRAPPER': '/opt/bootstrap',
@@ -251,9 +252,7 @@ class ComputeStack(LambdaStackBase):
             if callable(routing):
                 observability_headers = routing()
         if observability_headers:
-            gateway_environment['OTLP_HEADERS'] = ','.join(
-                f'{k}={v}' for k, v in observability_headers.items()
-            )
+            gateway_environment['OTLP_HEADERS'] = json.dumps(observability_headers)
 
         gateway_kwargs: dict[str, object] = {'layers': [adapter_layer]}
         if vpc is not None:

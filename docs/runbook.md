@@ -68,8 +68,11 @@ independently of the gateway integration.
 - CloudWatch Logs: `/aws/lambda/finsight-{env}-api` and
   `/aws/lambda/finsight-{env}-gateway` (gateway writes NDJSON litellm chunks)
 - CloudWatch Dashboards/Alarms (via ObservabilityStack)
-- Structured OTLP spans exported to CloudWatch Logs via the
-  `OTLP_ENDPOINT`/`OTLP_HEADERS` env vars wired by the Compute stack
+- Structured OTLP spans exported to the X-Ray OTLP traces endpoint
+  (`https://xray.{region}.amazonaws.com/v1/traces`, SigV4 service `xray`),
+  routed into `/aws/lambda/finsight-{env}` by the `x-aws-log-group` /
+  `x-aws-log-stream` headers in the `OTLP_HEADERS` env var wired by the
+  Compute stack. Spans also appear in X-Ray (issue #501).
 
 ## Incidents
 1. Assess impact

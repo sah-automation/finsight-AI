@@ -83,10 +83,26 @@ def test_lambda_environment_includes_otlp_endpoint_and_environment() -> None:
     assert 'ENVIRONMENT' in variables
 
 
-def test_lambda_otlp_endpoint_targets_cloudwatch_logs() -> None:
+def test_lambda_otlp_endpoint_targets_xray_traces() -> None:
     endpoint = _environment_variables(_compute_template('dev'))['OTLP_ENDPOINT']
 
-    assert endpoint == 'https://logs.us-east-1.amazonaws.com/v1/logs'
+    assert endpoint == 'https://xray.us-east-1.amazonaws.com/v1/traces'
+
+
+def test_lambda_otlp_headers_are_json_routing_headers() -> None:
+    """The config loader substitutes OTLP_HEADERS into a dict, so CDK must emit JSON.
+
+    CloudWatch's OTLP traces endpoint needs the documented singular header
+    names (``x-aws-log-group`` / ``x-aws-log-stream``) to store spans in the
+    custom Observability log group (issue #501).
+    """
+    variables = _environment_variables(_compute_template('dev'))
+
+    headers = json.loads(str(variables['OTLP_HEADERS']))
+    assert headers == {
+        'x-aws-log-group': '/aws/lambda/finsight-dev',
+        'x-aws-log-stream': 'finsight-dev-api',
+    }
 
 
 def test_lambda_environment_uses_loader_environment_name() -> None:
@@ -139,6 +155,15 @@ def test_put_log_events_is_scoped_to_the_observability_log_group() -> None:
         assert 'Observability' in rendered, 'logs grant must target the Observability stack'
         assert 'AppLogGroup' in rendered, 'logs grant must target the log group ARN'
         assert '*' not in rendered, 'logs grant must not be a wildcard'
+
+
+def test_role_is_granted_xray_put_trace_segments() -> None:
+    """The X-Ray OTLP traces endpoint requires xray:PutTraceSegments (issue #501)."""
+    template = _compute_template('dev')
+    statements = _policy_statements(template)
+
+    granted = {action for statement in statements for action in _actions(statement)}
+    assert 'xray:PutTraceSegments' in granted
 
 
 def _policy_statements(template: Template) -> list[dict[str, object]]:

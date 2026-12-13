@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import aws_cdk as cdk
 from aws_cdk.assertions import Template
 from stacks.observability import (
@@ -118,3 +120,49 @@ def test_filters_target_real_span_attribute_paths() -> None:
 
 def test_every_alert_signal_maps_to_a_span_attribute_path() -> None:
     assert set(_SPAN_ATTRIBUTE_PATHS) == set(ALERT_SIGNALS)
+
+
+def test_otlp_routing_headers_use_documented_cloudwatch_names() -> None:
+    """CloudWatch's OTLP endpoint documents x-aws-log-group / x-aws-log-stream.
+
+    The plural ``x-aws-logs-*`` spelling is silently ignored by the endpoint,
+    which is why the custom group had no streams (issue #501).
+    """
+    app = cdk.App()
+    stack = ObservabilityStack(app, 'FinSight-dev-Observability', env_name='dev')
+
+    assert stack.otlp_routing_headers() == {
+        'x-aws-log-group': '/aws/lambda/finsight-dev',
+        'x-aws-log-stream': 'finsight-dev-api',
+    }
+
+
+def test_spans_are_indexed_as_xray_trace_summaries() -> None:
+    """X-Ray trace search/waterfall needs CloudWatch Logs indexing permission.
+
+    Without Transaction Search, X-Ray only indexes spans from the custom log
+    group when an X-Ray resource policy allows ``logs.amazonaws.com`` to
+    ``PutSpansForIndexing`` (issue #501).
+    """
+    app = cdk.App()
+    stack = ObservabilityStack(
+        app,
+        'FinSight-dev-Observability',
+        env_name='dev',
+        env=cdk.Environment(account='123456789012', region='us-east-1'),
+    )
+    template = Template.from_stack(stack)
+    policies = template.find_resources('AWS::XRay::ResourcePolicy')
+    assert len(policies) == 1
+
+    properties = next(iter(policies.values()))['Properties']
+    assert properties['PolicyName'] == 'finsight-dev-spans-indexing'
+    # The policy document is a token-bearing Fn::Join, so assert on the
+    # serialized template fragment rather than parsing it as JSON.
+    rendered = json.dumps(properties)
+    assert 'xray:PutSpansForIndexing' in rendered
+    assert 'xray:GetIndexingRules' in rendered
+    assert 'aws:SourceAccount' in rendered
+    # The indexing statement must be scoped to this stack's log group, not '*'.
+    assert 'AppLogGroup' in rendered
+    assert 'logs.amazonaws.com' in rendered

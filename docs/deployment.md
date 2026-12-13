@@ -505,10 +505,12 @@ live custom domain (see "Deployment pipeline"); it asserts:
   OTLP span query widget) after the Observability stack update.
 - **Alarms:** all five `finsight-prod-*` alarms are in `OK` state
   (treat-missing-data = not breaching).
-- **OTLP traces:** exported to `/aws/lambda/finsight-prod` log group via the
-  CloudWatch Logs OTLP endpoint using the `x-aws-logs-group` /
-  `x-aws-logs-stream` routing headers wired by the Compute stack
-  (`OTLP_HEADERS`).
+- **OTLP traces:** exported to the `https://xray.{region}.amazonaws.com/v1/traces`
+  endpoint with SigV4 signing (service `xray`), using the `x-aws-log-group` /
+  `x-aws-log-stream` routing headers wired by the Compute stack
+  (`OTLP_HEADERS`, JSON-encoded). X-Ray stores the spans in
+  `/aws/lambda/finsight-prod` and makes them available to transaction search
+  (issue #501).
 - **Cost guardrails:** owner confirmed in the AWS console on 2026-11-18 that
   the `finsight-monthly-budget` budget alarm and the `finsight-cost-anomaly`
   monitor/subscription are active, visible, and in OK state (no Cost Explorer

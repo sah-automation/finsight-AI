@@ -10,6 +10,7 @@ duplication.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from aws_cdk import Duration, Stack
@@ -84,7 +85,10 @@ class LambdaStackBase(Stack):
     def _build_common_environment(self) -> dict[str, str]:
         """Build environment variables shared by all Lambda functions."""
         environment: dict[str, str] = {
-            'OTLP_ENDPOINT': f'https://logs.{self.region}.amazonaws.com/v1/logs',
+            # Spans go to the X-Ray OTLP traces endpoint; SigV4-signed by the
+            # exporter adapter (service xray). The routing headers below store
+            # the spans in the custom Observability log group (issue #501).
+            'OTLP_ENDPOINT': f'https://xray.{self.region}.amazonaws.com/v1/traces',
             'ENVIRONMENT': _app_environment(self.env_name),
             'BILLING_EXPORT_BUCKET': load_billing_export_bucket(self.env_name),
         }
@@ -96,10 +100,9 @@ class LambdaStackBase(Stack):
             if callable(routing):
                 observability_headers = routing()
         if observability_headers:
-            # Serialize as comma-separated key=value pairs for OTLP exporter
-            environment['OTLP_HEADERS'] = ','.join(
-                f'{k}={v}' for k, v in observability_headers.items()
-            )
+            # The config loader substitutes OTLP_HEADERS into a dict, so the
+            # value must be JSON, not comma-separated key=value pairs.
+            environment['OTLP_HEADERS'] = json.dumps(observability_headers)
 
         # Application config substitution from sibling stacks
         environment.update(self._app_config_environment())
@@ -161,10 +164,22 @@ class LambdaStackBase(Stack):
         return environment
 
     def _grant_observability_permissions(self, role: iam.IRole) -> None:
-        """Grant the runtime role write access to the Observability log group."""
+        """Grant the runtime role access to the Observability trace path.
+
+        Spans are exported to the X-Ray OTLP traces endpoint (SigV4 service
+        ``xray``) which writes them to the custom Observability log group, so
+        the role needs both ``xray:PutTraceSegments`` and write access to the
+        log group (issue #501).
+        """
         log_group = getattr(self.observability, 'log_group', None) if self.observability else None
         if log_group is not None and hasattr(log_group, 'grant_write'):
             log_group.grant_write(role)
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=['xray:PutTraceSegments'],
+                resources=['*'],
+            )
+        )
 
     def _grant_data_permissions(self, role: iam.IRole) -> None:
         """Grant permissions for Aurora, DynamoDB tables, and S3 buckets."""

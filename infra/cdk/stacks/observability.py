@@ -15,6 +15,7 @@ import yaml
 from aws_cdk import Duration, RemovalPolicy, Stack
 from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_logs as logs
+from aws_cdk import aws_xray as xray
 from constructs import Construct
 
 __all__ = [
@@ -29,8 +30,9 @@ __all__ = [
 # Deterministic log group name patterns (issue #497).
 # The API Lambda writes structured span JSON records to its default log group.
 _API_LOG_GROUP_PATTERN = '/aws/lambda/finsight-{env}-api'
-# The custom Observability log group is reserved for future SigV4-signed OTLP
-# export via ADOT layer (issue #501). Not used by current metric filters.
+# The custom Observability log group receives OTLP spans from the runtime via
+# the X-Ray OTLP traces endpoint (issue #501). Not used by current metric
+# filters.
 _OBSERVABILITY_LOG_GROUP_PATTERN = '/aws/lambda/finsight-{env}'
 
 # The five degradation signals requiring operator visibility. Names match the
@@ -139,8 +141,9 @@ class ObservabilityStack(Stack):
         self.env_name = env_name
         retention = RemovalPolicy.RETAIN if env_name == 'prod' else RemovalPolicy.DESTROY
 
-        # Custom Observability log group — reserved for future SigV4-signed OTLP
-        # export via ADOT layer (issue #501). Not used by current metric filters.
+        # Custom Observability log group — receives OTLP spans through the
+        # X-Ray OTLP traces endpoint with x-aws-log-group headers (issue #501).
+        # Not used by current metric filters.
         self.log_group = logs.LogGroup(
             self,
             f'AppLogGroup{env_name}',
@@ -163,6 +166,14 @@ class ObservabilityStack(Stack):
         # group and stream; the stream is created on first PutLogEvents by the
         # Lambda execution role (scoped to this group via grant_write).
         self.log_stream_name = f'finsight-{env_name}-api'
+
+        # Let CloudWatch Logs index a sample of the spans in this log group as
+        # X-Ray trace summaries. This is the no-Transaction-Search path from
+        # the X-Ray OTLP traces endpoint docs, and it is what makes the trace
+        # waterfall/search work in the X-Ray console (issue #501). The
+        # account-level indexing percentage (1% by default, free) is an
+        # operational setting, not part of this stack.
+        self._grant_xray_span_indexing(env_name)
 
         thresholds = _load_alert_thresholds(env_name)
         namespace = f'FinSight/{env_name}'
@@ -336,13 +347,58 @@ class ObservabilityStack(Stack):
     def otlp_routing_headers(self) -> dict[str, str]:
         """OTLP routing headers targeting this stack's Observability log group.
 
-        CloudWatch Logs OTLP ingestion requires ``x-aws-logs-group`` and
-        ``x-aws-logs-stream`` headers naming the destination. Values are the
-        synthesized log-group name and a deterministic stream name, so the
-        deployed Lambda can export spans straight to CloudWatch Logs.
+        CloudWatch's OTLP traces endpoint requires the documented singular
+        ``x-aws-log-group`` and ``x-aws-log-stream`` headers naming the
+        destination. Values are the synthesized log-group name and a
+        deterministic stream name, so the deployed Lambda can export spans
+        straight into this log group (issue #501).
         """
 
         return {
-            'x-aws-logs-group': self.log_group.log_group_name,
-            'x-aws-logs-stream': self.log_stream_name,
+            'x-aws-log-group': _OBSERVABILITY_LOG_GROUP_PATTERN.format(env=self.env_name),
+            'x-aws-log-stream': self.log_stream_name,
         }
+
+    def _grant_xray_span_indexing(self, env_name: str) -> None:
+        """Allow CloudWatch Logs to index this group's spans as trace summaries."""
+
+        log_group_arn = self.log_group.log_group_arn
+        document = self.to_json_string(
+            {
+                'Version': '2012-10-17',
+                'Statement': [
+                    {
+                        'Sid': 'IndexSpansFromAppLogGroup',
+                        'Effect': 'Allow',
+                        'Principal': {'Service': 'logs.amazonaws.com'},
+                        'Action': 'xray:PutSpansForIndexing',
+                        'Resource': '*',
+                        'Condition': {
+                            'StringEquals': {'aws:SourceAccount': self.account},
+                            'ArnLike': {'aws:SourceArn': f'{log_group_arn}:*'},
+                        },
+                    },
+                    {
+                        'Sid': 'ReadXRayIndexingRules',
+                        'Effect': 'Allow',
+                        'Principal': {'Service': 'logs.amazonaws.com'},
+                        'Action': 'xray:GetIndexingRules',
+                        'Resource': '*',
+                        'Condition': {
+                            'StringEquals': {'aws:SourceAccount': self.account},
+                            'ArnLike': {
+                                'aws:SourceArn': (
+                                    f'arn:{self.partition}:logs:{self.region}:{self.account}:*'
+                                )
+                            },
+                        },
+                    },
+                ],
+            }
+        )
+        xray.CfnResourcePolicy(
+            self,
+            f'SpansIndexingPolicy{env_name}',
+            policy_name=f'finsight-{env_name}-spans-indexing',
+            policy_document=document,
+        )

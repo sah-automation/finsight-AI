@@ -106,6 +106,19 @@ def test_gateway_function_runtime_is_python_3_12() -> None:
     assert runtime == 'python3.12'
 
 
+def test_gateway_function_exports_spans_to_xray_otlp_endpoint() -> None:
+    """The gateway runs the same tracing adapter, so it needs the X-Ray target."""
+    template = _compute_template_with_gateway('prod', gateway_zip=None)
+    gateway = _gateway_lambda(template)
+    variables = gateway['Properties']['Environment']['Variables']
+
+    assert variables['OTLP_ENDPOINT'] == 'https://xray.us-east-1.amazonaws.com/v1/traces'
+    assert json.loads(str(variables['OTLP_HEADERS'])) == {
+        'x-aws-log-group': '/aws/lambda/finsight-prod',
+        'x-aws-log-stream': 'finsight-prod-api',
+    }
+
+
 def test_gateway_master_key_param_is_ssm_owned() -> None:
     """MODEL_GATEWAY_MASTER_KEY_PARAM names the SSM parameter; CDK does not create it.
 

@@ -108,3 +108,81 @@ Owner gates: the same Vercel-OIDC role (`finsight-{env}-web-runtime`) serves log
 forwarding and session storage. Its ARN is published by CDK to SSM and synced as
 `WEB_SESSION_ROLE_ARN` (ADR-0015 amendment); `WEB_LOG_GROUP` comes from
 `web.vercel.otlp_log_group`. No long-lived AWS keys live in Vercel.
+
+---
+
+## Amendment: X-Ray OTLP traces endpoint with SigV4 (issue #501)
+
+This amendment supersedes the endpoint, header spelling and IAM bullet in the
+original Decision. It does **not** change the web BFF log-forwarding extension
+above, which sends OTLP **log** records to `/v1/logs` and is correct as written.
+
+### Why the original endpoint could not deliver spans
+
+- `OTLPSpanExporter` posts an OTLP `ExportTraceServiceRequest`.
+- `https://logs.{region}.amazonaws.com/v1/logs` accepts only OTLP **log**
+  payloads (`ExportLogsServiceRequest`). Signing the request would not make a
+  trace payload valid there.
+- The CloudWatch OTLP **traces** endpoint is
+  `https://xray.{region}.amazonaws.com/v1/traces` with SigV4 service `xray`.
+  X-Ray writes those spans into the `x-aws-log-group` / `x-aws-log-stream`
+  named log group, and does so without requiring Transaction Search to be
+  enabled first.
+- The routing headers are singular (`x-aws-log-group`, `x-aws-log-stream`).
+  The CDK previously emitted plural `x-aws-logs-*` names, which the endpoint
+  silently ignores — that defect is fixed by this amendment.
+
+### Decision
+
+- `OTLP_ENDPOINT` is `https://xray.{region}.amazonaws.com/v1/traces`, with the
+  region taken from the CDK stack (no hard-coded account or region, ADR-0002).
+- `CloudWatchExporter` derives `(service, region)` from the endpoint host and
+  SigV4-signs every request with botocore's standard credential chain. The
+  signer lives in `adapters/observability/_aws_otlp_auth.py` and never reads
+  environment variables; credentials can be injected for tests. Non-AWS
+  endpoints (the dev collector, mock receivers) stay unsigned, so the dev
+  path is unchanged.
+- `OtlpEndpointExporter` (standard path) stays unsigned and generic.
+- `OTLP_HEADERS` is JSON-encoded, e.g.
+  `{"x-aws-log-group": "/aws/lambda/finsight-prod", "x-aws-log-stream": "finsight-prod-api"}`,
+  matching the loader's `dict[str, str]` field. CDK previously emitted
+  comma-separated `key=value` pairs, which the loader could not validate.
+- IAM: the runtime role keeps `grant_write` on the Observability log group and
+  additionally gets `xray:PutTraceSegments` (the endpoint writes spans with
+  the caller's identity).
+- `ObservabilityStack` adds an X-Ray resource policy so CloudWatch Logs can
+  index a sample of the log group's spans as trace summaries
+  (`xray:PutSpansForIndexing`, `xray:GetIndexingRules`) without requiring
+  Transaction Search. That is the path X-Ray documents for viewing traces from
+  a custom log group; the account-level indexing percentage (1% by default and
+  free) stays an operational setting, not part of this stack.
+
+### ADOT / X-Ray evaluation
+
+- **ADOT Lambda layer** — bundles the collector and the X-Ray exporter and
+  gives automatic upstream instrumentation, but adds roughly 50 MB to every
+  function's deployment package and about 100 ms of cold-start overhead, plus
+  another config surface to keep in sync with the app's exporter. Rejected:
+  the in-process OTLP exporter already emits the spans and SigV4 signing is a
+  small adapter, so the layer buys nothing for this workload.
+- **X-Ray SDK / daemon (`PutTraceSegments`)** — requires segment/subsegment
+  marshalling and has no OTLP story. Rejected.
+- **X-Ray OTLP endpoint (chosen)** — one OTLP path for both dev and AWS: in
+  dev the collector receives unsigned OTLP; in AWS the same exporter signs and
+  sends to X-Ray. X-Ray supplies the trace waterfall / transaction search UI,
+  while the custom log group retains the span records for metric filters and
+  bounded inspection.
+
+### Consequences
+
+- Spans land in `/aws/lambda/finsight-{env}` through X-Ray and are visible in
+  the X-Ray trace waterfall, satisfying both the log-group and trace-viewer
+  requirements. At the default 1% indexing rate only a sample of traces is
+  searchable in X-Ray; raise the account-level indexing rule if full trace
+  search is needed (paid above the free 1%).
+- X-Ray becomes a runtime dependency: the execution role must call
+  `xray:PutTraceSegments`, and X-Ray ingestion pricing applies alongside
+  CloudWatch Logs ingestion.
+- Missing AWS credentials now fail the export loudly (a `ValueError` from the
+  signer) instead of silently posting an unsigned request that the endpoint
+  rejects.
