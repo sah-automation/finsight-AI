@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from aws_cdk import Duration, RemovalPolicy, Stack
+from aws_cdk import Duration, Stack
 from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_xray as xray
@@ -139,17 +139,16 @@ class ObservabilityStack(Stack):
         super().__init__(scope, construct_id, **kwargs)
 
         self.env_name = env_name
-        retention = RemovalPolicy.RETAIN if env_name == 'prod' else RemovalPolicy.DESTROY
 
         # Custom Observability log group — receives OTLP spans through the
         # X-Ray OTLP traces endpoint with x-aws-log-group headers (issue #501).
         # Not used by current metric filters.
-        self.log_group = logs.LogGroup(
+        # Import existing log group to avoid ResourceExistenceCheck on re-deploy
+        # (prod has RETAIN removal policy, so log group persists after stack deletion).
+        self.log_group = logs.LogGroup.from_log_group_name(
             self,
             f'AppLogGroup{env_name}',
             log_group_name=_OBSERVABILITY_LOG_GROUP_PATTERN.format(env=env_name),
-            retention=logs.RetentionDays.ONE_MONTH,
-            removal_policy=retention,
         )
 
         # The API Lambda's log group — deterministic name based on function name.

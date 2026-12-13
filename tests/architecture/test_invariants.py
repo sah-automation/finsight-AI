@@ -1541,6 +1541,8 @@ _LEGACY_EXCEPTION_FRESHNESS_COMMITS = frozenset(
         '8fc882cef985c41a413349676b0b7a86336be4a0',  # pragma: allowlist secret — feat: Phase 2.6: Users Management API (Phase 2.6 Settings)
         # feat(observability): trace every ingestion pipeline step (#499)
         '547c23db26a791ea7dce16cf2c72274907334153',  # pragma: allowlist secret
+        # feat(observability): implement ingestion observability, fix alarms, deploy ingestion compute, SigV4 OTLP, X-Ray, content capture (#503)
+        '2e8f8a6e983d9aebad6c96e55e677e7a3464ffbd',  # pragma: allowlist secret
     }
 )
 
