@@ -4,9 +4,9 @@ This handler is invoked by Step Functions for each ingestion step. It receives
 the step name from the event and dispatches to the appropriate step worker
 from the composition container.
 
-The Step Functions task definition passes the entire state as the payload,
-so the event contains the workflow context including company_id, document_id,
-version_id, key, and any inter-step state.
+The Step Functions task sends ``Payload: {step, state}`` to the Lambda, so the
+event carries the step name plus the workflow state (company_id, document_id,
+version_id, key, and any inter-step context) under ``state``.
 
 Environment variables (wired by CDK):
 - OTLP_ENDPOINT: CloudWatch Logs OTLP endpoint for tracing
@@ -116,8 +116,9 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """AWS Lambda entrypoint for ingestion step workers.
 
     Invoked by Step Functions for each task in the ingestion workflow.
-    The Step Functions task definition uses 'arn:aws:states:::lambda:invoke'
-    which passes the entire state as the payload to the Lambda function.
+    The task uses the optimized ``arn:aws:states:::lambda:invoke`` integration
+    with ``Payload: {step, state}`` and ``OutputPath: $.Payload``, so the event
+    is the step payload and the worker's response becomes the next state.
     """
     try:
         step_name = _extract_step_name(event)

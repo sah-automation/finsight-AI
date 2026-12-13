@@ -122,10 +122,16 @@ class StepFunctionsStack(Stack):
 
         The Parameters include:
         - FunctionName: substitution placeholder (resolved via DefinitionSubstitutions)
-        - step: static step name
-        - state.$: JSONPath to the entire workflow state
+        - Payload.step: static step name
+        - Payload.state.$: JSONPath to the entire workflow state
 
         The Lambda worker extracts the step field and merges the state into the event.
+
+        ``Payload`` is required: for the optimized ``lambda:invoke`` integration
+        Step Functions validates Parameters against the Lambda Invoke API and
+        rejects any other field (``The field "step" is not supported ... at
+        /States/<name>/Parameters``), so the worker payload cannot sit at the
+        top level.
         """
         states: dict[str, Any] = {}
         substitutions: dict[str, Any] = {}
@@ -163,9 +169,14 @@ class StepFunctionsStack(Stack):
                     # Use substitution placeholder for FunctionName
                     'FunctionName': f'${{{fn_key}}}',
                     # Static step name and JSONPath to state - worker merges state into event
-                    'step': name,
-                    'state.$': '$',
+                    'Payload': {
+                        'step': name,
+                        'state.$': '$',
+                    },
                 },
+                # lambda:invoke returns {ExecutedVersion, Payload, StatusCode};
+                # hand the worker's response to the next step unchanged.
+                'OutputPath': '$.Payload',
                 'TimeoutSeconds': task_timeout.to_seconds(),
                 'Retry': [retry_config],
                 'Catch': [catch_config],
