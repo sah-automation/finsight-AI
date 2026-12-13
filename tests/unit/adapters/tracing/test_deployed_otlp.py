@@ -79,18 +79,15 @@ def test_deployed_otlp_sends_routing_headers(fake_exporter: mock.MagicMock) -> N
     assert kwargs['headers']['x-aws-log-stream'] == 'finsight-dev-api'
 
 
-def test_deployed_otlp_signs_requests_to_the_xray_endpoint() -> None:
+def test_deployed_otlp_signs_requests_to_the_xray_endpoint(
+    fake_exporter: mock.MagicMock,
+) -> None:
     """AWS OTLP endpoints require SigV4; the exporter signs with service xray."""
-    # Mock at the point where CloudWatchExporter imports and uses _OtelSpanExporter
-    with mock.patch(
-        'finsight.adapters.observability.cloud_watch_exporter._OtelSpanExporter'
-    ) as exporter_cls:
-        TracingAdapter(config=_deployed_config(), detailed_tracing_enabled=True)
+    TracingAdapter(config=_deployed_config(), detailed_tracing_enabled=True)
 
-    # The local _OtelSpanExporter creates a requests.Session and sets session.auth
-    # if auth is provided. Verify the session was created with the SigV4 auth.
-    assert exporter_cls.called, 'Expected _OtelSpanExporter to be instantiated'
-    call_kwargs = exporter_cls.call_args.kwargs
+    # The local _OtelSpanExporter receives auth=... in its constructor if provided.
+    assert fake_exporter.called, 'Expected _OtelSpanExporter to be instantiated'
+    call_kwargs = fake_exporter.call_args.kwargs
     auth = call_kwargs.get('auth')
     assert auth is not None, 'Expected SigV4 auth to be passed to _OtelSpanExporter'
     assert auth.service == 'xray'
