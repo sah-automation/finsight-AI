@@ -52,6 +52,7 @@ NON_TENANT_CLASS_NAMES: frozenset[str] = frozenset(
     {
         'StateStore',
         'InMemoryStateStore',
+        'S3StateStore',
         'KpiRebuildState',
         'KpiRebuildStateRepository',
     }
