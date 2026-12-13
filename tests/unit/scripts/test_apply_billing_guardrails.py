@@ -31,7 +31,11 @@ def _load_script() -> Any:
 
 @pytest.fixture
 def apply_billing_guardrails() -> Any:
-    """Lazy-load the script to avoid importing CDK in unit test environment."""
+    """Lazy-load the script to avoid importing CDK in unit test environment.
+
+    Skips the test if aws_cdk is not installed (e.g., in unit test CI environment).
+    """
+    pytest.importorskip('aws_cdk')
     return _load_script()
 
 

@@ -81,13 +81,20 @@ def test_deployed_otlp_sends_routing_headers(fake_exporter: mock.MagicMock) -> N
 
 def test_deployed_otlp_signs_requests_to_the_xray_endpoint() -> None:
     """AWS OTLP endpoints require SigV4; the exporter signs with service xray."""
-    with mock.patch('finsight.adapters.telemetry._otel.OTLPSpanExporter') as exporter_cls:
+    # Mock at the point where CloudWatchExporter imports and uses _OtelSpanExporter
+    with mock.patch(
+        'finsight.adapters.observability.cloud_watch_exporter._OtelSpanExporter'
+    ) as exporter_cls:
         TracingAdapter(config=_deployed_config(), detailed_tracing_enabled=True)
 
-    session = exporter_cls.call_args.kwargs['session']
-    assert session.auth is not None
-    assert session.auth.service == 'xray'
-    assert session.auth.region == 'us-east-1'
+    # The local _OtelSpanExporter creates a requests.Session and sets session.auth
+    # if auth is provided. Verify the session was created with the SigV4 auth.
+    assert exporter_cls.called, 'Expected _OtelSpanExporter to be instantiated'
+    call_kwargs = exporter_cls.call_args.kwargs
+    auth = call_kwargs.get('auth')
+    assert auth is not None, 'Expected SigV4 auth to be passed to _OtelSpanExporter'
+    assert auth.service == 'xray'
+    assert auth.region == 'us-east-1'
 
 
 def test_deployed_otlp_endpoint_contains_no_account_or_region(
