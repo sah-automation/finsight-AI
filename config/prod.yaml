@@ -12,7 +12,7 @@ switches:
   vector_store: "neon_pgvector"
   detailed_tracing_enabled: true
   usage_metering_enabled: true
-  llm_content_capture_enabled: false
+  llm_content_capture_enabled: true
   # Pilot path (issue #330): prod calls the model-gateway Lambda over the
   # network instead of vendoring litellm into the API package.
   llm_transport: "remote_gateway"
