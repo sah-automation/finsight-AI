@@ -60,9 +60,14 @@ def _extract_step_name(event: dict[str, Any]) -> str:
     # Direct step field (injected by state machine)
     if 'step' in event:
         step_name = str(event['step'])
-        # Merge the original state back into the event for the worker
+        # Merge the original state back into the event for the worker. The
+        # previous step's result also carries its own ``step`` field, which must
+        # not overwrite the step the state machine just injected (issue #513).
         if 'state' in event and isinstance(event['state'], dict):
-            event.update(event['state'])
+            for key, value in event['state'].items():
+                if key == 'step':
+                    continue
+                event[key] = value
         return step_name
 
     # Fallback: check if it's the old format (direct state without step injection)

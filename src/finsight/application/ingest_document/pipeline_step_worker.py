@@ -176,8 +176,8 @@ def _config_answer_cache(config: Any) -> bool:
 # vectors stay out of spans (ADR-0005). The tracing adapter fills the rest of
 # the ADR-0007 standard set.
 _STEP_SPAN_ATTRIBUTE_KEYS: dict[str, tuple[str, ...]] = {
-    'read': ('branch', 'delta_tracking'),
-    'delta': ('branch', 'delta_branch'),
+    'read': ('branch', 'delta_tracking', 'metric_count', 'text_length'),
+    'delta': ('branch', 'delta_branch', 'page_count'),
     'chunk': ('chunk_count', 'changed_count', 'removed_count', 'unchanged_count'),
     'embed': ('embedded_count',),
     'save': (
@@ -192,12 +192,6 @@ _STEP_SPAN_ATTRIBUTE_KEYS: dict[str, tuple[str, ...]] = {
         'kpi_recomputed_published',
     ),
     'cascade': ('cache_cleared', 'affected_count'),
-}
-
-# Collections that stay on the step result; only their size reaches the span.
-_STEP_SPAN_DERIVED_COUNTS: dict[str, tuple[tuple[str, str], ...]] = {
-    'read': (('metric_count', 'metrics'),),
-    'delta': (('page_count', 'page_hashes'),),
 }
 
 
@@ -259,6 +253,260 @@ def _merge_sources_into_reader_data(reader_data: dict[str, Any], *sources: Any) 
                 if value is not None:
                     reader_data.setdefault(key, value)
     return reader_data
+
+
+def _reader_result_from_mapping(value: Any) -> Any:
+    """Rebuild ``ReaderResult`` after a durable store round-trip (#513)."""
+    if not isinstance(value, Mapping):
+        return value
+    text = value.get('text', '')
+    tables = value.get('tables') or []
+    pages = value.get('page_numbers', value.get('pages')) or []
+    locators = value.get('locators') or []
+    confidence = value.get('confidence')
+    page_numbers: list[int] = []
+    for page in pages if isinstance(pages, (list, tuple)) else []:
+        try:
+            page_numbers.append(int(page))
+        except (TypeError, ValueError):
+            continue
+    try:
+        return ReaderResult(
+            text=str(text or ''),
+            tables=list(tables) if isinstance(tables, (list, tuple)) else [],
+            page_numbers=page_numbers,
+            confidence=confidence,
+            locators=list(locators) if isinstance(locators, (list, tuple)) else [],
+        )
+    except (TypeError, ValueError):
+        return value
+
+
+_CHUNK_FIELD_NAMES: tuple[str, ...] = (
+    'chunk_id',
+    'company_id',
+    'document_id',
+    'version_id',
+    'text',
+    'context_header',
+    'parent_chunk_id',
+    'page_number',
+    'structure_path',
+    'ordinal',
+    'is_parent',
+    'is_active',
+    'needs_review',
+    'token_count',
+    'embedding_model_version',
+    'metadata',
+)
+
+
+def _chunk_from_mapping(value: Any) -> Any:
+    """Rebuild ``Chunk`` entities after a durable store round-trip (#513)."""
+    if not isinstance(value, Mapping) or not value.get('text'):
+        return value
+    fields = {name: value[name] for name in _CHUNK_FIELD_NAMES if name in value}
+    path = fields.get('structure_path')
+    if isinstance(path, (list, tuple)):
+        fields['structure_path'] = tuple(str(part) for part in path)
+    metadata = fields.get('metadata')
+    if metadata is not None and not isinstance(metadata, dict):
+        fields['metadata'] = {}
+    try:
+        return Chunk(**fields)
+    except (TypeError, ValueError):
+        return value
+
+
+def _restore_reader_data(reader_data: dict[str, Any]) -> dict[str, Any]:
+    """Restore value objects that the durable store can only keep as JSON."""
+    restored = dict(reader_data)
+    if 'reader_result' in restored:
+        restored['reader_result'] = _reader_result_from_mapping(restored['reader_result'])
+    for name in ('chunk_entities', 'changed_chunk_entities'):
+        value = restored.get(name)
+        if isinstance(value, (list, tuple)):
+            restored[name] = [_chunk_from_mapping(item) for item in value]
+    return restored
+
+
+# ---------------------------------------------------------------------------
+# Step Functions handoff (issue #513)
+#
+# Every step runs in its own Lambda invocation, so the worker response becomes
+# the next step's ``state``. Step Functions state must be JSON, and the
+# execution state is capped at 256 KB, so the response carries identifiers and
+# counters only. Document text, chunks, vectors, metrics and live entities stay
+# in the state store (or are reloaded from the source object); they must never
+# be serialised into the workflow state.
+# ---------------------------------------------------------------------------
+
+_DROP = object()
+
+# Keys that must never reach the workflow state, even when their value happens
+# to be JSON-serialisable (a list of chunk strings would serialise fine and
+# still leak the document).
+_HANDOFF_CONTENT_KEYS: frozenset[str] = frozenset(
+    {
+        'reader_result',
+        'reader_data',
+        'text',
+        'extracted_text',
+        'chunks',
+        'changed_chunks',
+        'embed_chunks',
+        'chunk_entities',
+        'changed_chunk_entities',
+        'chunk_diff',
+        'page_diff',
+        'page_hashes',
+        'vectors',
+        'metrics',
+        'document_tables',
+        'removed_chunk_ids',
+        'version',
+        'document_version',
+        'locators',
+    }
+)
+
+_HANDOFF_ID_FIELDS: tuple[str, ...] = (
+    'company_id',
+    'company',
+    'tenant_id',
+    'document_id',
+    'documentId',
+    'doc_id',
+    'version_id',
+    'document_version_id',
+    'key',
+    'object_key',
+    's3_key',
+    'file_key',
+)
+
+_HANDOFF_SCALAR_FIELDS: tuple[str, ...] = (
+    'step',
+    'status',
+    'state',
+    'document_state',
+    'committed',
+    'idempotent',
+    'idempotent_noop',
+    'delta_tracking',
+    'branch',
+    'delta_branch',
+    'chunk_count',
+    'chunks_count',
+    'changed_count',
+    'removed_count',
+    'unchanged_count',
+    'vector_count',
+    'embedded_count',
+    'metric_count',
+    'kpi_count',
+    'table_count',
+    'page_count',
+    'text_length',
+    'previous_version_id',
+    'superseded_version_id',
+    'cache_cleared',
+    'change_event_published',
+    'kpi_recomputed_published',
+    'committed_count',
+)
+
+
+def _json_safe(value: Any) -> Any:
+    """Return a JSON-serialisable copy of ``value``, or ``_DROP``.
+
+    Unknown objects are dropped rather than stringified: ``str()`` on a
+    ``ReaderResult`` would serialise the full document text into the workflow
+    state. Dropping is the fail-safe direction.
+    """
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, Mapping):
+        converted: dict[str, Any] = {}
+        for key, item in value.items():
+            safe = _json_safe(item)
+            if safe is not _DROP:
+                converted[str(key)] = safe
+        return converted
+    if isinstance(value, (list, tuple, set, frozenset)):
+        items: list[Any] = []
+        for item in value:
+            safe = _json_safe(item)
+            if safe is not _DROP:
+                items.append(safe)
+        return items
+    return _DROP
+
+
+def _handoff_context(context: Any) -> dict[str, Any]:
+    """Project the live step context onto JSON-safe identifiers and counters."""
+    if context is None:
+        return {}
+    result: dict[str, Any] = {}
+    for name in _HANDOFF_ID_FIELDS:
+        value = _first(context, name)
+        if value is not None:
+            result[name] = str(value)
+    for name in _HANDOFF_SCALAR_FIELDS:
+        value = _first(context, name)
+        safe = _json_safe(value)
+        if safe is not _DROP and safe is not None:
+            result[name] = safe
+    return result
+
+
+def _handoff_result(result: Any, context: Any = None) -> Any:
+    """Build the JSON-safe worker response handed to the next Step Functions step."""
+    if not isinstance(result, dict):
+        return result
+    payload: dict[str, Any] = {}
+    for key, value in result.items():
+        if key in _HANDOFF_CONTENT_KEYS or key == 'context':
+            continue
+        safe = _json_safe(value)
+        if safe is not _DROP:
+            payload[str(key)] = safe
+    payload['context'] = _handoff_context(context)
+    return payload
+
+
+def _request_sources(request: Any, extra: Any) -> list[Any]:
+    """Ordered identifier sources: request, nested state, nested context, kwargs.
+
+    Top-level request fields win over a nested ``state``/``context`` so direct
+    and SQS invocations keep working, while a chained Step Functions payload
+    (``{step, state}``) can still resolve the run.
+    """
+    sources: list[Any] = []
+    if isinstance(request, dict):
+        sources.append(request)
+        state = request.get('state')
+        if isinstance(state, dict):
+            sources.append(state)
+        for container in (request, state if isinstance(state, dict) else None):
+            if not isinstance(container, dict):
+                continue
+            for name in ('context', 'ctx', 'step_context', 'run_context'):
+                nested = container.get(name)
+                if isinstance(nested, dict):
+                    sources.append(nested)
+    if isinstance(extra, dict):
+        sources.append(extra)
+    return sources
+
+
+def _first_in_sources(sources: list[Any], *keys: str, default: Any = None) -> Any:
+    for source in sources:
+        value = _first(source, *keys, default=None)
+        if value is not None:
+            return value
+    return default
 
 
 class PipelineStepWorker:
@@ -594,36 +842,40 @@ class PipelineStepWorker:
         self, version_id: Any, *sources: Any, context: Any = None
     ) -> dict[str, Any]:
         reader_data: dict[str, Any] = {}
-        if getattr(self, 'state_store', None) is not None:
-            for key in (version_id, str(version_id)):
-                try:
-                    stored = await _awaitv(self.state_store.get(key))
-                except Exception:  # noqa: BLE001
-                    stored = None
-                if stored is not None:
-                    reader_data.update(_context_to_reader_data(stored))
-                    if isinstance(stored, dict) and isinstance(stored.get('reader_data'), dict):
-                        reader_data.update(stored.get('reader_data') or {})
-                    break
+        store = getattr(self, 'state_store', None)
+        if store is not None and version_id is not None:
+            # A durable read failure must fail the step (Step Functions retries)
+            # rather than silently continue with empty artifacts (issue #513).
+            stored = await _awaitv(store.get(version_id))
+            if stored is None and not isinstance(version_id, str):
+                stored = await _awaitv(store.get(str(version_id)))
+            if stored is not None:
+                reader_data.update(_context_to_reader_data(stored))
+                if isinstance(stored, dict) and isinstance(stored.get('reader_data'), dict):
+                    reader_data.update(stored.get('reader_data') or {})
         if context is not None:
             _merge_sources_into_reader_data(reader_data, context)
         for source in sources:
             _merge_sources_into_reader_data(reader_data, source)
-        return reader_data
+        return _restore_reader_data(reader_data)
 
     async def _save_reader_data(
         self, version_id: Any, reader_data: dict[str, Any], *contexts: Any
     ) -> None:
         if not isinstance(reader_data, dict):
             return
-        if getattr(self, 'state_store', None) is not None:
+        store = getattr(self, 'state_store', None)
+        if store is not None and version_id is not None:
+            # Try the provided key type first, then its string form, so both
+            # int and str keys work consistently with the read path (issue #513).
+            # Any exception fails the step (Step Functions retries).
             try:
-                await _awaitv(self.state_store.set(version_id, dict(reader_data)))
-            except Exception:  # noqa: BLE001
-                try:
-                    await _awaitv(self.state_store.set(str(version_id), dict(reader_data)))
-                except Exception:  # noqa: BLE001
-                    pass
+                await _awaitv(store.set(version_id, dict(reader_data)))
+            except Exception:
+                if not isinstance(version_id, str):
+                    await _awaitv(store.set(str(version_id), dict(reader_data)))
+                else:
+                    raise
         for context in contexts:
             if context is None:
                 continue
@@ -822,7 +1074,9 @@ class PipelineStepWorker:
         if args:
             first = args[0]
             if isinstance(first, dict) or not isinstance(first, (str, bytes)):
-                sources.append(first)
+                sources.extend(_request_sources(first, {}))
+                if not isinstance(first, dict):
+                    sources.insert(0, first)
         sources.append(kwargs)
         for source in sources:
             value = _first(source, 'company_id', 'company', 'tenant_id', default=None)
@@ -852,10 +1106,6 @@ class PipelineStepWorker:
             value = result.get(name)
             if isinstance(value, (bool, int, float, str)):
                 attributes[name] = value
-        for name, source in _STEP_SPAN_DERIVED_COUNTS.get(step, ()):
-            value = result.get(source)
-            if isinstance(value, (list, tuple)):
-                attributes[name] = len(value)
         if step == 'embed':
             model_name = self._embedding_model_name()
             if model_name is not None:
@@ -926,60 +1176,15 @@ class PipelineStepWorker:
             merged.update(extra)
             request = merged
 
+        sources = _request_sources(request, kwargs)
+        if request is not None and not isinstance(request, dict):
+            sources.insert(0, request)
         company_id = _coerce_company(
-            _first(
-                request if isinstance(request, dict) else kwargs,
-                'company_id',
-                'company',
-                'tenant_id',
-                default=None,
-            )
+            _first_in_sources(sources, 'company_id', 'company', 'tenant_id')
         )
-        if company_id is None and isinstance(request, dict):
-            company_id = _coerce_company(request.get('company_id'))
-        version_id = _first(
-            request if isinstance(request, dict) else kwargs,
-            'version_id',
-            'document_version_id',
-            'id',
-            default=None,
-        )
-        document_id = _first(
-            request if isinstance(request, dict) else kwargs,
-            'document_id',
-            'documentId',
-            'doc_id',
-            default=None,
-        )
-        key = _first(
-            request if isinstance(request, dict) else kwargs,
-            'key',
-            'object_key',
-            's3_key',
-            'file_key',
-            default=None,
-        )
-
-        if isinstance(request, dict):
-            if company_id is None and 'company_id' in request:
-                company_id = _coerce_company(request.get('company_id'))
-            if version_id is None:
-                version_id = (
-                    request.get('version_id')
-                    or request.get('document_version_id')
-                    or request.get('id')
-                )
-            if document_id is None:
-                document_id = (
-                    request.get('document_id') or request.get('documentId') or request.get('doc_id')
-                )
-            if key is None:
-                key = (
-                    request.get('key')
-                    or request.get('object_key')
-                    or request.get('s3_key')
-                    or request.get('file_key')
-                )
+        version_id = _first_in_sources(sources, 'version_id', 'document_version_id', 'id')
+        document_id = _first_in_sources(sources, 'document_id', 'documentId', 'doc_id')
+        key = _first_in_sources(sources, 'key', 'object_key', 's3_key', 'file_key')
 
         if company_id is None and key:
             company_id = _coerce_company(_parse_key(key).get('company_id'))
@@ -987,19 +1192,6 @@ class PipelineStepWorker:
             version_id = _parse_key(key).get('version_id')
         if document_id is None and key:
             document_id = _parse_key(key).get('document_id')
-
-        if company_id is None:
-            company_id = _coerce_company(_first(kwargs, 'company_id', 'company', default=None))
-        if version_id is None:
-            version_id = _first(kwargs, 'version_id', 'document_version_id', 'id', default=None)
-        if document_id is None:
-            document_id = _first(kwargs, 'document_id', 'documentId', 'doc_id', default=None)
-        if key is None:
-            key = _first(kwargs, 'key', 'object_key', 's3_key', 'file_key', default=None)
-
-        if key is None:
-            # maybe extra has key
-            key = _first(extra, 'key', 'object_key', 's3_key', 'file_key', default=None)
 
         if company_id is None:
             raise ValueError('company_id is required')
@@ -1118,12 +1310,20 @@ class PipelineStepWorker:
         result = await self._run_step(
             cid, version, version_id, document_id, key, request, kwargs, context=context
         )
-        try:
-            if isinstance(result, dict) and 'context' not in result:
-                result['context'] = context
-        except Exception:  # noqa: BLE001
-            pass
-        return result
+        if not isinstance(result, dict):
+            return result
+        # Repeat the run identifiers on every handoff payload (issue #513):
+        # the next Step Functions step receives this object as ``state`` and
+        # must not have to recover them from a live entity.
+        result.setdefault('company_id', str(cid))
+        resolved_document_id = _get(version, 'document_id', 'documentId', default=document_id)
+        if version_id is not None:
+            result.setdefault('version_id', str(version_id))
+        if resolved_document_id is not None:
+            result.setdefault('document_id', str(resolved_document_id))
+        if key:
+            result.setdefault('key', str(key))
+        return _handoff_result(result, context)
 
     async def _run_step(
         self,
@@ -1156,7 +1356,6 @@ class PipelineStepWorker:
             return {
                 'step': step,
                 'status': 'committed',
-                'version': version,
                 'committed': True,
                 'idempotent': True,
                 'idempotent_noop': True,
@@ -1208,7 +1407,7 @@ class PipelineStepWorker:
             return {'step': step, 'status': 'ok', 'delta_tracking': self.delta_tracking}
         # default: mark processing progress
         await self._update_state(version, company_id, version_id, 'processing')
-        return {'step': step, 'status': 'processing', 'version': version}
+        return {'step': step, 'status': 'processing'}
 
     async def _step_read(
         self,
@@ -1243,9 +1442,12 @@ class PipelineStepWorker:
         return {
             'step': step,
             'status': 'processing',
-            'version': version,
-            'reader_result': reader_result,
-            'metrics': metrics,
+            'text_length': len(
+                reader_result.text
+                if isinstance(reader_result, ReaderResult)
+                else str(reader_result)
+            ),
+            'metric_count': len(metrics),
             'delta_tracking': delta_flag,
             'branch': branch,
         }
@@ -1295,12 +1497,10 @@ class PipelineStepWorker:
         return {
             'step': step,
             'status': 'processing',
-            'version': version,
             'delta_tracking': self.delta_tracking,
             'branch': branch,
-            'page_hashes': page_hashes,
-            'page_diff': reader_data.get('page_diff'),
             'delta_branch': branch,
+            'page_count': len(page_hashes),
         }
 
     async def _step_chunk(
@@ -1406,15 +1606,11 @@ class PipelineStepWorker:
         return {
             'step': step,
             'status': 'processing',
-            'version': version,
-            'chunks': chunks,
             'chunk_count': len(chunks),
             'changed_count': len(changed_entities),
             'removed_count': len(removed_chunk_ids),
             'unchanged_count': unchanged_count,
             'delta_tracking': self.delta_tracking,
-            'chunk_diff': reader_data.get('chunk_diff'),
-            'removed_chunk_ids': removed_chunk_ids,
         }
 
     async def _step_embed(
@@ -1498,8 +1694,6 @@ class PipelineStepWorker:
         return {
             'step': step,
             'status': 'processing',
-            'version': version,
-            'vectors': vectors,
             'embedded_count': len(vectors),
         }
 
@@ -1529,7 +1723,6 @@ class PipelineStepWorker:
             return {
                 'step': step,
                 'status': 'committed',
-                'version': version,
                 'committed': True,
                 'idempotent': True,
                 'idempotent_noop': True,
@@ -1878,7 +2071,6 @@ class PipelineStepWorker:
             return {
                 'step': step,
                 'status': 'committed',
-                'version': version,
                 'committed': True,
                 'chunk_count': len(chunk_entities),
                 'vector_count': len(vectors),
@@ -2078,7 +2270,6 @@ class PipelineStepWorker:
         return {
             'step': step,
             'status': 'cascaded',
-            'version': version,
             'cache_cleared': True,
             'cascade_triggered': True,
             'affected_documents': affected_document_ids,
@@ -2102,7 +2293,6 @@ class PipelineStepWorker:
         return {
             'step': step,
             'status': 'cache_cleared',
-            'version': version,
             'cache_cleared': True,
         }
 
@@ -2133,8 +2323,7 @@ class PipelineStepWorker:
         return {
             'step': step,
             'status': 'metrics_persisted',
-            'version': version,
-            'metrics': metrics,
+            'metric_count': len(metrics),
             'persisted': persisted,
         }
 
