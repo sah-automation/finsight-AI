@@ -274,6 +274,10 @@ class ComputeStack(LambdaStackBase):
             **gateway_kwargs,
         )
 
+        # Gateway also exports spans to X-Ray OTLP, so it needs the same
+        # observability permissions as the other Lambda functions.
+        self._grant_observability_permissions(gateway_role)
+
         # Least-privilege read for the master key the gateway fetches at startup
         gateway_fn.add_to_role_policy(
             iam.PolicyStatement(

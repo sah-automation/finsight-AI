@@ -355,7 +355,7 @@ class ObservabilityStack(Stack):
         """
 
         return {
-            'x-aws-log-group': _OBSERVABILITY_LOG_GROUP_PATTERN.format(env=self.env_name),
+            'x-aws-log-group': self.log_group.log_group_name,
             'x-aws-log-stream': self.log_stream_name,
         }
 

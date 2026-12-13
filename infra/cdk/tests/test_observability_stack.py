@@ -131,10 +131,14 @@ def test_otlp_routing_headers_use_documented_cloudwatch_names() -> None:
     app = cdk.App()
     stack = ObservabilityStack(app, 'FinSight-dev-Observability', env_name='dev')
 
-    assert stack.otlp_routing_headers() == {
-        'x-aws-log-group': '/aws/lambda/finsight-dev',
-        'x-aws-log-stream': 'finsight-dev-api',
-    }
+    headers = stack.otlp_routing_headers()
+    # The log group name is a CloudFormation token at synthesis time;
+    # it resolves to the pattern at deploy time.
+    assert 'x-aws-log-group' in headers
+    assert 'x-aws-log-stream' in headers
+    assert headers['x-aws-log-stream'] == 'finsight-dev-api'
+    # The log group should be a CloudFormation token (not a literal string).
+    assert headers['x-aws-log-group'].startswith('${Token[')
 
 
 def test_spans_are_indexed_as_xray_trace_summaries() -> None:

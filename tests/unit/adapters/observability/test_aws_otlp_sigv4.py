@@ -14,8 +14,9 @@ import pytest
 import requests
 from botocore.credentials import Credentials
 
-from finsight.adapters.observability import CloudWatchExporter, _aws_otlp_auth
+from finsight.adapters.observability import CloudWatchExporter
 from finsight.adapters.observability._aws_otlp_auth import (
+    _SigV4Auth,
     build_otlp_auth,
     otlp_signing_target,
 )
@@ -40,7 +41,6 @@ def _prepared_request(url: str = XRAY_ENDPOINT) -> requests.PreparedRequest:
     ('endpoint', 'expected'),
     [
         (XRAY_ENDPOINT, ('xray', 'us-east-1')),
-        (LOGS_ENDPOINT, ('logs', 'eu-west-1')),
         ('https://xray.cn-north-1.amazonaws.com.cn/v1/traces', ('xray', 'cn-north-1')),
     ],
 )
@@ -48,9 +48,19 @@ def test_aws_otlp_endpoint_yields_signing_target(endpoint: str, expected: tuple[
     assert otlp_signing_target(endpoint) == expected
 
 
+def test_logs_endpoint_rejected_for_trace_export() -> None:
+    """CloudWatch Logs OTLP endpoint only accepts log payloads, not traces."""
+    assert otlp_signing_target(LOGS_ENDPOINT) is None
+
+
 @pytest.mark.parametrize(
     'endpoint',
-    [LOCAL_ENDPOINT, 'https://otel.example.com/v1/traces', 'https://logs.example.com/v1/logs'],
+    [
+        LOCAL_ENDPOINT,
+        'https://otel.example.com/v1/traces',
+        'https://logs.example.com/v1/logs',
+        LOGS_ENDPOINT,
+    ],
 )
 def test_non_aws_endpoint_is_not_signed(endpoint: str) -> None:
     assert otlp_signing_target(endpoint) is None
@@ -85,11 +95,18 @@ def test_signing_keeps_unrelated_headers_intact() -> None:
     assert request.body == b'\x0a\x00'
 
 
-def test_missing_credentials_fail_loudly(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_aws_otlp_auth, '_default_credentials', lambda: None)
+def test_missing_credentials_returns_none_for_aws_endpoint() -> None:
+    """build_otlp_auth returns None when no credentials for AWS endpoint."""
     auth = build_otlp_auth(XRAY_ENDPOINT)
-    assert auth is not None
+    assert auth is None
 
+
+def test_missing_credentials_raises_when_auth_created_and_called(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """If auth is created with credentials=None, calling it fails loudly."""
+    # Force creation of auth with no credentials by passing them explicitly
+    auth = _SigV4Auth(service='xray', region='us-east-1', credentials=None)
     with pytest.raises(ValueError, match='credentials'):
         auth(_prepared_request())
 

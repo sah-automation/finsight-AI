@@ -34,7 +34,6 @@ class CloudWatchExporter(ObservabilityExporterPort):
         sample_rate: float = 1.0,
         service_name: str = 'finsight-ai',
         timeout: float = 0.5,
-        region: str | None = None,
         credentials: Any = None,
     ) -> None:
         self._endpoint = endpoint
@@ -43,11 +42,25 @@ class CloudWatchExporter(ObservabilityExporterPort):
         self._service_name = service_name
         self._timeout = timeout
         # AWS OTLP endpoints require SigV4; local/mock collectors stay unsigned.
-        self._auth = build_otlp_auth(endpoint, region=region, credentials=credentials)
+        # If no explicit credentials are given, fall back to the botocore default
+        # chain (execution role, env vars, ~/.aws). This is the composition root
+        # for this adapter — the auth module itself never reads the chain.
+        self._auth = build_otlp_auth(endpoint, credentials=credentials)
+        if self._auth is None and credentials is None and self._is_aws_endpoint(endpoint):
+            from botocore.session import get_session  # type: ignore[import-untyped]
+
+            default_credentials = get_session().get_credentials()
+            if default_credentials is not None:
+                self._auth = build_otlp_auth(endpoint, credentials=default_credentials)
 
         self._exporter: _OtelSpanExporter | None = None
         self._enabled = False
         self._init_exporter()
+
+    @staticmethod
+    def _is_aws_endpoint(endpoint: str) -> bool:
+        host = str(endpoint).split('://')[-1].split('/')[0]
+        return host.endswith(('.amazonaws.com', '.amazonaws.com.cn'))
 
     def _init_exporter(self) -> None:
         """Initialize the OTLP exporter with CloudWatch configuration."""
@@ -93,10 +106,6 @@ class CloudWatchExporter(ObservabilityExporterPort):
     @property
     def enabled(self) -> bool:
         return self._enabled
-
-    @property
-    def auth(self) -> Any:
-        return self._auth
 
     @property
     def otel_exporter(self) -> Any:

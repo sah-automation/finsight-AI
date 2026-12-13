@@ -19,7 +19,7 @@ from requests.auth import AuthBase
 _LOGGER = logging.getLogger(__name__)
 
 _AWS_HOST_SUFFIXES = ('.amazonaws.com', '.amazonaws.com.cn')
-_SIGNED_SERVICES = frozenset({'logs', 'monitoring', 'xray'})
+_SIGNED_SERVICES = frozenset({'xray'})
 _SIGNED_HEADER_NAMES = frozenset(
     {'Authorization', 'X-Amz-Date', 'X-Amz-Security-Token', 'X-Amz-Content-Sha256'}
 )
@@ -70,21 +70,12 @@ class _SigV4Auth(AuthBase):
     def _resolve_credentials(self) -> Any:
         credentials = self._credentials
         if credentials is None:
-            credentials = _default_credentials()
-        if credentials is None:
             raise ValueError(
-                'SigV4 signing for the OTLP export requires AWS credentials; none were found'
+                'SigV4 signing for the OTLP export requires AWS credentials; none were provided'
             )
         # Refresh short-lived credentials on every export so rotation is picked up.
         frozen = getattr(credentials, 'get_frozen_credentials', None)
         return frozen() if callable(frozen) else credentials
-
-
-def _default_credentials() -> Any:
-    """Resolve credentials from botocore's standard provider chain."""
-    from botocore.session import get_session  # type: ignore[import-untyped]
-
-    return get_session().get_credentials()
 
 
 def otlp_signing_target(endpoint: str, *, region: str | None = None) -> tuple[str, str] | None:
@@ -107,11 +98,20 @@ def build_otlp_auth(
     region: str | None = None,
     credentials: Any = None,
 ) -> Any | None:
-    """Build a requests auth object for AWS OTLP endpoints, or ``None``."""
+    """Build a requests auth object for AWS OTLP endpoints, or ``None``.
+
+    If ``endpoint`` is an AWS OTLP endpoint and ``credentials`` is ``None``,
+    this function returns ``None``. The caller should either inject credentials
+    from the composition root or fall back to the botocore default chain
+    explicitly (not inside the auth class).
+    """
     target = otlp_signing_target(endpoint, region=region)
     if target is None:
         return None
     service, resolved_region = target
+    if credentials is None:
+        _LOGGER.debug('OTLP endpoint %s requires SigV4 but no credentials provided', endpoint)
+        return None
     _LOGGER.debug('OTLP export will be SigV4-signed for service %s', service)
     return _SigV4Auth(service=service, region=resolved_region, credentials=credentials)
 

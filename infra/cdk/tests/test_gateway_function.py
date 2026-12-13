@@ -113,10 +113,17 @@ def test_gateway_function_exports_spans_to_xray_otlp_endpoint() -> None:
     variables = gateway['Properties']['Environment']['Variables']
 
     assert variables['OTLP_ENDPOINT'] == 'https://xray.us-east-1.amazonaws.com/v1/traces'
-    assert json.loads(str(variables['OTLP_HEADERS'])) == {
-        'x-aws-log-group': '/aws/lambda/finsight-prod',
-        'x-aws-log-stream': 'finsight-prod-api',
-    }
+    otlp_headers = variables['OTLP_HEADERS']
+    # OTLP_HEADERS is a Fn::Join that produces JSON at deploy time.
+    assert isinstance(otlp_headers, dict)
+    assert 'Fn::Join' in otlp_headers
+    join_parts = otlp_headers['Fn::Join'][1]
+    join_str = json.dumps(join_parts)
+    assert 'x-aws-log-group' in join_str
+    assert 'x-aws-log-stream' in join_str
+    assert 'finsight-prod-api' in join_str
+    assert 'Fn::ImportValue' in join_str
+    assert 'Observability' in join_str
 
 
 def test_gateway_master_key_param_is_ssm_owned() -> None:

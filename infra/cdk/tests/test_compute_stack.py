@@ -94,15 +94,24 @@ def test_lambda_otlp_headers_are_json_routing_headers() -> None:
 
     CloudWatch's OTLP traces endpoint needs the documented singular header
     names (``x-aws-log-group`` / ``x-aws-log-stream``) to store spans in the
-    custom Observability log group (issue #501).
+    custom Observability log group (issue #501). The log group name is a
+    cross-stack import value at synthesis time.
     """
     variables = _environment_variables(_compute_template('dev'))
 
-    headers = json.loads(str(variables['OTLP_HEADERS']))
-    assert headers == {
-        'x-aws-log-group': '/aws/lambda/finsight-dev',
-        'x-aws-log-stream': 'finsight-dev-api',
-    }
+    otlp_headers = variables['OTLP_HEADERS']
+    # OTLP_HEADERS is a Fn::Join that produces JSON at deploy time.
+    # Check the join parts contain the expected keys.
+    assert isinstance(otlp_headers, dict)
+    assert 'Fn::Join' in otlp_headers
+    join_parts = otlp_headers['Fn::Join'][1]
+    # The join parts should contain the log group import and stream name.
+    join_str = json.dumps(join_parts)
+    assert 'x-aws-log-group' in join_str
+    assert 'x-aws-log-stream' in join_str
+    assert 'finsight-dev-api' in join_str
+    assert 'Fn::ImportValue' in join_str
+    assert 'Observability' in join_str
 
 
 def test_lambda_environment_uses_loader_environment_name() -> None:
