@@ -29,7 +29,10 @@ def _load_script() -> Any:
     return module
 
 
-apply_billing_guardrails = _load_script()
+@pytest.fixture
+def apply_billing_guardrails() -> Any:
+    """Lazy-load the script to avoid importing CDK in unit test environment."""
+    return _load_script()
 
 
 class FakeBudgets:
@@ -93,7 +96,7 @@ class FakeCostExplorer:
 
 
 @pytest.fixture
-def alerts() -> Any:
+def alerts(apply_billing_guardrails: Any) -> Any:
     return apply_billing_guardrails.AlertsConfig(
         monthly_budget_usd=Decimal('5'),
         anomaly_threshold_usd=Decimal('5'),
@@ -101,7 +104,9 @@ def alerts() -> Any:
     )
 
 
-def test_budget_is_built_from_the_configured_amount(alerts) -> None:
+def test_budget_is_built_from_the_configured_amount(
+    apply_billing_guardrails: Any, alerts: Any
+) -> None:
     budgets = FakeBudgets()
 
     apply_billing_guardrails.apply_budget(budgets, alerts, ACCOUNT)
@@ -113,7 +118,9 @@ def test_budget_is_built_from_the_configured_amount(alerts) -> None:
     assert created['Budget']['TimeUnit'] == 'MONTHLY'
 
 
-def test_budget_carries_email_subscribers_for_actual_and_forecast(alerts) -> None:
+def test_budget_carries_email_subscribers_for_actual_and_forecast(
+    apply_billing_guardrails: Any, alerts: Any
+) -> None:
     budgets = FakeBudgets()
 
     apply_billing_guardrails.apply_budget(budgets, alerts, ACCOUNT)
@@ -126,7 +133,7 @@ def test_budget_carries_email_subscribers_for_actual_and_forecast(alerts) -> Non
         ]
 
 
-def test_budget_amount_is_not_hard_coded(alerts) -> None:
+def test_budget_amount_is_not_hard_coded(apply_billing_guardrails: Any, alerts: Any) -> None:
     bigger = apply_billing_guardrails.AlertsConfig(
         monthly_budget_usd=Decimal('42.50'),
         anomaly_threshold_usd=Decimal('5'),
@@ -139,7 +146,9 @@ def test_budget_amount_is_not_hard_coded(alerts) -> None:
     assert budgets.created[0]['Budget']['BudgetLimit'] == {'Amount': '42.50', 'Unit': 'USD'}
 
 
-def test_existing_budget_is_re_applied_not_duplicated(alerts) -> None:
+def test_existing_budget_is_re_applied_not_duplicated(
+    apply_billing_guardrails: Any, alerts: Any
+) -> None:
     budgets = FakeBudgets(
         existing=[
             {'BudgetName': apply_billing_guardrails.BUDGET_NAME, 'BudgetLimit': {'Amount': '5'}}
@@ -154,7 +163,9 @@ def test_existing_budget_is_re_applied_not_duplicated(alerts) -> None:
     assert [b['BudgetName'] for b in budgets.existing] == [apply_billing_guardrails.BUDGET_NAME]
 
 
-def test_anomaly_monitor_is_reused_when_it_already_exists(alerts) -> None:
+def test_anomaly_monitor_is_reused_when_it_already_exists(
+    apply_billing_guardrails: Any, alerts: Any
+) -> None:
     ce = FakeCostExplorer(
         monitors=[
             {
@@ -172,7 +183,9 @@ def test_anomaly_monitor_is_reused_when_it_already_exists(alerts) -> None:
     ]
 
 
-def test_anomaly_subscription_uses_the_configured_threshold(alerts) -> None:
+def test_anomaly_subscription_uses_the_configured_threshold(
+    apply_billing_guardrails: Any, alerts: Any
+) -> None:
     ce = FakeCostExplorer()
 
     apply_billing_guardrails.apply_anomaly(ce, alerts)
@@ -184,7 +197,9 @@ def test_anomaly_subscription_uses_the_configured_threshold(alerts) -> None:
     assert dimensions['Values'] == ['5']
 
 
-def test_existing_subscription_is_not_duplicated(alerts) -> None:
+def test_existing_subscription_is_not_duplicated(
+    apply_billing_guardrails: Any, alerts: Any
+) -> None:
     ce = FakeCostExplorer(
         monitors=[
             {
@@ -206,7 +221,9 @@ def test_existing_subscription_is_not_duplicated(alerts) -> None:
     assert ce.created_subscriptions == []
 
 
-def test_config_loader_is_the_single_reader_of_the_budget_amount() -> None:
+def test_config_loader_is_the_single_reader_of_the_budget_amount(
+    apply_billing_guardrails: Any,
+) -> None:
     alerts = apply_billing_guardrails.load_billing_alerts('prod')
 
     assert alerts.monthly_budget_usd == Decimal('5')
@@ -214,7 +231,9 @@ def test_config_loader_is_the_single_reader_of_the_budget_amount() -> None:
     assert '@' in alerts.notification_email
 
 
-def test_verify_warns_when_the_budget_carries_no_email_subscriber() -> None:
+def test_verify_warns_when_the_budget_carries_no_email_subscriber(
+    apply_billing_guardrails: Any,
+) -> None:
     budgets = FakeBudgets(existing=[{'BudgetName': apply_billing_guardrails.BUDGET_NAME}])
     ce = FakeCostExplorer()
 
@@ -224,7 +243,7 @@ def test_verify_warns_when_the_budget_carries_no_email_subscriber() -> None:
     assert report['warnings']
 
 
-def test_verify_reports_the_anomaly_subscriber_status() -> None:
+def test_verify_reports_the_anomaly_subscriber_status(apply_billing_guardrails: Any) -> None:
     budgets = FakeBudgets(
         existing=[
             {

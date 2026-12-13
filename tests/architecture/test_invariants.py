@@ -1539,6 +1539,8 @@ _LEGACY_EXCEPTION_FRESHNESS_COMMITS = frozenset(
         'dcddf48dc1b4a75c5727cbcd3c555b86a49fdf22',  # pragma: allowlist secret — Merge pr/c1-vector-store: docs(adapters) (#316)
         # Phase 2 commit that touched documents.py and test_invariants.py together.
         '8fc882cef985c41a413349676b0b7a86336be4a0',  # pragma: allowlist secret — feat: Phase 2.6: Users Management API (Phase 2.6 Settings)
+        # feat(observability): trace every ingestion pipeline step (#499)
+        '547c23db26a791ea7dce16cf2c72274907334153',  # pragma: allowlist secret
     }
 )
 

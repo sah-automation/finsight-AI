@@ -57,6 +57,15 @@ NON_TENANT_CLASS_NAMES: frozenset[str] = frozenset(
     }
 )
 
+# Function names that match DATA_METHOD_KEYWORDS but are not data access
+# methods (e.g., utility functions that parse/transform without tenant context).
+# These are exempt from the company_id requirement check.
+NON_TENANT_FUNCTION_NAMES: frozenset[str] = frozenset(
+    {
+        'otlp_signing_target',  # Parses endpoint URL to derive (service, region) for SigV4
+    }
+)
+
 # Identifiers that must never be passed directly to a logger.
 SENSITIVE_LOG_IDENTIFIERS: frozenset[str] = frozenset(
     {
@@ -158,6 +167,42 @@ def find_function_defs(tree: ast.Module) -> list[tuple[str, int, int]]:
     return functions
 
 
+def _collect_param_names(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
+    """Collect all parameter names from a function definition."""
+    args = node.args
+    param_names = [arg.arg for arg in args.posonlyargs]
+    param_names += [arg.arg for arg in args.args]
+    param_names += [arg.arg for arg in args.kwonlyargs]
+    if args.vararg:
+        param_names.append(args.vararg.arg)
+    if args.kwarg:
+        param_names.append(args.kwarg.arg)
+    return param_names
+
+
+def _is_data_method(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Check if a method name matches data access keywords and is not exempt."""
+    if node.name.startswith('_'):
+        return False
+    if any(is_property_decorator(decorator) for decorator in node.decorator_list):
+        return False
+    if node.name in NON_TENANT_FUNCTION_NAMES:
+        return False
+    method_name = node.name.lower()
+    return any(keyword in method_name for keyword in DATA_METHOD_KEYWORDS)
+
+
+def _is_non_tenant_class(class_name: str | None) -> bool:
+    """Check if a class is exempt from tenant isolation checks."""
+    if class_name is None:
+        return False
+    return (
+        class_name.startswith('_')
+        or class_name.endswith(('Chunk', 'Result'))
+        or class_name in NON_TENANT_CLASS_NAMES
+    )
+
+
 def find_methods_without_company_id(package_path: Path) -> list[tuple[str, str, int]]:
     """Find public data methods that do not accept company_id."""
     violations = []
@@ -181,34 +226,14 @@ def find_methods_without_company_id(package_path: Path) -> list[tuple[str, str, 
         for node in ast.walk(tree):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            if node.name.startswith('_'):
-                continue
-            if any(is_property_decorator(decorator) for decorator in node.decorator_list):
+            if not _is_data_method(node):
                 continue
 
             class_name = enclosing_class_name(node, parent_map)
-            # Private or value-object helper classes (e.g. stream chunks) are not
-            # tenant data accessors; their dict-style helpers are false positives.
-            if class_name is not None and (
-                class_name.startswith('_')
-                or class_name.endswith(('Chunk', 'Result'))
-                or class_name in NON_TENANT_CLASS_NAMES
-            ):
+            if _is_non_tenant_class(class_name):
                 continue
 
-            method_name = node.name.lower()
-            if not any(keyword in method_name for keyword in DATA_METHOD_KEYWORDS):
-                continue
-
-            args = node.args
-            param_names = [arg.arg for arg in args.posonlyargs]
-            param_names += [arg.arg for arg in args.args]
-            param_names += [arg.arg for arg in args.kwonlyargs]
-            if args.vararg:
-                param_names.append(args.vararg.arg)
-            if args.kwarg:
-                param_names.append(args.kwarg.arg)
-
+            param_names = _collect_param_names(node)
             if 'company_id' not in param_names:
                 violations.append((str(filepath), node.name, node.lineno))
     return violations
