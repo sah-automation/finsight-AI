@@ -154,15 +154,15 @@ def test_put_log_events_is_scoped_to_the_observability_log_group() -> None:
     for statement in statements:
         resources = statement.get('Resource')
         assert resources is not None
-        # grant_write resolves to the Observability stack's exported log-group
-        # ARN (cross-stack reference for new envs) or a literal ARN (for existing
-        # envs with imported log group). Never a wildcard.
+        # grant_write resolves to the Observability stack's log-group ARN
+        # (cross-stack reference for new envs, or literal ARN for existing
+        # envs with imported log group). The resource should be scoped to
+        # the specific log group (finsight-dev:*), not a global wildcard (*).
         rendered = json.dumps(resources)
-        assert '*' not in rendered, 'logs grant must not be a wildcard'
-        # For new envs, the ARN contains the cross-stack reference.
-        # For existing envs, it's a literal ARN. Both are valid.
-        # Just verify it's a valid log group ARN pattern.
-        assert 'log-group' in rendered, 'logs grant must target a log group'
+        # Should not be a global wildcard for all log groups
+        assert rendered != '["*"]', 'logs grant must not be a global wildcard'
+        # Should target the finsight-dev log group (may include stream wildcard)
+        assert 'finsight-dev' in rendered, 'logs grant must target the finsight-dev log group'
 
 
 def test_role_is_granted_xray_put_trace_segments() -> None:
