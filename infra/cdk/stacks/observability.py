@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from aws_cdk import Duration, Stack
+from aws_cdk import Duration, RemovalPolicy, Stack
 from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_xray as xray
@@ -143,12 +143,21 @@ class ObservabilityStack(Stack):
         # Custom Observability log group — receives OTLP spans through the
         # X-Ray OTLP traces endpoint with x-aws-log-group headers (issue #501).
         # Not used by current metric filters.
-        # Import existing log group to avoid ResourceExistenceCheck on re-deploy
-        # (prod has RETAIN removal policy, so log group persists after stack deletion).
-        self.log_group = logs.LogGroup.from_log_group_name(
+        #
+        # This group is managed by CloudFormation so OTLP routing headers and the
+        # X-Ray resource policy always have a real destination. It was already
+        # created by this stack under the same logical id, so keep that id and
+        # name stable: changing them makes CloudFormation's
+        # AWS::EarlyValidation::ResourceExistenceCheck treat the group as a new
+        # resource and fail with a name conflict. ``prod`` retains the group even
+        # if the stack is deleted so historical spans survive a rollback.
+        self.log_group_name = _OBSERVABILITY_LOG_GROUP_PATTERN.format(env=env_name)
+        self.log_group = logs.LogGroup(
             self,
             f'AppLogGroup{env_name}',
-            log_group_name=_OBSERVABILITY_LOG_GROUP_PATTERN.format(env=env_name),
+            log_group_name=self.log_group_name,
+            retention=logs.RetentionDays.ONE_MONTH,
+            removal_policy=RemovalPolicy.RETAIN if env_name == 'prod' else RemovalPolicy.DESTROY,
         )
 
         # The API Lambda's log group — deterministic name based on function name.
@@ -276,9 +285,17 @@ class ObservabilityStack(Stack):
                     cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD
                 )
 
+            # Keep the alarm logical id stable across refactors. The deployed
+            # stack owns alarms named ``finsight-{env}-<signal>`` under
+            # ``<Signal>Alarm``. Deriving the id from the metric-filter id (for
+            # example ``<Signal>MetricFilterAlarm``) would create *new* alarms
+            # with the same AlarmName while the old ones still exist, which
+            # fails CloudFormation early validation with
+            # NAME_CONFLICT_VALIDATION (issue #508).
+            alarm_construct_id = cid.removesuffix('MetricFilter') + 'Alarm'
             self.alarms[key] = cloudwatch.Alarm(
                 self,
-                f'{cid}Alarm',
+                alarm_construct_id,
                 **alarm_kwargs,
             )
 
@@ -348,28 +365,25 @@ class ObservabilityStack(Stack):
 
         CloudWatch's OTLP traces endpoint requires the documented singular
         ``x-aws-log-group`` and ``x-aws-log-stream`` headers naming the
-        destination. Values are the synthesized log-group name and a
+        destination. Values are the deterministic log-group name and a
         deterministic stream name, so the deployed Lambda can export spans
-        straight into this log group (issue #501).
+        straight into this stack's log group (issue #501).
         """
 
         return {
-            'x-aws-log-group': self.log_group.log_group_name,
+            'x-aws-log-group': self.log_group_name,
             'x-aws-log-stream': self.log_stream_name,
         }
 
     def _grant_xray_span_indexing(self, env_name: str) -> None:
         """Allow CloudWatch Logs to index this group's spans as trace summaries.
 
-        Uses a hardcoded ARN pattern for the log group to avoid CloudFormation
-        ResourceExistenceCheck when the log group was previously created by this
-        stack (with RETAIN policy) and is now imported via from_log_group_name.
+        The log group is managed by this stack. Use its deterministic name to
+        construct the ARN pattern for the X-Ray resource policy.
         """
-        # Use a literal ARN pattern instead of a token to avoid CloudFormation
-        # validation issues with previously created log groups.
         log_group_arn_pattern = (
             f'arn:{self.partition}:logs:{self.region}:{self.account}'
-            f':log-group:{_OBSERVABILITY_LOG_GROUP_PATTERN.format(env=env_name)}'
+            f':log-group:{self.log_group_name}'
         )
         document = self.to_json_string(
             {

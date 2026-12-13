@@ -19,18 +19,44 @@ def _template(env_name: str) -> Template:
     return Template.from_stack(stack)
 
 
-def test_log_group_is_defined() -> None:
-    # The custom Observability log group may be created by the stack (new envs)
-    # or imported from an existing resource (prod with RETAIN policy).
-    # Either way, the stack must have a reference to it.
-    # For new envs, the group is in the template. For existing, it's imported.
-    # We can't easily test import in a synthesis test, so just verify the
-    # stack synthesizes without error and has the OTLP headers method.
-    app = cdk.App()
-    stack = ObservabilityStack(app, 'FinSight-dev-Observability', env_name='dev')
-    headers = stack.otlp_routing_headers()
-    assert 'x-aws-log-group' in headers
-    assert 'x-aws-log-stream' in headers
+def test_log_group_is_managed_with_stable_logical_id() -> None:
+    """The Observability log group stays managed by CloudFormation.
+
+    It already exists in the deployed stack under ``AppLogGroup<env>``. Keeping
+    that logical id and name stable is required: importing it or changing the
+    id makes CloudFormation's early validation treat it as a new resource and
+    fail with NAME_CONFLICT_VALIDATION (issue #508).
+    """
+    template = _template('dev')
+    groups = template.find_resources('AWS::Logs::LogGroup')
+    assert len(groups) == 1
+    logical_id, resource = next(iter(groups.items()))
+    assert logical_id.startswith('AppLogGroup')
+    assert resource['Properties']['LogGroupName'] == '/aws/lambda/finsight-dev'
+    assert resource['Properties']['RetentionInDays'] == 30  # noqa: PLR2004
+
+
+def test_alarm_logical_ids_match_deployed_resources() -> None:
+    """Alarm logical ids must not drift, or their names collide on deploy.
+
+    CloudFormation rejects a change set when a new logical resource reuses the
+    ``AlarmName`` of an existing resource that is being replaced
+    (NAME_CONFLICT_VALIDATION, issue #508). The deployed alarms live under
+    ``<Signal>Alarm``, so assert every alarm id carries one of those prefixes.
+    """
+    template = _template('dev')
+    alarms = template.find_resources('AWS::CloudWatch::Alarm')
+    expected_prefixes = {
+        'FallbackModel3UsedAlarm',
+        'RerankerDownAlarm',
+        'EmbeddingRetriesExceededAlarm',
+        'JobInRetryListAlarm',
+        'RoleCacheStaleAlarm',
+        'DashboardLatencyAlarm',
+    }
+    assert len(alarms) == 6  # noqa: PLR2004
+    for logical_id in alarms:
+        assert any(logical_id.startswith(prefix) for prefix in expected_prefixes), logical_id
 
 
 def test_six_metric_filters_exist() -> None:
@@ -140,15 +166,13 @@ def test_otlp_routing_headers_use_documented_cloudwatch_names() -> None:
     stack = ObservabilityStack(app, 'FinSight-dev-Observability', env_name='dev')
 
     headers = stack.otlp_routing_headers()
-    # The log group name is a CloudFormation token at synthesis time for new
-    # environments (created by stack), or a literal string for existing
-    # environments (imported log group). Both are valid.
+    # The log group name is a deterministic string (not a CloudFormation token)
+    # because the resource is created with an explicit, stable name.
     assert 'x-aws-log-group' in headers
     assert 'x-aws-log-stream' in headers
     assert headers['x-aws-log-stream'] == 'finsight-dev-api'
-    # The log group name should be a non-empty string (token or literal).
-    assert headers['x-aws-log-group']
-    assert isinstance(headers['x-aws-log-group'], str)
+    # The log group name should be the literal pattern.
+    assert headers['x-aws-log-group'] == '/aws/lambda/finsight-dev'
 
 
 def test_spans_are_indexed_as_xray_trace_summaries() -> None:
@@ -178,5 +202,5 @@ def test_spans_are_indexed_as_xray_trace_summaries() -> None:
     assert 'xray:GetIndexingRules' in rendered
     assert 'aws:SourceAccount' in rendered
     # The indexing statement must be scoped to this stack's log group, not '*'.
-    assert 'AppLogGroup' in rendered
+    assert '/aws/lambda/finsight-dev' in rendered
     assert 'logs.amazonaws.com' in rendered
