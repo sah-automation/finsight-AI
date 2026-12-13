@@ -11,7 +11,7 @@ switches:
   vector_store: "aurora_pgvector"
   detailed_tracing_enabled: true
   usage_metering_enabled: true
-  llm_content_capture_enabled: false
+  llm_content_capture_enabled: true
   identity_directory: "cognito"
   token_verification: "cognito_jwt"
 

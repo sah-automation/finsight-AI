@@ -32,6 +32,32 @@ dev:
       retention_days: 30
     waf_enabled: false
     waf_rate_limit: 1000
+  lambda:
+    # Lambda sizing for the CDK stacks (ADR-0002). The application config
+    # loader rejects a `lambda` block (its typed field is `lambda_`), and the
+    # compute and ingestion stacks read these values through stacks.env_config.
+    api:
+      memory_mb: 1024
+      timeout_seconds: 30
+    gateway:
+      memory_mb: 512
+      timeout_seconds: 900
+    ingestion:
+      memory_mb: 1024
+      timeout_seconds: 300
+    ingestion_starter:
+      memory_mb: 256
+      timeout_seconds: 30
+    step_functions:
+      task_timeout_seconds: 300
+      dlq_timeout_seconds: 60
+      max_attempts: 3
+      interval_seconds: 2
+      backoff_rate: 2.0
+    sqs_trigger:
+      batch_size: 1
+      max_batching_window_seconds: 0
+      retry_attempts: 3
 staging:
   name: staging
   environment: staging
@@ -59,6 +85,32 @@ staging:
       retention_days: 30
     waf_enabled: false
     waf_rate_limit: 1000
+  lambda:
+    # Lambda sizing for the CDK stacks (ADR-0002). The application config
+    # loader rejects a `lambda` block (its typed field is `lambda_`), and the
+    # compute and ingestion stacks read these values through stacks.env_config.
+    api:
+      memory_mb: 1024
+      timeout_seconds: 30
+    gateway:
+      memory_mb: 512
+      timeout_seconds: 900
+    ingestion:
+      memory_mb: 1024
+      timeout_seconds: 300
+    ingestion_starter:
+      memory_mb: 256
+      timeout_seconds: 30
+    step_functions:
+      task_timeout_seconds: 300
+      dlq_timeout_seconds: 60
+      max_attempts: 3
+      interval_seconds: 2
+      backoff_rate: 2.0
+    sqs_trigger:
+      batch_size: 1
+      max_batching_window_seconds: 0
+      retry_attempts: 3
 prod:
   name: prod
   environment: production
@@ -93,6 +145,32 @@ prod:
       retention_days: 30
     waf_enabled: false
     waf_rate_limit: 1000
+  lambda:
+    # Lambda sizing for the CDK stacks (ADR-0002). The application config
+    # loader rejects a `lambda` block (its typed field is `lambda_`), and the
+    # compute and ingestion stacks read these values through stacks.env_config.
+    api:
+      memory_mb: 1024
+      timeout_seconds: 30
+    gateway:
+      memory_mb: 512
+      timeout_seconds: 900
+    ingestion:
+      memory_mb: 1024
+      timeout_seconds: 300
+    ingestion_starter:
+      memory_mb: 256
+      timeout_seconds: 30
+    step_functions:
+      task_timeout_seconds: 300
+      dlq_timeout_seconds: 60
+      max_attempts: 3
+      interval_seconds: 2
+      backoff_rate: 2.0
+    sqs_trigger:
+      batch_size: 1
+      max_batching_window_seconds: 0
+      retry_attempts: 3
   web_logging:
     # Vercel OIDC federation, team issuer mode (recommended by Vercel). The
     # issuer carries the team slug and the default audience is the team URL;

@@ -286,7 +286,7 @@ def test_dependency_vendoring_commands_pin_the_lambda_platform(tmp_path: Path) -
 def test_default_build_produces_both_packages(
     source_tree: Path, deps_dir: Path, tmp_path: Path
 ) -> None:
-    """The deploy pipeline needs api.zip, gateway.zip, and auth_layer.zip, each with a checksum."""
+    """The deploy pipeline needs api.zip, gateway.zip, auth_layer.zip, and ingestion.zip, each with a checksum."""
     output = tmp_path / 'out'
     build_lambda_module.build_lambda(output, source_root=source_tree, deps_dir=deps_dir)
 
@@ -298,6 +298,8 @@ def test_default_build_produces_both_packages(
         'auth_layer.zip.sha256',
         'gateway.zip',
         'gateway.zip.sha256',
+        'ingestion.zip',
+        'ingestion.zip.sha256',
     ]
     assert (output / 'gateway.zip.sha256').read_text(encoding='utf-8').endswith('  gateway.zip\n')
 

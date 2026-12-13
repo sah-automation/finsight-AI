@@ -75,6 +75,7 @@ class ProcessingStep(PipelineStepWorker):
         app: Any = None,
         context: Any = None,
         delta_tracking: Any = None,
+        tracing: Any = None,
     ) -> None:
         def _pick(mapping: dict[str, Any]) -> Any:
             for value in mapping.values():
@@ -122,6 +123,7 @@ class ProcessingStep(PipelineStepWorker):
         super().__init__(
             document_repository=doc_repo,
             config=cfg,
+            tracing=tracing,
             step_name='processing',
             **({'delta_tracking': delta_tracking} if delta_tracking is not None else {}),
         )

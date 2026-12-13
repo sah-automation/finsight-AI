@@ -62,6 +62,7 @@ class DeltaStep(PipelineStepWorker):
         store: Any = None,
         context_store: Any = None,
         step_state_store: Any = None,
+        tracing: Any = None,
     ) -> None:
         super().__init__(
             reader=reader
@@ -88,6 +89,7 @@ class DeltaStep(PipelineStepWorker):
                 else (storage if storage is not None else s3)
             ),
             page_router_enabled=page_router_enabled,
+            tracing=tracing,
             step_name='delta',
         )
         self.state_store = (

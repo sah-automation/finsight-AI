@@ -77,6 +77,20 @@ class TracingPortContract:
         span = asyncio.run(tracer.start_span('co1', 'op', metadata={'meta_key': 'meta_value'}))
         assert span.attributes.get('meta_key') == 'meta_value'  # type: ignore[attr-defined]
 
+    def test_aggregate_counts_survive_redaction_but_content_does_not(
+        self, tracer: TracingPort
+    ) -> None:
+        """Step counters are aggregates; chunk text stays redacted (ADR-0005)."""
+        span = asyncio.run(
+            tracer.start_span(
+                'co1',
+                'chunk',
+                attributes={'chunk_count': 3, 'chunk_text': 'raw chunk content'},
+            )
+        )
+        assert span.attributes.get('chunk_count') == 3
+        assert 'chunk_text' not in span.attributes
+
     # ===== Minimal/disabled mode =====
 
     def test_start_span_respects_active_false(self, tracer: TracingPort) -> None:

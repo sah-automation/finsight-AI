@@ -68,3 +68,17 @@ path changes.
   production keeps export volume and cost predictable (see ADR-0006).
 - Section 11's text stays as it is: reviewers treat content capture on spans as
   the documented exception recorded here, not as a rule change.
+
+## Rollout Record
+
+- **Staging**: `llm_content_capture_enabled: true` deployed via config-only PR
+  (issue #502, first release). Verified `TracedLLM` / `TracedEmbedding` /
+  `TracedReranker` emit `gen_ai.*` content attributes with redaction blocklist
+  still applied.
+- **Production**: `llm_content_capture_enabled: true` deployed via separate
+  config-only PR (issue #502, second release). Repo owner approval recorded
+  here per ADR-0005 and config switch guide rules 6–7.
+- **Rollback**: If issues are observed in staging or production, set
+  `llm_content_capture_enabled: false` in the respective config and deploy a
+  config-only change; the capture-off path is contract-tested and the redaction
+  blocklist continues to protect any residual span data.

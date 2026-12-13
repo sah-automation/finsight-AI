@@ -625,10 +625,10 @@ OVERSIZED_PRIVATE_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
         'owner': 'application',
         'removal_condition': 'Split the helper once a focused seam is extracted.',
     },
-    'application/ingest_document/pipeline_step_worker.py::_handle_request': {
-        'reason': 'Private helper exceeds the 60-line ratchet; pending refactor.',
+    'application/ingest_document/pipeline_step_worker.py::_execute_request': {
+        'reason': 'Pre-existing ingestion dispatch body; renamed only so tracing can wrap it.',
         'owner': 'application',
-        'removal_condition': 'Split the helper once a focused seam is extracted.',
+        'removal_condition': 'Split dispatch into per-step handlers once each branch is tested.',
     },
     'application/ingest_document/pipeline_step_worker.py::_run_step': {
         'reason': 'Private helper exceeds the 60-line ratchet; pending refactor.',
@@ -1539,6 +1539,8 @@ _LEGACY_EXCEPTION_FRESHNESS_COMMITS = frozenset(
         'dcddf48dc1b4a75c5727cbcd3c555b86a49fdf22',  # pragma: allowlist secret — Merge pr/c1-vector-store: docs(adapters) (#316)
         # Phase 2 commit that touched documents.py and test_invariants.py together.
         '8fc882cef985c41a413349676b0b7a86336be4a0',  # pragma: allowlist secret — feat: Phase 2.6: Users Management API (Phase 2.6 Settings)
+        # feat(observability): trace every ingestion pipeline step (#499)
+        '547c23db26a791ea7dce16cf2c72274907334153',  # pragma: allowlist secret
     }
 )
 

@@ -1,0 +1,251 @@
+"""Unit tests for the ingestion Lambda handler (worker.py)."""
+
+from __future__ import annotations
+
+import inspect
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from finsight.entrypoints.ingestion.worker import (
+    _extract_step_name,
+    _handle_error,
+    _resolve_step_key,
+    handler,
+)
+
+
+class TestExtractStepName:
+    """Tests for _extract_step_name function."""
+
+    def test_extracts_step_from_new_payload_format(self) -> None:
+        """Test extraction from new payload format with step and state."""
+        event = {
+            'step': 'ReadRoute',
+            'state': {'company_id': 'test-company', 'document_id': 'test-doc'},
+        }
+        step_name = _extract_step_name(event)
+        assert step_name == 'ReadRoute'
+        # Verify state was merged into event
+        assert event['company_id'] == 'test-company'
+        assert event['document_id'] == 'test-doc'
+
+    def test_extracts_step_as_string(self) -> None:
+        event = {'step': 123, 'state': {'company_id': 'test-company'}}
+        assert _extract_step_name(event) == '123'
+
+    def test_raises_when_step_missing(self) -> None:
+        event = {'state': {'company_id': 'test-company', 'document_id': 'test-doc'}}
+        with pytest.raises(ValueError, match='Step name not found in event'):
+            _extract_step_name(event)
+
+    def test_raises_when_event_empty(self) -> None:
+        event = {}
+        with pytest.raises(ValueError, match='Step name not found in event'):
+            _extract_step_name(event)
+
+    def test_handles_state_not_dict(self) -> None:
+        """Test that non-dict state is handled gracefully."""
+        event = {'step': 'ReadRoute', 'state': 'not a dict'}
+        step_name = _extract_step_name(event)
+        assert step_name == 'ReadRoute'
+        # Event should not be modified since state is not a dict
+        assert 'company_id' not in event
+
+
+class TestResolveStepKey:
+    """Tests for _resolve_step_key function."""
+
+    def test_maps_known_steps(self) -> None:
+        assert _resolve_step_key('Scan') == 'scan'
+        assert _resolve_step_key('ReadRoute') == 'read'
+        assert _resolve_step_key('Chunk') == 'chunk'
+        assert _resolve_step_key('Delta') == 'delta'
+        assert _resolve_step_key('Embed') == 'embed'
+        assert _resolve_step_key('SaveCommit') == 'save'
+        assert _resolve_step_key('CascadeCacheClear') == 'cascade'
+        assert _resolve_step_key('Completion') == 'cache'
+
+    def test_falls_back_to_lowercase_for_unknown(self) -> None:
+        assert _resolve_step_key('UnknownStep') == 'unknownstep'
+        assert _resolve_step_key('CustomTask') == 'customtask'
+
+
+class TestHandleError:
+    """Tests for _handle_error function."""
+
+    def test_returns_structured_error_response(self) -> None:
+        exc = ValueError('test error')
+        result = _handle_error(exc)
+
+        assert result['error'] == 'ValueError'
+        assert result['cause'] == 'test error'
+        assert result['status'] == 'failed'
+
+    def test_handles_exception_without_message(self) -> None:
+        exc = RuntimeError()
+        result = _handle_error(exc)
+
+        assert result['error'] == 'RuntimeError'
+        assert result['cause'] == ''
+        assert result['status'] == 'failed'
+
+
+class TestHandler:
+    """Tests for the main Lambda handler function."""
+
+    @pytest.fixture
+    def mock_container(self) -> MagicMock:
+        """Create a mock container with worker set."""
+        container = MagicMock()
+        worker_set = MagicMock()
+        container.step_functions_worker_set = worker_set
+        return container
+
+    @pytest.fixture
+    def mock_worker(self) -> AsyncMock:
+        """Create a mock step worker."""
+        worker = AsyncMock()
+        worker._handle_request = AsyncMock(return_value={'status': 'completed', 'data': 'test'})
+        return worker
+
+    @patch('finsight.entrypoints.ingestion.worker._get_container')
+    def test_handler_successful_execution(
+        self, mock_get_container: MagicMock, mock_container: MagicMock, mock_worker: AsyncMock
+    ) -> None:
+        """Test successful handler execution with valid step."""
+        mock_get_container.return_value = mock_container
+        mock_container.step_functions_worker_set.get.return_value = mock_worker
+
+        event = {
+            'step': 'ReadRoute',
+            'state': {
+                'company_id': 'test-company',
+                'document_id': 'test-doc',
+                'version_id': 'test-version',
+            },
+        }
+
+        result = handler(event, None)
+
+        assert result == {'status': 'completed', 'data': 'test'}
+        # The worker should receive the merged event (state merged into event)
+        expected_worker_event = {
+            'step': 'ReadRoute',
+            'state': {
+                'company_id': 'test-company',
+                'document_id': 'test-doc',
+                'version_id': 'test-version',
+            },
+            'company_id': 'test-company',
+            'document_id': 'test-doc',
+            'version_id': 'test-version',
+        }
+        mock_worker._handle_request.assert_awaited_once_with(expected_worker_event)
+        mock_container.step_functions_worker_set.get.assert_called_once_with('read')
+
+    @patch('finsight.entrypoints.ingestion.worker._get_container')
+    def test_handler_all_known_steps(
+        self, mock_get_container: MagicMock, mock_container: MagicMock, mock_worker: AsyncMock
+    ) -> None:
+        """Test handler works for all known step types."""
+        mock_get_container.return_value = mock_container
+        mock_container.step_functions_worker_set.get.return_value = mock_worker
+
+        steps = [
+            'Scan',
+            'ReadRoute',
+            'Chunk',
+            'Delta',
+            'Embed',
+            'SaveCommit',
+            'CascadeCacheClear',
+            'Completion',
+        ]
+        expected_keys = ['scan', 'read', 'chunk', 'delta', 'embed', 'save', 'cascade', 'cache']
+
+        for step, expected_key in zip(steps, expected_keys, strict=False):
+            mock_worker._handle_request.reset_mock()
+            mock_container.step_functions_worker_set.get.reset_mock()
+
+            event = {'step': step, 'state': {'company_id': 'test-company'}}
+            result = handler(event, None)
+
+            assert result == {'status': 'completed', 'data': 'test'}
+            mock_container.step_functions_worker_set.get.assert_called_with(expected_key)
+
+    @patch('finsight.entrypoints.ingestion.worker._get_container')
+    def test_handler_worker_not_found(
+        self, mock_get_container: MagicMock, mock_container: MagicMock
+    ) -> None:
+        """Test handler returns error when worker not found."""
+        mock_get_container.return_value = mock_container
+        mock_container.step_functions_worker_set.get.return_value = None
+
+        event = {'step': 'ReadRoute', 'state': {'company_id': 'test-company'}}
+        result = handler(event, None)
+
+        assert result['status'] == 'failed'
+        assert result['error'] == 'RuntimeError'
+        assert 'Step worker "read" not found' in result['cause']
+
+    @patch('finsight.entrypoints.ingestion.worker._get_container')
+    def test_handler_worker_raises_exception(
+        self, mock_get_container: MagicMock, mock_container: MagicMock, mock_worker: AsyncMock
+    ) -> None:
+        """Test handler returns structured error when worker raises."""
+        mock_get_container.return_value = mock_container
+        mock_container.step_functions_worker_set.get.return_value = mock_worker
+        mock_worker._handle_request.side_effect = ValueError('worker failed')
+
+        event = {'step': 'ReadRoute', 'state': {'company_id': 'test-company'}}
+        result = handler(event, None)
+
+        assert result['status'] == 'failed'
+        assert result['error'] == 'ValueError'
+        assert result['cause'] == 'worker failed'
+
+    @patch('finsight.entrypoints.ingestion.worker._get_container')
+    def test_handler_container_missing_worker_set(self, mock_get_container: MagicMock) -> None:
+        """Test handler returns error when container has no worker set."""
+        container = MagicMock()
+        container.step_functions_worker_set = None
+        container.workers = None
+        mock_get_container.return_value = container
+
+        event = {'step': 'ReadRoute', 'state': {'company_id': 'test-company'}}
+        result = handler(event, None)
+
+        assert result['status'] == 'failed'
+        assert result['error'] == 'RuntimeError'
+        assert 'Worker set not available in container' in result['cause']
+
+    @patch('finsight.entrypoints.ingestion.worker._get_container')
+    def test_handler_step_missing_from_event(self, mock_get_container: MagicMock) -> None:
+        """Test handler returns error when step field is missing."""
+        event = {'state': {'company_id': 'test-company', 'document_id': 'test-doc'}}
+        result = handler(event, None)
+
+        assert result['status'] == 'failed'
+        assert result['error'] == 'ValueError'
+        assert 'Step name not found in event' in result['cause']
+
+    @patch('finsight.entrypoints.ingestion.worker._get_container')
+    def test_handler_returns_non_dict_result_wrapped(
+        self, mock_get_container: MagicMock, mock_container: MagicMock, mock_worker: AsyncMock
+    ) -> None:
+        """Test handler wraps non-dict results in a dict."""
+        mock_get_container.return_value = mock_container
+        mock_container.step_functions_worker_set.get.return_value = mock_worker
+        mock_worker._handle_request = AsyncMock(return_value='raw string result')
+
+        event = {'step': 'ReadRoute', 'state': {'company_id': 'test-company'}}
+        result = handler(event, None)
+
+        assert result == {'result': 'raw string result'}
+
+    def test_handler_catches_base_exception(self) -> None:
+        """Test that handler catches Exception (not BaseException)."""
+        source = inspect.getsource(handler)
+        assert 'except Exception' in source
+        assert 'except BaseException' not in source

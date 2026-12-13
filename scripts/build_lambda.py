@@ -114,6 +114,26 @@ API_EXCLUDED_DEPS: frozenset[str] = SHARED_TRIMMED_DEPS | {
     'websockets',
 }
 
+# ingestion.zip is like api.zip but keeps document processing deps (pdfplumber,
+# pdfminer, pytesseract, etc.) since the ingestion workers do document reading,
+# chunking, embedding, and vector storage. It drops the ASGI server chain.
+INGESTION_EXCLUDED_DEPS: frozenset[str] = SHARED_TRIMMED_DEPS | {
+    'litellm',
+    'openai',
+    'jiter',
+    'tiktoken',
+    'aiohttp',
+    'frozenlist',
+    'multidict',
+    'propcache',
+    'yarl',
+    'uvicorn',
+    'uvloop',
+    'httptools',
+    'watchfiles',
+    'websockets',
+}
+
 # gateway.zip keeps litellm and the ASGI chain but drops the application-only
 # heavy packages (document processing, Aurora/DynamoDB drivers, et al) plus the
 # wheel data dirs and loop accelerators of packages that are not shipped.
@@ -200,6 +220,7 @@ PACKAGE_EXCLUSIONS: dict[str, frozenset[str]] = {
     'api': API_EXCLUDED_DEPS,
     'gateway': GATEWAY_EXCLUDED_DEPS,
     'auth_layer': AUTH_LAYER_EXCLUDED_DEPS,
+    'ingestion': INGESTION_EXCLUDED_DEPS,
 }
 
 
@@ -420,13 +441,15 @@ def build_lambda(
     Runtime dependencies are vendored from the frozen lockfile once and reused
     for every package, unless ``deps_dir`` is supplied, in which case that
     directory's contents are flattened into the archive roots instead (used by
-    tests). ``package`` is ``'api'``, ``'gateway'``, ``'auth_layer'``, or ``'all'``.
+    tests). ``package`` is ``'api'``, ``'gateway'``, ``'auth_layer'``, ``'ingestion'``,
+    or ``'all'``.
     """
-    if package not in ('api', 'gateway', 'auth_layer', 'all'):
+    if package not in ('api', 'gateway', 'auth_layer', 'ingestion', 'all'):
         raise ValueError(
-            f"Unknown package {package!r}; expected 'api', 'gateway', 'auth_layer', or 'all'"
+            f"Unknown package {package!r}; expected 'api', 'gateway', "
+            f"'auth_layer', 'ingestion', or 'all'"
         )
-    packages = ('api', 'gateway', 'auth_layer') if package == 'all' else (package,)
+    packages = ('api', 'gateway', 'auth_layer', 'ingestion') if package == 'all' else (package,)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     staging_deps = output_dir / 'deps'
@@ -461,7 +484,7 @@ def main() -> int:
     parser.add_argument('--output', default='dist/lambda', help='Output directory')
     parser.add_argument(
         '--package',
-        choices=('api', 'gateway', 'auth_layer', 'all'),
+        choices=('api', 'gateway', 'auth_layer', 'ingestion', 'all'),
         default='all',
         help='Which package to build (default: all)',
     )

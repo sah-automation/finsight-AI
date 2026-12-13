@@ -1,0 +1,134 @@
+"""Ingestion worker Lambda handler.
+
+This handler is invoked by Step Functions for each ingestion step. It receives
+the step name from the event and dispatches to the appropriate step worker
+from the composition container.
+
+The Step Functions task definition passes the entire state as the payload,
+so the event contains the workflow context including company_id, document_id,
+version_id, key, and any inter-step state.
+
+Environment variables (wired by CDK):
+- OTLP_ENDPOINT: CloudWatch Logs OTLP endpoint for tracing
+- OTLP_HEADERS: JSON-encoded routing headers for OTLP
+- ENVIRONMENT: The config environment (development/test/staging/production)
+- All config substitution variables (DOCUMENTS_BUCKET, INGESTION_QUEUE_URL, etc.)
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from functools import cache
+from typing import Any
+
+from finsight.composition import build_container as _build_container
+from finsight.core.config import load_config as _load_config
+
+_LOGGER = logging.getLogger(__name__)
+
+# Map Step Functions task names to step worker keys in the container's worker_set
+STEP_NAME_MAP: dict[str, str] = {
+    'Scan': 'scan',
+    'ReadRoute': 'read',
+    'Chunk': 'chunk',
+    'Delta': 'delta',
+    'Embed': 'embed',
+    'SaveCommit': 'save',
+    'CascadeCacheClear': 'cascade',
+    'Completion': 'cache',
+}
+
+
+@cache
+def _get_container() -> Any:
+    """Build and cache the composition container once per warm Lambda environment."""
+    config = _load_config()
+    return _build_container(config)
+
+
+def _extract_step_name(event: dict[str, Any]) -> str:
+    """Extract the step name from the Step Functions event.
+
+    The event payload from the Step Functions LambdaInvoke task contains:
+    - 'step': the step name (injected by the state machine)
+    - 'state': the original workflow state (company_id, document_id, etc.)
+
+    We extract the step name and also merge the state back into the event
+    so the worker receives the original workflow context.
+    """
+    # Direct step field (injected by state machine)
+    if 'step' in event:
+        step_name = str(event['step'])
+        # Merge the original state back into the event for the worker
+        if 'state' in event and isinstance(event['state'], dict):
+            event.update(event['state'])
+        return step_name
+
+    # Fallback: check if it's the old format (direct state without step injection)
+    # This handles backward compatibility if needed
+    raise ValueError('Step name not found in event. Expected "step" field.')
+
+
+async def _run_step(step_key: str, event: dict[str, Any]) -> dict[str, Any]:
+    """Run a specific ingestion step worker."""
+    container = _get_container()
+
+    # Get the worker_set from the container
+    worker_set = getattr(container, 'step_functions_worker_set', None)
+    if worker_set is None:
+        worker_set = getattr(container, 'workers', None)
+
+    if worker_set is None or not hasattr(worker_set, 'get'):
+        raise RuntimeError('Worker set not available in container')
+
+    worker = worker_set.get(step_key)
+    if worker is None:
+        raise RuntimeError(f'Step worker "{step_key}" not found in worker set')
+
+    # The worker's _handle_request method expects the event payload
+    # We pass the event directly as the request
+    result = await worker._handle_request(event)
+    return result if isinstance(result, dict) else {'result': result}
+
+
+def _resolve_step_key(step_name: str) -> str:
+    """Map a Step Functions task name to the worker key."""
+    return STEP_NAME_MAP.get(step_name, step_name.lower())
+
+
+def _execute_step(step_key: str, event: dict[str, Any]) -> dict[str, Any]:
+    """Execute the step worker and return the result."""
+    return asyncio.run(_run_step(step_key, event))
+
+
+def _handle_error(exc: BaseException) -> dict[str, Any]:
+    """Handle an exception and return a Step Functions-compatible error response."""
+    _LOGGER.error('Ingestion step failed: %s', exc, exc_info=exc)
+    return {
+        'error': type(exc).__name__,
+        'cause': str(exc),
+        'status': 'failed',
+    }
+
+
+def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """AWS Lambda entrypoint for ingestion step workers.
+
+    Invoked by Step Functions for each task in the ingestion workflow.
+    The Step Functions task definition uses 'arn:aws:states:::lambda:invoke'
+    which passes the entire state as the payload to the Lambda function.
+    """
+    try:
+        step_name = _extract_step_name(event)
+        step_key = _resolve_step_key(step_name)
+
+        _LOGGER.info('Running ingestion step: %s (key=%s)', step_name, step_key)
+
+        result = _execute_step(step_key, event)
+
+    except Exception as exc:  # noqa: BLE001 - Lambda entrypoint must catch all errors to return structured response to Step Functions
+        return _handle_error(exc)
+    else:
+        _LOGGER.info('Completed ingestion step: %s', step_name)
+        return result

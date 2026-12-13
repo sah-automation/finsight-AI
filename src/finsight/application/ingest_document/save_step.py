@@ -111,6 +111,7 @@ class SaveStep(SaveStepOperations, PipelineStepWorker):
         root: Any = None,
         app: Any = None,
         context: Any = None,
+        tracing: Any = None,
     ) -> None:
         container_obj = None
         for candidate in (container, composition, root, app, context):
@@ -268,6 +269,7 @@ class SaveStep(SaveStepOperations, PipelineStepWorker):
             change_event_publisher=pub,
             config=cfg,
             unit_of_work=uow_value,
+            tracing=tracing,
             step_name='save',
             delta_tracking=delta_tracking,
         )

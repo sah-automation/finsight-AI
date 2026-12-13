@@ -114,9 +114,11 @@ jobs:
           echo "api_zip=dist/lambda/api.zip" >> $GITHUB_OUTPUT
           echo "gateway_zip=dist/lambda/gateway.zip" >> $GITHUB_OUTPUT
           echo "auth_layer_zip=dist/lambda/auth_layer.zip" >> $GITHUB_OUTPUT
+          echo "ingestion_zip=dist/lambda/ingestion.zip" >> $GITHUB_OUTPUT
           echo "api_sha256=$(cat dist/lambda/api.zip.sha256 | awk '{print $1}')" >> $GITHUB_OUTPUT
           echo "gateway_sha256=$(cat dist/lambda/gateway.zip.sha256 | awk '{print $1}')" >> $GITHUB_OUTPUT
           echo "auth_layer_sha256=$(cat dist/lambda/auth_layer.zip.sha256 | awk '{print $1}')" >> $GITHUB_OUTPUT
+          echo "ingestion_sha256=$(cat dist/lambda/ingestion.zip.sha256 | awk '{print $1}')" >> $GITHUB_OUTPUT
 
       - name: Upload Lambda artifacts
         uses: actions/upload-artifact@v4
@@ -129,6 +131,8 @@ jobs:
             dist/lambda/gateway.zip.sha256
             dist/lambda/auth_layer.zip
             dist/lambda/auth_layer.zip.sha256
+            dist/lambda/ingestion.zip
+            dist/lambda/ingestion.zip.sha256
           retention-days: 7
 
   deploy:
@@ -159,6 +163,7 @@ jobs:
           sha256sum -c api.zip.sha256
           sha256sum -c gateway.zip.sha256
           sha256sum -c auth_layer.zip.sha256
+          sha256sum -c ingestion.zip.sha256
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -203,6 +208,7 @@ jobs:
           LAMBDA_ZIP: ${{ github.workspace }}/dist/lambda/api.zip
           GATEWAY_ZIP: ${{ github.workspace }}/dist/lambda/gateway.zip
           AUTH_LAYER_ZIP: ${{ github.workspace }}/dist/lambda/auth_layer.zip
+          INGESTION_ZIP: ${{ github.workspace }}/dist/lambda/ingestion.zip
         run: |
           cd infra/cdk
           # Only prod synthesizes the web runtime stack (Vercel OIDC trust,
@@ -214,6 +220,7 @@ jobs:
             "FinSight-${CDK_ENV}-Auth"
             "FinSight-${CDK_ENV}-StepFunctions"
             "FinSight-${CDK_ENV}-Observability"
+            "FinSight-${CDK_ENV}-IngestionCompute"
           )
           if [ "$CDK_ENV" = "prod" ]; then
             STACKS+=("FinSight-${CDK_ENV}-WebLogging")

@@ -46,6 +46,14 @@ _CONTAINER_KEYS = (
     'context',
 )
 
+_TRACING_KEYS = (
+    'tracing',
+    'tracer',
+    'tracing_port',
+    'span_tracer',
+    'span_tracing',
+)
+
 
 def _resolve_from(kwargs: dict[str, Any], keys: tuple[str, ...]) -> Any:
     for key in keys:
@@ -100,6 +108,14 @@ def _existing(kwargs: dict[str, Any], *keys: str) -> Any:
         if key in kwargs and kwargs.get(key) is not None:
             return kwargs.get(key)
     return None
+
+
+def _resolve_tracing(kwargs: dict[str, Any], container: Any = None) -> Any:
+    """Tracing dependency: explicit arguments first, then the container's."""
+    tracing = _existing(kwargs, *_TRACING_KEYS)
+    if tracing is None and container is not None:
+        tracing = getattr(container, 'tracing', None)
+    return tracing
 
 
 def build_company_repository(*args: Any, **kwargs: Any) -> Any:
@@ -734,7 +750,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
     )
     tracing = (
         provided_deps.get('tracing')
-        or _existing(kwargs, 'tracing', 'tracer', 'tracing_port', 'span_tracer', 'span_tracing')
+        or _existing(kwargs, *_TRACING_KEYS)
         or build_tracing(config=config, **_extra)
     )
     onboarding_use_case = provided_deps.get('onboarding_use_case') or build_onboarding_use_case(
@@ -757,11 +773,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
                 'usage_metering',
                 'cognito_user_provisioning',
                 'cognito_user_provisioning_adapter',
-                'tracing',
-                'tracer',
-                'tracing_port',
-                'span_tracer',
-                'span_tracing',
+                *_TRACING_KEYS,
             }
         },
     )
@@ -864,6 +876,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             'metric_repository',
             'kpi_repository',
             'kpi_computation_service',
+            *_TRACING_KEYS,
         }
     }
     scan_worker = provided_deps.get('scan_worker') or build_scan_worker(
@@ -922,6 +935,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         virus_scanner=virus_scanner,
         object_storage=object_storage,
         scan_worker=scan_worker,
+        tracing=tracing,
         **_worker_extra,
     )
 
@@ -1082,7 +1096,13 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         _upload_extra = {
             k: v
             for k, v in _extra.items()
-            if k not in {'document_repository', 'document_repo', 'documents'}
+            if k
+            not in {
+                'document_repository',
+                'document_repo',
+                'documents',
+                *_TRACING_KEYS,
+            }
         }
         upload_use_case = build_upload_use_case(
             config=config,
@@ -1093,6 +1113,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             document_repository=document_repository,
             job_repository=job_repository,
             queue=queue,
+            tracing=tracing,
             **_upload_extra,
         )
 
@@ -1135,7 +1156,6 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
                     'change_event_publisher',
                     'company_repository',
                     'unit_of_work',
-                    'tracing',
                     'cache',
                     'chunks',
                     'documents',
@@ -1145,10 +1165,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
                     'uow',
                     'transaction',
                     'tx',
-                    'tracer',
-                    'tracing_port',
-                    'span_tracer',
-                    'span_tracing',
+                    *_TRACING_KEYS,
                 }
             },
         )
@@ -2114,11 +2131,7 @@ def _build_tracing_impl(*args: Any, **kwargs: Any) -> Any:
     """Build the tracing adapter."""
     provided = _existing(
         kwargs,
-        'tracing',
-        'tracer',
-        'tracing_port',
-        'span_tracer',
-        'span_tracing',
+        *_TRACING_KEYS,
     )
     if provided is not None:
         return provided
@@ -2130,11 +2143,7 @@ def _build_tracing_impl(*args: Any, **kwargs: Any) -> Any:
         and k not in _CONFIG_KEYS
         and k
         not in {
-            'tracing',
-            'tracer',
-            'tracing_port',
-            'span_tracer',
-            'span_tracing',
+            *_TRACING_KEYS,
         }
     }
     switches = None
@@ -2978,6 +2987,7 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
             'delta_tracking',
             'virus_scan_enabled',
             'scan_worker',
+            *_TRACING_KEYS,
         }
     }
     container = None
@@ -2986,6 +2996,10 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
         if c is not None:
             container = c
             break
+
+    # Tracing is a cross-cutting dependency: every ingestion step emits one
+    # completion span with duration and outcome (ADR-0007, #499).
+    tracing = _resolve_tracing(kwargs, container)
 
     reader_registry = kwargs.get('reader_registry')
     if not isinstance(reader_registry, dict):
@@ -3160,6 +3174,7 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
         virus_scanner=virus_scanner,
         object_storage=object_storage,
         delta_tracking=delta_tracking,
+        tracing=tracing,
         **factory_extra,
     )
 
@@ -3230,6 +3245,7 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
             object_storage=object_storage,
             delta_tracking=delta_tracking,
             state_store=state_store,
+            tracing=tracing,
             container=container,
             pipeline_worker_set=mapping,
             workers=None,
@@ -3522,9 +3538,7 @@ def _build_reprocess_use_case_impl(*args: Any, **kwargs: Any) -> Any:
     if unit_of_work is None:
         unit_of_work = _from_container('unit_of_work')
 
-    tracing = _existing(kwargs, 'tracing', 'tracer', 'tracing_port', 'span_tracer', 'span_tracing')
-    if tracing is None:
-        tracing = _from_container('tracing')
+    tracing = _resolve_tracing(kwargs, container)
 
     from finsight.application.reprocess import Reprocess
 
@@ -3576,11 +3590,7 @@ def _build_reprocess_use_case_impl(*args: Any, **kwargs: Any) -> Any:
                 'uow',
                 'transaction',
                 'tx',
-                'tracing',
-                'tracer',
-                'tracing_port',
-                'span_tracer',
-                'span_tracing',
+                *_TRACING_KEYS,
                 'reprocess_use_case',
                 'reprocess',
                 'use_case',

@@ -63,6 +63,7 @@ class DeltaTrackingCheckStep(PipelineStepWorker):
         root: Any = None,
         app: Any = None,
         context: Any = None,
+        tracing: Any = None,
     ) -> None:
         def _pick(mapping: dict[str, Any]) -> Any:
             for value in mapping.values():
@@ -90,6 +91,7 @@ class DeltaTrackingCheckStep(PipelineStepWorker):
 
         super().__init__(
             config=cfg,
+            tracing=tracing,
             step_name='delta_tracking_check',
             **({'delta_tracking': delta_tracking} if delta_tracking is not None else {}),
         )

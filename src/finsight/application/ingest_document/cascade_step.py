@@ -86,6 +86,7 @@ class CascadeStep(PipelineStepWorker):
         root: Any = None,
         app: Any = None,
         context: Any = None,
+        tracing: Any = None,
     ) -> None:
         def _pick(mapping: dict[str, Any]) -> Any:
             for value in mapping.values():
@@ -168,6 +169,7 @@ class CascadeStep(PipelineStepWorker):
             change_event_publisher=pub,
             answer_cache=cache_value,
             config=cfg,
+            tracing=tracing,
             step_name='cascade',
         )
         self.state_store = st
