@@ -189,7 +189,12 @@ def handler(event, context):
         # Get SQS trigger config from the typed lambda sizing section
         sqs_trigger = self._lambda_sizing.sqs_trigger
 
-        # Create event source mapping from SQS to the starter Lambda
+        # Create event source mapping from SQS to the starter Lambda.
+        # No retry_attempts here: Lambda rejects MaximumRetryAttempts for SQS
+        # sources ("Unsupported MaximumRetryAttempts parameter for given event
+        # source mapping type", deploy #130). Failed messages are redelivered
+        # per the ingestion queue's redrive policy (maxReceiveCount) and then
+        # land in the DLQ; the Step Functions workflow owns step-level retries.
         lambda_.EventSourceMapping(
             self,
             f'IngestionSqsTrigger{self.env_name}',
@@ -197,5 +202,4 @@ def handler(event, context):
             target=starter_fn,
             batch_size=sqs_trigger.batch_size,
             max_batching_window=Duration.seconds(sqs_trigger.max_batching_window_seconds),
-            retry_attempts=sqs_trigger.retry_attempts,
         )

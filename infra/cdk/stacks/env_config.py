@@ -166,7 +166,7 @@ _STEP_FUNCTIONS_KEYS = frozenset(
         'backoff_rate',
     }
 )
-_SQS_TRIGGER_KEYS = frozenset({'batch_size', 'max_batching_window_seconds', 'retry_attempts'})
+_SQS_TRIGGER_KEYS = frozenset({'batch_size', 'max_batching_window_seconds', 'max_receive_count'})
 
 
 @dataclass(frozen=True)
@@ -190,11 +190,16 @@ class StepFunctionsSizing:
 
 @dataclass(frozen=True)
 class SqsTriggerSizing:
-    """Event source mapping settings for the ingestion queue trigger."""
+    """Event source mapping settings for the ingestion queue trigger.
+
+    ``max_receive_count`` is applied to the ingestion queue's redrive policy.
+    Lambda rejects ``MaximumRetryAttempts`` for SQS event source mappings, so
+    the retry budget belongs to the queue rather than the trigger.
+    """
 
     batch_size: int
     max_batching_window_seconds: int
-    retry_attempts: int
+    max_receive_count: int
 
 
 @dataclass(frozen=True)
@@ -351,8 +356,8 @@ def load_lambda_sizing(
                 'lambda.sqs_trigger',
                 0,
             ),
-            retry_attempts=_read_int(
-                env_name, sqs_trigger_section, 'retry_attempts', 'lambda.sqs_trigger', 0
+            max_receive_count=_read_int(
+                env_name, sqs_trigger_section, 'max_receive_count', 'lambda.sqs_trigger', 1
             ),
         ),
     )

@@ -359,6 +359,15 @@ smoke checks above prove real egress.
 | `/finsight/<env>/cohere_api_key` | `COHERE_API_KEY` on the gateway Lambda (litellm provider key) | Same as above |
 | `/finsight/<env>/nvidia_api_key` | `NVIDIA_API_KEY` on the gateway Lambda (litellm provider key) | Same as above |
 
+> **Stack-state migration (2026-12-13, prod) — rolled-back IngestionCompute
+> stack.** The first create of `FinSight-prod-IngestionCompute` (deploy #130)
+> failed on an unsupported `MaximumRetryAttempts` property on the SQS event
+> source mapping and rolled back to `ROLLBACK_COMPLETE`. CloudFormation cannot
+> update a stack in that state and it leaves no resources behind after the
+> rollback, so it was deleted once
+> (`aws cloudformation delete-stack --stack-name FinSight-prod-IngestionCompute`)
+> before the next deploy recreated it. Fresh environments never need this.
+>
 > **Stack-state migration (2026-11-17, prod) — drifted `/health` route.** A
 > `GET /health` route exists on the prod HTTP API that CloudFormation never
 > created: it appears in no `FinSight-prod-ApiGateway` template and no stack
