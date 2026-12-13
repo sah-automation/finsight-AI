@@ -51,7 +51,7 @@ def test_every_environment_configures_lambda_sizing() -> None:
 
         assert sizing.sqs_trigger.batch_size >= 1
         assert sizing.sqs_trigger.max_batching_window_seconds >= 0
-        assert sizing.sqs_trigger.retry_attempts >= 0
+        assert sizing.sqs_trigger.max_receive_count >= 1
 
 
 def test_missing_lambda_section_fails_loudly() -> None:

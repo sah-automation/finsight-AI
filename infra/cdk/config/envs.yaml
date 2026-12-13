@@ -57,7 +57,10 @@ dev:
     sqs_trigger:
       batch_size: 1
       max_batching_window_seconds: 0
-      retry_attempts: 3
+      # SQS retries are applied by the ingestion queue redrive policy, not the
+      # event source mapping: Lambda rejects MaximumRetryAttempts for SQS
+      # sources. A message is delivered max_receive_count times before the DLQ.
+      max_receive_count: 5
 staging:
   name: staging
   environment: staging
@@ -110,7 +113,10 @@ staging:
     sqs_trigger:
       batch_size: 1
       max_batching_window_seconds: 0
-      retry_attempts: 3
+      # SQS retries are applied by the ingestion queue redrive policy, not the
+      # event source mapping: Lambda rejects MaximumRetryAttempts for SQS
+      # sources. A message is delivered max_receive_count times before the DLQ.
+      max_receive_count: 5
 prod:
   name: prod
   environment: production
@@ -170,7 +176,10 @@ prod:
     sqs_trigger:
       batch_size: 1
       max_batching_window_seconds: 0
-      retry_attempts: 3
+      # SQS retries are applied by the ingestion queue redrive policy, not the
+      # event source mapping: Lambda rejects MaximumRetryAttempts for SQS
+      # sources. A message is delivered max_receive_count times before the DLQ.
+      max_receive_count: 5
   web_logging:
     # Vercel OIDC federation, team issuer mode (recommended by Vercel). The
     # issuer carries the team slug and the default audience is the team URL;
