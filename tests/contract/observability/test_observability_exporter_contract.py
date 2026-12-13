@@ -36,12 +36,12 @@ class TestObservabilityExporterContract:
 
     @pytest.fixture
     def cloudwatch_exporter(self) -> ObservabilityExporterPort:
-        with mock.patch('finsight.adapters.tracing._tracing_otel.OTLPSpanExporter'):
+        with mock.patch('finsight.adapters.telemetry._otel.OTLPSpanExporter'):
             exporter = CloudWatchExporter(
-                endpoint='https://logs.us-east-1.amazonaws.com/v1/logs',
+                endpoint='https://xray.us-east-1.amazonaws.com/v1/traces',
                 headers={
-                    'x-aws-logs-group': '/aws/lambda/test',
-                    'x-aws-logs-stream': 'test-stream',
+                    'x-aws-log-group': '/aws/lambda/test',
+                    'x-aws-log-stream': 'test-stream',
                 },
                 sample_rate=1.0,
                 service_name='test-service',
@@ -52,7 +52,7 @@ class TestObservabilityExporterContract:
 
     @pytest.fixture
     def otlp_endpoint_exporter(self) -> ObservabilityExporterPort:
-        with mock.patch('finsight.adapters.tracing._tracing_otel.OTLPSpanExporter'):
+        with mock.patch('finsight.adapters.telemetry._otel.OTLPSpanExporter'):
             exporter = OtlpEndpointExporter(
                 endpoint='https://otel.example.com/v1/traces',
                 headers={'authorization': 'Bearer test-token'},

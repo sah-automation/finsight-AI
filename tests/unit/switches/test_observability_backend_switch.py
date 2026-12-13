@@ -33,8 +33,8 @@ class TestObservabilityBackendSwitch:
             log_format='json',
             trace_sample_rate=1.0,
             service_name='test-service',
-            cloudwatch_otlp_endpoint='https://logs.us-east-1.amazonaws.com/v1/logs',
-            cloudwatch_otlp_headers={'x-aws-logs-group': '/aws/lambda/test'},
+            cloudwatch_otlp_endpoint='https://xray.us-east-1.amazonaws.com/v1/traces',
+            cloudwatch_otlp_headers={'x-aws-log-group': '/aws/lambda/test'},
             otlp_endpoint_endpoint='https://otel.example.com/v1/traces',
             otlp_endpoint_headers={'authorization': 'Bearer token'},
             alerts=_base_alerts(),
@@ -44,10 +44,10 @@ class TestObservabilityBackendSwitch:
         assert switches.observability_backend == 'cloudwatch'
         assert (
             observability.get_endpoint_for_backend('cloudwatch')
-            == 'https://logs.us-east-1.amazonaws.com/v1/logs'
+            == 'https://xray.us-east-1.amazonaws.com/v1/traces'
         )
         assert observability.get_headers_for_backend('cloudwatch') == {
-            'x-aws-logs-group': '/aws/lambda/test'
+            'x-aws-log-group': '/aws/lambda/test'
         }
 
     def test_otlp_endpoint_backend_on(self) -> None:
@@ -58,8 +58,8 @@ class TestObservabilityBackendSwitch:
             log_format='json',
             trace_sample_rate=1.0,
             service_name='test-service',
-            cloudwatch_otlp_endpoint='https://logs.us-east-1.amazonaws.com/v1/logs',
-            cloudwatch_otlp_headers={'x-aws-logs-group': '/aws/lambda/test'},
+            cloudwatch_otlp_endpoint='https://xray.us-east-1.amazonaws.com/v1/traces',
+            cloudwatch_otlp_headers={'x-aws-log-group': '/aws/lambda/test'},
             otlp_endpoint_endpoint='https://otel.example.com/v1/traces',
             otlp_endpoint_headers={'authorization': 'Bearer token'},
             alerts=_base_alerts(),
@@ -117,15 +117,15 @@ class TestObservabilityBackendSwitch:
             'switches': {'observability_backend': 'cloudwatch'},
             'observability': {
                 'service_name': 'test',
-                'cloudwatch_otlp_endpoint': 'https://logs.us-east-1.amazonaws.com/v1/logs',
-                'cloudwatch_otlp_headers': {'x-aws-logs-group': '/aws/lambda/test'},
+                'cloudwatch_otlp_endpoint': 'https://xray.us-east-1.amazonaws.com/v1/traces',
+                'cloudwatch_otlp_headers': {'x-aws-log-group': '/aws/lambda/test'},
                 'trace_sample_rate': 1.0,
             },
         }
         obs = _observability(config)
         assert obs['observability_backend'] == 'cloudwatch'
-        assert obs['otlp_endpoint'] == 'https://logs.us-east-1.amazonaws.com/v1/logs'
-        assert obs['otlp_headers'] == {'x-aws-logs-group': '/aws/lambda/test'}
+        assert obs['otlp_endpoint'] == 'https://xray.us-east-1.amazonaws.com/v1/traces'
+        assert obs['otlp_headers'] == {'x-aws-log-group': '/aws/lambda/test'}
 
         # Test otlp_endpoint backend
         config['switches']['observability_backend'] = 'otlp_endpoint'

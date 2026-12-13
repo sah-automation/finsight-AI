@@ -116,7 +116,7 @@ def _otel_attributes(attributes: Any) -> dict[str, Any]:
 class _OtelSpanExporter:
     """Thin wrapper around the OTLP/HTTP span exporter + batch processor."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - mirrors the OTLP exporter configuration surface
         self,
         *,
         endpoint: Any = None,
@@ -124,6 +124,7 @@ class _OtelSpanExporter:
         sample_rate: Any = 1.0,
         service_name: str = 'finsight-ai',
         timeout: float = 0.5,
+        auth: Any = None,
     ) -> None:
         self.endpoint = endpoint
         self.headers = dict(headers) if isinstance(headers, Mapping) else (headers or {})
@@ -133,6 +134,7 @@ class _OtelSpanExporter:
             self.sample_rate = 1.0
         self.service_name = service_name or 'finsight-ai'
         self.timeout = float(timeout)
+        self.auth = auth
 
         self._enabled = False
         self._provider: Any = None
@@ -154,6 +156,8 @@ class _OtelSpanExporter:
                 session = requests.Session()
                 session.mount('http://', HTTPAdapter(max_retries=Retry(total=0)))
                 session.mount('https://', HTTPAdapter(max_retries=Retry(total=0)))
+                if auth is not None:
+                    session.auth = auth
             except Exception:
                 session = None
             self._exporter = OTLPSpanExporter(

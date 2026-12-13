@@ -1,8 +1,9 @@
-"""Fake OTLP receiver test for the deployed Lambda path (issue #287).
+"""Fake OTLP receiver test for the deployed Lambda path (issues #287, #501).
 
 Asserts that the tracing adapter's OTLP exporter is configured with the
-deployed CloudWatch Logs OTLP endpoint *and* the routing headers naming the
+deployed X-Ray OTLP traces endpoint *and* the routing headers naming the
 Observability log group and stream, without making any real network call.
+Requests to AWS endpoints are SigV4-signed by the exporter (issue #501).
 
 The OpenTelemetry span exporter is replaced with a fake that records the
 endpoint and headers it is constructed with, mirroring what a real OTLP
@@ -21,10 +22,10 @@ if TYPE_CHECKING:
 
 from finsight.adapters.tracing.tracing_adapter import TracingAdapter
 
-DEPLOYED_OTLP_ENDPOINT = 'https://logs.us-east-1.amazonaws.com/v1/logs'
+DEPLOYED_OTLP_ENDPOINT = 'https://xray.us-east-1.amazonaws.com/v1/traces'
 DEPLOYED_ROUTING_HEADERS = {
-    'x-aws-logs-group': '/aws/lambda/finsight-dev',
-    'x-aws-logs-stream': 'finsight-dev-api',
+    'x-aws-log-group': '/aws/lambda/finsight-dev',
+    'x-aws-log-stream': 'finsight-dev-api',
 }
 
 
@@ -74,8 +75,19 @@ def test_deployed_otlp_sends_routing_headers(fake_exporter: mock.MagicMock) -> N
 
     kwargs = fake_exporter.call_args.kwargs
     assert kwargs['headers'] == DEPLOYED_ROUTING_HEADERS
-    assert kwargs['headers']['x-aws-logs-group'] == '/aws/lambda/finsight-dev'
-    assert kwargs['headers']['x-aws-logs-stream'] == 'finsight-dev-api'
+    assert kwargs['headers']['x-aws-log-group'] == '/aws/lambda/finsight-dev'
+    assert kwargs['headers']['x-aws-log-stream'] == 'finsight-dev-api'
+
+
+def test_deployed_otlp_signs_requests_to_the_xray_endpoint() -> None:
+    """AWS OTLP endpoints require SigV4; the exporter signs with service xray."""
+    with mock.patch('finsight.adapters.telemetry._otel.OTLPSpanExporter') as exporter_cls:
+        TracingAdapter(config=_deployed_config(), detailed_tracing_enabled=True)
+
+    session = exporter_cls.call_args.kwargs['session']
+    assert session.auth is not None
+    assert session.auth.service == 'xray'
+    assert session.auth.region == 'us-east-1'
 
 
 def test_deployed_otlp_endpoint_contains_no_account_or_region(
