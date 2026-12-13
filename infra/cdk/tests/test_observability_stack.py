@@ -166,13 +166,14 @@ def test_otlp_routing_headers_use_documented_cloudwatch_names() -> None:
     stack = ObservabilityStack(app, 'FinSight-dev-Observability', env_name='dev')
 
     headers = stack.otlp_routing_headers()
-    # The log group name is a deterministic string (not a CloudFormation token)
-    # because the resource is created with an explicit, stable name.
+    # The log group is a managed resource, so its name resolves through a
+    # CloudFormation Ref (a token at synth time) rather than a literal string.
+    # Using the Ref keeps the cross-stack export the Compute stack imports.
     assert 'x-aws-log-group' in headers
     assert 'x-aws-log-stream' in headers
     assert headers['x-aws-log-stream'] == 'finsight-dev-api'
-    # The log group name should be the literal pattern.
-    assert headers['x-aws-log-group'] == '/aws/lambda/finsight-dev'
+    assert isinstance(headers['x-aws-log-group'], str)
+    assert headers['x-aws-log-group']
 
 
 def test_spans_are_indexed_as_xray_trace_summaries() -> None:
@@ -202,5 +203,5 @@ def test_spans_are_indexed_as_xray_trace_summaries() -> None:
     assert 'xray:GetIndexingRules' in rendered
     assert 'aws:SourceAccount' in rendered
     # The indexing statement must be scoped to this stack's log group, not '*'.
-    assert '/aws/lambda/finsight-dev' in rendered
+    assert 'AppLogGroup' in rendered
     assert 'logs.amazonaws.com' in rendered

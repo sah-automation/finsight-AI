@@ -365,26 +365,25 @@ class ObservabilityStack(Stack):
 
         CloudWatch's OTLP traces endpoint requires the documented singular
         ``x-aws-log-group`` and ``x-aws-log-stream`` headers naming the
-        destination. Values are the deterministic log-group name and a
-        deterministic stream name, so the deployed Lambda can export spans
-        straight into this stack's log group (issue #501).
+        destination. The group name is taken from the managed log group's
+        ``Ref`` (not a plain string) so the cross-stack export that the Compute
+        stack imports is preserved across updates; dropping it would make the
+        Observability update fail with "Delete canceled. Cannot delete export
+        ... as it is in use by FinSight-prod-Compute" (issue #508).
         """
 
         return {
-            'x-aws-log-group': self.log_group_name,
+            'x-aws-log-group': self.log_group.log_group_name,
             'x-aws-log-stream': self.log_stream_name,
         }
 
     def _grant_xray_span_indexing(self, env_name: str) -> None:
         """Allow CloudWatch Logs to index this group's spans as trace summaries.
 
-        The log group is managed by this stack. Use its deterministic name to
-        construct the ARN pattern for the X-Ray resource policy.
+        The log group is managed by this stack. Scope the X-Ray resource policy
+        to its ARN so only spans from this group are indexed.
         """
-        log_group_arn_pattern = (
-            f'arn:{self.partition}:logs:{self.region}:{self.account}'
-            f':log-group:{self.log_group_name}'
-        )
+        log_group_arn_pattern = f'{self.log_group.log_group_arn}:*'
         document = self.to_json_string(
             {
                 'Version': '2012-10-17',

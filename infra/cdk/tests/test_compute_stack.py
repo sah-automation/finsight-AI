@@ -65,6 +65,29 @@ def _compute_template(env_name: str = 'dev') -> Template:
     return Template.from_stack(compute)
 
 
+def test_observability_log_group_ref_export_is_preserved() -> None:
+    """The Observability stack must keep the log-group Ref export.
+
+    The deployed Compute stack imports ``ExportsOutputRefAppLogGroup...`` for
+    OTLP routing headers. If the Observability update drops it before Compute
+    is updated, CloudFormation aborts with "Delete canceled. Cannot delete
+    export ... in use by FinSight-prod-Compute" (issue #508).
+    """
+    app = cdk.App()
+    observability = ObservabilityStack(app, 'FinSight-dev-Observability', env=_ENV, env_name='dev')
+    # A consumer that references the log-group name the way Compute's OTLP
+    # headers do, so CDK emits the cross-stack Ref export.
+    consumer = cdk.Stack(app, 'FinSight-dev-Consumer', env=_ENV)
+    cdk.CfnOutput(
+        consumer,
+        'LogGroup',
+        value=observability.otlp_routing_headers()['x-aws-log-group'],
+    )
+    app.synth()
+    outputs = Template.from_stack(observability).to_json().get('Outputs', {})
+    assert any(name.startswith('ExportsOutputRefAppLogGroup') for name in outputs), outputs
+
+
 def _api_lambda(template: Template) -> dict[str, object]:
     functions = template.find_resources('AWS::Lambda::Function')
     api_functions = {key: value for key, value in functions.items() if 'ApiFunction' in key}
