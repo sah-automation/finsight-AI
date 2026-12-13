@@ -34,6 +34,22 @@ class TestExtractStepName:
         event = {'step': 123, 'state': {'company_id': 'test-company'}}
         assert _extract_step_name(event) == '123'
 
+    def test_chained_state_step_does_not_overwrite_injected_step(self) -> None:
+        """A previous step's result carries its own ``step`` field (issue #513)."""
+        event = {
+            'step': 'Chunk',
+            'state': {
+                'step': 'read',
+                'company_id': 'test-company',
+                'document_id': 'test-doc',
+                'version_id': 'test-version',
+            },
+        }
+
+        assert _extract_step_name(event) == 'Chunk'
+        assert event['step'] == 'Chunk'
+        assert event['version_id'] == 'test-version'
+
     def test_raises_when_step_missing(self) -> None:
         event = {'state': {'company_id': 'test-company', 'document_id': 'test-doc'}}
         with pytest.raises(ValueError, match='Step name not found in event'):

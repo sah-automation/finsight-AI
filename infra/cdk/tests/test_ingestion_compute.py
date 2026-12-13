@@ -86,3 +86,32 @@ def test_ingestion_queue_redrive_policy_uses_configured_max_receive_count() -> N
     redrive = queue['Properties']['RedrivePolicy']
     assert redrive['maxReceiveCount'] == load_lambda_sizing('dev').sqs_trigger.max_receive_count
     assert redrive['deadLetterTargetArn']
+
+
+def test_ingestion_lambdas_receive_the_documents_bucket_for_durable_state() -> None:
+    """Step handoff persists artifacts under DOCUMENTS_BUCKET (issue #513)."""
+    _, ingestion = _stacks()
+
+    functions = ingestion.find_resources('AWS::Lambda::Function')
+    task_functions = {
+        name: resource
+        for name, resource in functions.items()
+        if any(
+            marker in name
+            for marker in (
+                'IngestionScanFunction',
+                'IngestionReadRouteFunction',
+                'IngestionChunkFunction',
+                'IngestionDeltaFunction',
+                'IngestionEmbedFunction',
+                'IngestionSaveCommitFunction',
+                'IngestionCascadeCacheClearFunction',
+                'IngestionCompletionFunction',
+            )
+        )
+    }
+    assert len(task_functions) == 8, sorted(task_functions)
+    for name, resource in task_functions.items():
+        variables = resource['Properties']['Environment']['Variables']
+        assert 'DOCUMENTS_BUCKET' in variables, name
+        assert variables['DOCUMENTS_BUCKET'], name

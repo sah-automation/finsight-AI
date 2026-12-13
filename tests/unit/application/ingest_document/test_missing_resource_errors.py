@@ -109,7 +109,9 @@ class TestFetchSourceMissingObject:
 
         assert isinstance(result, dict)
         assert result['status'] == 'processing'
-        assert result['reader_result'].text == ''
+        # The read payload carries a length, never the extracted text (#513).
+        assert result['text_length'] == 0
+        assert 'reader_result' not in result
 
 
 class TestIsMissingObjectError:

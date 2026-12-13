@@ -269,3 +269,42 @@ Live feedback: a deactivated user could still sign in, and a role change did not
    before the first POST in each instance, using the role's existing
    `logs:CreateLogStream` grant. After this, live records appear in
    `/aws/finsight/web-prod` with only the eight allow-listed fields.
+
+## Step Functions step handoff and durable artifacts (issue #513)
+
+1. **As built, each step returns a JSON-safe handoff payload, not its live
+   objects.** `_handoff_result` projects the worker response onto identifiers
+   and counters and drops document content (`reader_result`, `text`, `chunks`,
+   `vectors`, `metrics`, live entities): `src/finsight/application/ingest_document/pipeline_step_worker.py:421-477`.
+   Read reports `text_length`/`metric_count`, delta reports `page_count`, chunk
+   reports `chunk_count`/`changed_count`, embed reports `embedded_count`, and
+   save/cascade report their existing counters. Span attributes are read from
+   those scalars (`:178-196`, `:1101`) so observability loses no signal.
+2. **Identifiers are repeated on every step result and recovered from a nested
+   `state`/`context`.** `_execute_request` resolves company/document/version/key
+   from the request, `state`, `context` and kwargs in that order, with top-level
+   fields winning; key parsing remains the fallback (`:1122-1200`). The handoff
+   `context` is a plain identifier mapping, never a `StepContext` instance.
+3. **Artifacts are durable, keyed by `version_id`.** `S3StateStore` writes the
+   artifact bundle as JSON under `_pipeline_state/{version_id}.json` in the
+   existing documents bucket (`src/finsight/adapters/state_store/s3_state_store.py:140-217`).
+   `build_state_store` selects it whenever `config.storage.documents_bucket` is
+   set and falls back to `InMemoryStateStore` only when no bucket exists
+   (`src/finsight/composition/state_store.py:8-27`). No new config switch was
+   added: the bucket and `DOCUMENTS_BUCKET` already exist, and the ingestion
+   Lambda role already has read/write on that bucket
+   (`infra/cdk/stacks/ingestion_compute.py:97`,
+   `infra/cdk/stacks/lambda_stack_base.py:128-131`, `:208-221`).
+   Durable reads and writes fail the step rather than being swallowed: without
+   the artifact bundle the next step cannot proceed, and Step Functions retries
+   the task (`pipeline_step_worker.py:841-882`,
+   `tests/unit/application/ingest_document/test_pipeline_durable_handoff.py`).
+4. **Value objects are rebuilt after a store round-trip.** `ReaderResult` and
+   `Chunk` are reconstructed from their JSON form in `_load_reader_data`
+   (`pipeline_step_worker.py:258-330`, `:841-870`) so steps 2..n operate on the
+   same types as an in-process run. Without this, chunking would treat the
+   serialized reader result as text and drop page-numbered chunk entities.
+5. The in-process pipeline still threads only `text_length`/`chunk_count`
+   between steps and no longer looks for document text in handoff results
+   (`src/finsight/application/ingest_document/ingestion_pipeline.py:10-25`,
+   `:55-91`).

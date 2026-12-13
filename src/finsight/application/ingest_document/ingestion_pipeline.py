@@ -7,15 +7,22 @@ from typing import Any
 from .pipeline_step_worker import PipelineStepWorker
 
 
-def _extracted_text_from_read_result(read_result: Any) -> str:
-    """Resolve extracted text from a read step result."""
+def _read_result_has_text(read_result: Any) -> bool:
+    """Whether the read step extracted any text.
+
+    The handoff payload carries ``text_length`` instead of the document text
+    (issue #513); the legacy content fields stay supported for direct callers.
+    """
     if not isinstance(read_result, dict):
-        return ''
+        return False
+    length = read_result.get('text_length')
+    if isinstance(length, (int, float)) and not isinstance(length, bool):
+        return length > 0
     rr = read_result.get('reader_result')
     text = str(getattr(rr, 'text', '') or '')
     if not text:
         text = str(read_result.get('text') or read_result.get('extracted_text') or '')
-    return text
+    return bool(text.strip())
 
 
 class IngestionPipeline(PipelineStepWorker):
@@ -47,40 +54,34 @@ class IngestionPipeline(PipelineStepWorker):
                     context = new_context
             if index == 0:
                 read_result = r if isinstance(r, dict) else None
-                extracted_text = _extracted_text_from_read_result(read_result)
-                if not extracted_text.strip():
+                if not _read_result_has_text(read_result):
                     # Do not run downstream commit on a zero-content extraction.
                     break
         self.step_name = 'pipeline'
 
         # A run is successful only when extraction produced text and chunking produced
-        # chunks; status is judged from the read and chunk step results.
+        # chunks; status is judged from the read and chunk step results. Neither
+        # payload carries document content (issue #513), only length/counters.
         status = 'completed'
         read_result = results[0] if results else None
         chunk_result = results[2] if len(results) > 2 else None
-        extracted_text = _extracted_text_from_read_result(read_result)
         chunk_count = 0
         try:
             if isinstance(chunk_result, dict):
-                value = chunk_result.get('chunks') or chunk_result.get('chunk_count')
+                value = chunk_result.get('chunk_count')
                 if isinstance(value, (list, tuple)):
                     chunk_count = len(value)
                 elif value is not None:
                     chunk_count = int(value)
         except Exception:
             chunk_count = 0
-        if len(results) < 6 or chunk_count <= 0 or not extracted_text.strip():
+        if len(results) < 6 or chunk_count <= 0 or not _read_result_has_text(read_result):
             status = 'failed'
             if isinstance(read_result, dict):
-                version = read_result.get('version')
-                if version is not None:
-                    vid = getattr(version, 'id', None)
-                    cid = getattr(version, 'company_id', None)
-                    if isinstance(version, dict):
-                        vid = version.get('id', vid)
-                        cid = version.get('company_id', cid)
-                    if cid is not None and vid is not None:
-                        await self._update_state(version, cid, vid, 'failed')
+                cid = read_result.get('company_id')
+                vid = read_result.get('version_id')
+                if cid is not None and vid is not None:
+                    await self._update_state(None, cid, vid, 'failed')
         return {'pipeline': results, 'status': status, 'chunks': chunk_count}
 
     async def run_all(self, *args: Any, **kwargs: Any) -> Any:
