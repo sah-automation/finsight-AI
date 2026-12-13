@@ -83,7 +83,13 @@ def test_deployed_otlp_signs_requests_to_the_xray_endpoint(
     fake_exporter: mock.MagicMock,
 ) -> None:
     """AWS OTLP endpoints require SigV4; the exporter signs with service xray."""
-    TracingAdapter(config=_deployed_config(), detailed_tracing_enabled=True)
+    # In CI there are no AWS credentials, so build_otlp_auth returns None.
+    # Mock it to return a fake SigV4 auth so we can verify the wiring.
+    with mock.patch(
+        'finsight.adapters.observability.cloud_watch_exporter.build_otlp_auth',
+        return_value=mock.MagicMock(service='xray', region='us-east-1'),
+    ):
+        TracingAdapter(config=_deployed_config(), detailed_tracing_enabled=True)
 
     # The local _OtelSpanExporter receives auth=... in its constructor if provided.
     assert fake_exporter.called, 'Expected _OtelSpanExporter to be instantiated'
