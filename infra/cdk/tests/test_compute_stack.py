@@ -154,15 +154,14 @@ def test_put_log_events_is_scoped_to_the_observability_log_group() -> None:
     for statement in statements:
         resources = statement.get('Resource')
         assert resources is not None
-        # grant_write resolves to the Observability stack's log-group ARN
-        # (cross-stack reference for new envs, or literal ARN for existing
-        # envs with imported log group). The resource should be scoped to
-        # the specific log group (finsight-dev:*), not a global wildcard (*).
+        # grant_write resolves to the Observability stack's log-group ARN. The
+        # stacks are separate, so CDK emits a cross-stack import of the
+        # AppLogGroup ARN export (the literal group name is not in the token).
+        # The grant must still be scoped to that one group, never a wildcard.
         rendered = json.dumps(resources)
-        # Should not be a global wildcard for all log groups
         assert rendered != '["*"]', 'logs grant must not be a global wildcard'
-        # Should target the finsight-dev log group (may include stream wildcard)
-        assert 'finsight-dev' in rendered, 'logs grant must target the finsight-dev log group'
+        assert 'FinSight-dev-Observability' in rendered, rendered
+        assert 'AppLogGroup' in rendered, rendered
 
 
 def test_role_is_granted_xray_put_trace_segments() -> None:
