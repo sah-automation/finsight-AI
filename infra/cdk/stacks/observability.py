@@ -359,9 +359,18 @@ class ObservabilityStack(Stack):
         }
 
     def _grant_xray_span_indexing(self, env_name: str) -> None:
-        """Allow CloudWatch Logs to index this group's spans as trace summaries."""
+        """Allow CloudWatch Logs to index this group's spans as trace summaries.
 
-        log_group_arn = self.log_group.log_group_arn
+        Uses a hardcoded ARN pattern for the log group to avoid CloudFormation
+        ResourceExistenceCheck when the log group was previously created by this
+        stack (with RETAIN policy) and is now imported via from_log_group_name.
+        """
+        # Use a literal ARN pattern instead of a token to avoid CloudFormation
+        # validation issues with previously created log groups.
+        log_group_arn_pattern = (
+            f'arn:{self.partition}:logs:{self.region}:{self.account}'
+            f':log-group:{_OBSERVABILITY_LOG_GROUP_PATTERN.format(env=env_name)}'
+        )
         document = self.to_json_string(
             {
                 'Version': '2012-10-17',
@@ -374,7 +383,7 @@ class ObservabilityStack(Stack):
                         'Resource': '*',
                         'Condition': {
                             'StringEquals': {'aws:SourceAccount': self.account},
-                            'ArnLike': {'aws:SourceArn': f'{log_group_arn}:*'},
+                            'ArnLike': {'aws:SourceArn': f'{log_group_arn_pattern}:*'},
                         },
                     },
                     {
