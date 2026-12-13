@@ -143,13 +143,13 @@ class ObservabilityStack(Stack):
         # Custom Observability log group — receives OTLP spans through the
         # X-Ray OTLP traces endpoint with x-aws-log-group headers (issue #501).
         # Not used by current metric filters.
-        # Import existing log group to avoid ResourceExistenceCheck on re-deploy
-        # (prod has RETAIN removal policy, so log group persists after stack deletion).
-        self.log_group = logs.LogGroup.from_log_group_name(
-            self,
-            f'AppLogGroup{env_name}',
-            log_group_name=_OBSERVABILITY_LOG_GROUP_PATTERN.format(env=env_name),
-        )
+        # Do not create or import the log group in CloudFormation — it already
+        # exists in AWS (created by a previous deployment with RETAIN policy).
+        # CloudFormation's ResourceExistenceCheck fails if we try to import a
+        # log group that was previously created by this same stack. Instead, we
+        # just use the deterministic name as a string for OTLP headers and
+        # X-Ray policy. The log group is managed outside CloudFormation.
+        self.log_group_name = _OBSERVABILITY_LOG_GROUP_PATTERN.format(env=env_name)
 
         # The API Lambda's log group — deterministic name based on function name.
         # This is where structured span JSON records ("tracing span emitted")
@@ -348,28 +348,27 @@ class ObservabilityStack(Stack):
 
         CloudWatch's OTLP traces endpoint requires the documented singular
         ``x-aws-log-group`` and ``x-aws-log-stream`` headers naming the
-        destination. Values are the synthesized log-group name and a
+        destination. Values are the deterministic log-group name and a
         deterministic stream name, so the deployed Lambda can export spans
-        straight into this log group (issue #501).
+        straight into this log group (issue #501). The log group is managed
+        outside CloudFormation (created by a previous deployment or manually).
         """
 
         return {
-            'x-aws-log-group': self.log_group.log_group_name,
+            'x-aws-log-group': self.log_group_name,
             'x-aws-log-stream': self.log_stream_name,
         }
 
     def _grant_xray_span_indexing(self, env_name: str) -> None:
         """Allow CloudWatch Logs to index this group's spans as trace summaries.
 
-        Uses a hardcoded ARN pattern for the log group to avoid CloudFormation
-        ResourceExistenceCheck when the log group was previously created by this
-        stack (with RETAIN policy) and is now imported via from_log_group_name.
+        The log group is managed outside CloudFormation (created by a previous
+        deployment or manually). We use the deterministic name to construct
+        the ARN pattern for the X-Ray resource policy.
         """
-        # Use a literal ARN pattern instead of a token to avoid CloudFormation
-        # validation issues with previously created log groups.
         log_group_arn_pattern = (
             f'arn:{self.partition}:logs:{self.region}:{self.account}'
-            f':log-group:{_OBSERVABILITY_LOG_GROUP_PATTERN.format(env=env_name)}'
+            f':log-group:{self.log_group_name}'
         )
         document = self.to_json_string(
             {

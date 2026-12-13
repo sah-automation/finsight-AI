@@ -19,10 +19,21 @@ def _template(env_name: str) -> Template:
     return Template.from_stack(stack)
 
 
-def test_log_group_is_defined() -> None:
+def test_log_group_is_not_in_stack() -> None:
+    """The custom Observability log group is not managed by CloudFormation.
+
+    It was created by a previous deployment (with RETAIN policy) and exists
+    independently. The stack only uses its deterministic name for OTLP headers
+    and X-Ray policy (issue #501).
+    """
     template = _template('dev')
     groups = template.find_resources('AWS::Logs::LogGroup')
-    assert groups
+    # The API Lambda's log group is imported (from_log_group_name), so it
+    # doesn't appear as a resource. The custom Observability log group is
+    # also not in the template — it's managed outside CloudFormation.
+    # Only the API log group might appear if it were created, but it's imported.
+    # So we expect no LogGroup resources in the template.
+    assert not groups, 'no LogGroup resources should be in the template'
 
 
 def test_six_metric_filters_exist() -> None:
@@ -132,13 +143,13 @@ def test_otlp_routing_headers_use_documented_cloudwatch_names() -> None:
     stack = ObservabilityStack(app, 'FinSight-dev-Observability', env_name='dev')
 
     headers = stack.otlp_routing_headers()
-    # The log group name is a CloudFormation token at synthesis time;
-    # it resolves to the pattern at deploy time.
+    # The log group name is a deterministic string (not a CloudFormation token)
+    # because the log group is managed outside CloudFormation.
     assert 'x-aws-log-group' in headers
     assert 'x-aws-log-stream' in headers
     assert headers['x-aws-log-stream'] == 'finsight-dev-api'
-    # The log group should be a CloudFormation token (not a literal string).
-    assert headers['x-aws-log-group'].startswith('${Token[')
+    # The log group name should be the literal pattern.
+    assert headers['x-aws-log-group'] == '/aws/lambda/finsight-dev'
 
 
 def test_spans_are_indexed_as_xray_trace_summaries() -> None:
@@ -168,5 +179,6 @@ def test_spans_are_indexed_as_xray_trace_summaries() -> None:
     assert 'xray:GetIndexingRules' in rendered
     assert 'aws:SourceAccount' in rendered
     # The indexing statement must be scoped to this stack's log group, not '*'.
-    assert 'AppLogGroup' in rendered
+    # The log group name is the literal pattern (managed outside CloudFormation).
+    assert '/aws/lambda/finsight-dev' in rendered
     assert 'logs.amazonaws.com' in rendered
