@@ -73,3 +73,42 @@ def test_dead_letter_target_synthesizes_with_queue() -> None:
     for env_name, template in templates.items():
         queues = template.find_resources('AWS::SQS::Queue')
         assert queues, f'{env_name} is missing its DLQ target'
+
+
+# Fields the optimized ``lambda:invoke`` integration accepts in Parameters
+# (the Lambda Invoke API shape). Anything else fails schema validation.
+_LAMBDA_INVOKE_PARAMETERS = frozenset(
+    {'FunctionName', 'Payload', 'InvocationType', 'Qualifier', 'ClientContext', 'LogType'}
+)
+
+
+def test_task_parameters_match_the_lambda_invoke_api() -> None:
+    """Optimized integrations validate Parameters against the service API.
+
+    Deploy #131 failed with ``The field "step" is not supported by Step
+    Functions at /States/Scan/Parameters``: adding ``step`` and ``state.$``
+    directly to an ``arn:aws:states:::lambda:invoke`` Parameters block is
+    rejected, so the worker payload has to travel inside ``Payload``.
+    """
+    definition = json.loads(_state_machine('dev')['Properties']['DefinitionString'])
+    states = definition['States']
+
+    for name in INGESTION_TASKS:
+        state = states[name]
+        assert state['Resource'] == 'arn:aws:states:::lambda:invoke'
+        parameters = state['Parameters']
+        unsupported = set(parameters) - _LAMBDA_INVOKE_PARAMETERS
+        assert not unsupported, f'{name} passes unsupported Parameters {sorted(unsupported)}'
+        assert parameters['FunctionName']
+        payload = parameters['Payload']
+        assert payload['step'] == name
+        assert payload['state.$'] == '$'
+
+
+def test_task_output_unwraps_the_lambda_invoke_envelope() -> None:
+    """The worker response, not the Lambda envelope, becomes the next state."""
+    definition = json.loads(_state_machine('dev')['Properties']['DefinitionString'])
+    states = definition['States']
+
+    for name in INGESTION_TASKS:
+        assert states[name]['OutputPath'] == '$.Payload'
