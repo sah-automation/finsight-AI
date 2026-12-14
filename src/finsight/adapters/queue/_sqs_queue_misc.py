@@ -85,6 +85,7 @@ class _SqsQueueMisc:
         get_attributes = getattr(client, 'get_queue_attributes', None)
         if not callable(get_attributes):
             return False
+        has_real_queue = False
         for queue_url in (
             self.ingestion_queue_url,
             self.reprocessing_queue_url,
@@ -93,13 +94,14 @@ class _SqsQueueMisc:
         ):
             if not queue_url or self._is_default_queue_url(queue_url):
                 continue
+            has_real_queue = True
             try:
                 await asyncio.to_thread(
                     get_attributes, QueueUrl=str(queue_url), AttributeNames=['QueueArn']
                 )
             except Exception:
                 return False
-        return True
+        return has_real_queue
 
     def _queue_url_for(self, queue: Any = None, **kwargs: Any) -> Any:
         if isinstance(queue, str) and queue:
