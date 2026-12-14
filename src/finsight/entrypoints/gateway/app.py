@@ -25,12 +25,15 @@ from typing import TYPE_CHECKING, Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from finsight.core.config.loader import load_config
 from finsight.core.config.model_gateway_settings import gateway_runtime_settings
+from finsight.core.logging import configure_logging, set_switch_values
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
 
 _LOGGER = logging.getLogger(__name__)
+_LOGGING_CONFIGURED = False
 
 CHAT_COMPLETIONS_PATH = '/v1/chat/completions'
 EMBEDDINGS_PATH = '/v1/embeddings'
@@ -49,8 +52,38 @@ app = FastAPI(
 _adapter_factory: Callable[[], Any] | None = None
 
 
+def _configure_gateway_logging() -> None:
+    """Configure structured logging once per warm gateway process."""
+    global _LOGGING_CONFIGURED  # noqa: PLW0603 - one-time process-wide init
+    if _LOGGING_CONFIGURED:
+        return
+    try:
+        config = load_config()
+    except Exception as exc:  # noqa: BLE001 - gateway must still start on config issues
+        _LOGGER.warning('Gateway logging config unavailable; using defaults: %s', exc)
+        _LOGGING_CONFIGURED = True
+        return
+    observability = getattr(config, 'observability', None)
+    if observability is not None:
+        configure_logging(
+            level=getattr(observability, 'log_level', None),
+            format_type=getattr(observability, 'log_format', None),
+            service_name=getattr(observability, 'service_name', None),
+        )
+    switches = getattr(config, 'switches', None)
+    if switches is not None and hasattr(switches, 'model_dump'):
+        values = switches.model_dump()
+    elif isinstance(switches, dict):
+        values = dict(switches)
+    else:
+        values = {}
+    set_switch_values(values)
+    _LOGGING_CONFIGURED = True
+
+
 def _get_adapter() -> Any:
     """Resolve the gateway adapter, using the injected factory or the default."""
+    _configure_gateway_logging()
     if _adapter_factory is not None:
         return _adapter_factory()
     import importlib  # noqa: PLC0415 - runtime import avoids import-linter

@@ -101,6 +101,23 @@ models:
       regions: ["us-east-1", "us-west-2", "us"]
     - model_id: "cohere/rerank-multilingual-v3.0"
       regions: ["us-east-1", "us-west-2", "us"]
+    # Amazon Bedrock (prod) — us-east-1
+    - model_id: "bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0"
+      regions: ["us-east-1"]
+    - model_id: "bedrock/anthropic.claude-3-5-haiku-20241022-v1:0"
+      regions: ["us-east-1"]
+    - model_id: "bedrock/anthropic.claude-3-haiku-20240307-v1:0"
+      regions: ["us-east-1"]
+    - model_id: "bedrock/amazon.nova-lite-v1:0"
+      regions: ["us-east-1"]
+    - model_id: "bedrock/amazon.nova-micro-v1:0"
+      regions: ["us-east-1"]
+    - model_id: "bedrock/amazon.titan-embed-text-v2:0"
+      regions: ["us-east-1"]
+    - model_id: "bedrock/amazon.rerank-v1:0"
+      regions: ["us-east-1"]
+    - model_id: "bedrock/cohere.rerank-v3-5:0"
+      regions: ["us-east-1"]
 
 
 # ============================================================

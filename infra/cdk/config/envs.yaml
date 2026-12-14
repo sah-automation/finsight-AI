@@ -124,6 +124,9 @@ prod:
   key_mode: aws_managed
   vector_store: neon_pgvector
   llm_transport: remote_gateway
+  # Prod models are served by Amazon Bedrock (chat, embeddings and rerank).
+  # The stacks grant region-scoped bedrock:InvokeModel*/Rerank only here.
+  bedrock: true
   # Existing company-scoped billing export bucket; read-only for reconciliation.
   billing_export_bucket: finsight-prod-billing-exports
   alerts:
