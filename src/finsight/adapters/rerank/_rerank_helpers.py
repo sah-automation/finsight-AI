@@ -165,13 +165,48 @@ def _score_items(response: object, size: int) -> list[float]:
         index = position
         score = item
         if isinstance(item, dict):
-            index = int(item.get('index', item.get('document_index', position)) or position)
-            score = item.get('relevance_score', item.get('score', item.get('value', 0.0)))
+            index = int(
+                item.get(
+                    'index',
+                    item.get('document_index', item.get('documentIndex', position)),
+                )
+                or position
+            )
+            score = item.get(
+                'relevance_score',
+                item.get('relevanceScore', item.get('score', item.get('value', 0.0))),
+            )
         elif not isinstance(item, (int, float)):
-            index = int(getattr(item, 'index', getattr(item, 'document_index', position)))
+            index = int(
+                getattr(
+                    item,
+                    'index',
+                    getattr(item, 'document_index', getattr(item, 'documentIndex', position)),
+                )
+            )
             score = getattr(
-                item, 'relevance_score', getattr(item, 'score', getattr(item, 'value', 0.0))
+                item,
+                'relevance_score',
+                getattr(
+                    item,
+                    'relevanceScore',
+                    getattr(item, 'score', getattr(item, 'value', 0.0)),
+                ),
             )
         if 0 <= index < size:
             scores[index] = _float(score)
     return scores
+
+
+def _metering_model_id(self: Any) -> str:
+    """Provider-qualified model id (``{provider}/{model}``) used for metering.
+
+    The price table and approved-model rules key the provider-qualified id,
+    while the provider-facing wire name keeps its prefix-stripped form. Only
+    metering and pricing consumers use this id (issue #261).
+    """
+    provider = _text(getattr(self, 'provider', '') or '')
+    model = _text(getattr(self, 'model', '') or '')
+    if provider and model and not model.startswith(f'{provider}/'):
+        return f'{provider}/{model}'
+    return model or provider

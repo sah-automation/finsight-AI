@@ -65,9 +65,18 @@ llm_models:
   "bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0":
     input: 3.00
     output: 15.00
+  "bedrock/anthropic.claude-3-5-haiku-20241022-v1:0":
+    input: 0.80
+    output: 4.00
   "bedrock/anthropic.claude-3-haiku-20240307-v1:0":
     input: 0.25
     output: 1.25
+  "bedrock/amazon.nova-lite-v1:0":
+    input: 0.06
+    output: 0.24
+  "bedrock/amazon.nova-micro-v1:0":
+    input: 0.035
+    output: 0.14
 
   # Test fixtures used by config/test.yaml. Zero-priced so CI never accrues cost.
   "test/primary":
@@ -118,6 +127,8 @@ embedding_models:
     input: 0.00001
   "amazon/titan-embed-text-v2:0":
     input: 0.02
+  "bedrock/amazon.titan-embed-text-v2:0":
+    input: 0.02
   "openai/text-embedding-3-large":
     input: 0.13
   "openai/text-embedding-3-small":
@@ -137,6 +148,10 @@ reranker_models:
     per_1k_docs: 1.00
   "cohere/rerank-multilingual-v3.0":
     per_1k_docs: 1.00
+  "bedrock/amazon.rerank-v1:0":
+    per_1k_docs: 1.00
+  "bedrock/cohere.rerank-v3-5:0":
+    per_1k_docs: 2.00
   "cohere/test":
     per_1k_docs: 0.00
 

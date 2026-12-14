@@ -77,6 +77,20 @@ def uses_remote_gateway(env_name: str, config: Mapping[str, Any] | None = None) 
     return env_name == 'prod'
 
 
+def uses_bedrock(env_name: str, config: Mapping[str, Any] | None = None) -> bool:
+    """Return True when this environment calls Amazon Bedrock models.
+
+    The app config owns model selection, but IAM grants are synthesized from
+    the CDK env config. This explicit flag keeps the two in sync without
+    widening permissions for environments that use another provider.
+    """
+    env_config = load_env_config(env_name) if config is None else dict(config)
+    enabled = env_config.get('bedrock', False)
+    if not isinstance(enabled, bool):
+        raise TypeError(f'Environment {env_name!r} bedrock flag must be a boolean, got {enabled!r}')
+    return enabled
+
+
 def uses_aurora_vpc(env_name: str, config: Mapping[str, Any] | None = None) -> bool:
     """Return True when the ``vector_store`` switch requires infrastructure VPC.
 

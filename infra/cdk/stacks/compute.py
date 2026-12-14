@@ -13,7 +13,7 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from constructs import Construct
 
-from stacks.env_config import load_env_config
+from stacks.env_config import load_env_config, uses_bedrock
 from stacks.lambda_stack_base import LambdaStackBase, _app_environment
 
 PLACEHOLDER_CODE = """\
@@ -77,6 +77,14 @@ class ComputeStack(LambdaStackBase):
         # Model-gateway function: only for environments where llm_transport=remote_gateway
         self.gateway_fn = None
         env_config = self._load_env_config(env_name)
+        bedrock_enabled = uses_bedrock(env_name, env_config)
+        if bedrock_enabled:
+            # Rerank runs in the API Lambda (the gateway only proxies chat and
+            # embeddings), so the API role needs the rerank action.
+            self.grant_bedrock_rerank(self.api_fn.role)
+            if env_config.get('llm_transport') != 'remote_gateway':
+                # In-process transport calls Bedrock directly from the API.
+                self.grant_bedrock_invoke(self.api_fn.role)
         if env_config.get('llm_transport') == 'remote_gateway':
             self.gateway_fn = self._create_gateway_function(
                 env_name, gateway_zip, vpc, observability
@@ -100,6 +108,10 @@ class ComputeStack(LambdaStackBase):
                 invoke_mode=lambda_.InvokeMode.RESPONSE_STREAM,
             )
             self.api_fn.add_environment('MODEL_GATEWAY_URL', gateway_url.url)
+
+        if bedrock_enabled and self.gateway_fn is not None:
+            # The gateway owns the Bedrock chat/embedding calls in this path.
+            self.grant_bedrock_invoke(self.gateway_fn.role)
 
         # Scoped permissions for Aurora, DynamoDB, S3, queues, and workflows
         self._grant_data_permissions(self.execution_role)
