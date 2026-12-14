@@ -24,8 +24,10 @@ from typing import Any
 
 from finsight.composition import build_container as _build_container
 from finsight.core.config import load_config as _load_config
+from finsight.core.logging import configure_logging, set_switch_values
 
 _LOGGER = logging.getLogger(__name__)
+_LOGGING_CONFIGURED = False
 
 # Map Step Functions task names to step worker keys in the container's worker_set
 STEP_NAME_MAP: dict[str, str] = {
@@ -40,10 +42,35 @@ STEP_NAME_MAP: dict[str, str] = {
 }
 
 
+def _configure_worker_logging(config: Any) -> None:
+    """Configure structured logging once per warm Lambda environment."""
+    global _LOGGING_CONFIGURED  # noqa: PLW0603 - one-time process-wide init
+    if _LOGGING_CONFIGURED:
+        return
+    observability = getattr(config, 'observability', None)
+    if observability is None:
+        raise RuntimeError('Missing observability configuration')
+    configure_logging(
+        level=getattr(observability, 'log_level', None),
+        format_type=getattr(observability, 'log_format', None),
+        service_name=getattr(observability, 'service_name', None),
+    )
+    switches = getattr(config, 'switches', None)
+    if switches is not None and hasattr(switches, 'model_dump'):
+        values = switches.model_dump()
+    elif isinstance(switches, dict):
+        values = dict(switches)
+    else:
+        values = {}
+    set_switch_values(values)
+    _LOGGING_CONFIGURED = True
+
+
 @cache
 def _get_container() -> Any:
     """Build and cache the composition container once per warm Lambda environment."""
     config = _load_config()
+    _configure_worker_logging(config)
     return _build_container(config)
 
 

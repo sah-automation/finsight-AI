@@ -343,3 +343,59 @@ def test_api_fn_can_invoke_gateway_function_url() -> None:
     assert condition.get('StringEquals', {}).get('lambda:FunctionUrlAuthType') == 'AWS_IAM', (
         statement
     )
+
+
+def _role_permissions_for_function(
+    template: Template, function_fragment: str
+) -> tuple[set[str], list[object]]:
+    """Return the IAM actions and resources granted to a Lambda function's role."""
+    functions = template.find_resources('AWS::Lambda::Function')
+    function = next(value for key, value in functions.items() if function_fragment in key)
+    role_ref = function['Properties'].get('Role', {})
+    role_id = role_ref.get('Fn::GetAtt', [None])[0] if isinstance(role_ref, dict) else None
+    assert role_id, f'{function_fragment} has no role reference'
+
+    actions: set[str] = set()
+    resources: list[object] = []
+    for policy in template.find_resources('AWS::IAM::Policy').values():
+        roles = policy['Properties'].get('Roles', [])
+        if role_id not in json.dumps(roles):
+            continue
+        for statement in _statement_entries(policy['Properties'].get('PolicyDocument', {})):
+            actions.update(_actions(statement))
+            resources.append(statement.get('Resource'))
+    return actions, resources
+
+
+def test_gateway_role_can_invoke_bedrock_models() -> None:
+    """The gateway calls Bedrock from the process environment (no API key).
+
+    Chat uses ``InvokeModelWithResponseStream`` and embeddings use
+    ``InvokeModel``. The grant must be scoped to Bedrock model resources in
+    this region, never a global wildcard.
+    """
+    actions, resources = _role_permissions_for_function(
+        _compute_template_with_gateway('prod'), 'GatewayFunction'
+    )
+
+    assert {'bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'} <= actions
+    rendered = json.dumps(resources)
+    assert 'foundation-model' in rendered
+    assert rendered != '["*"]'
+
+
+def test_api_role_can_rerank_with_bedrock() -> None:
+    """Prod reranking runs in the API Lambda via bedrock-agent-runtime."""
+    actions, resources = _role_permissions_for_function(
+        _compute_template_with_gateway('prod'), 'ApiFunction'
+    )
+
+    assert 'bedrock:Rerank' in actions
+    assert 'foundation-model' in json.dumps(resources)
+
+
+def test_non_bedrock_environment_has_no_bedrock_grants() -> None:
+    """Dev/staging use another provider; their roles stay free of Bedrock actions."""
+    actions, _ = _role_permissions_for_function(_compute_template('dev'), 'ApiFunction')
+
+    assert not {action for action in actions if action.startswith('bedrock:')}

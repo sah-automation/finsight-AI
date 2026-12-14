@@ -22,6 +22,7 @@ from ._rerank_helpers import (
     _score_items,
     _text,
 )
+from ._rerank_providers import _call_litellm_or_local, _is_local_provider
 from .rerank_result import RerankResult
 
 _LOGGER = logging.getLogger(__name__)
@@ -34,6 +35,9 @@ def _init_reranker(self: Any, *args: Any, **kwargs: Any) -> None:
     if isinstance(kwargs, dict):
         raw_client = _first(kwargs, 'client', 'scorer', 'reranker', 'cohere_client', default=None)
     self.client = raw_client
+    self.bedrock_client = _first(
+        kwargs, 'bedrock_client', 'bedrock_agent_runtime_client', default=None
+    )
     self.model = _text(_first(kwargs, 'model', default=_config_value(config, 'model')))
     self.provider = _text(
         _first(kwargs, 'provider', default=_config_value(config, 'provider', default='local'))
@@ -84,20 +88,6 @@ def _init_reranker(self: Any, *args: Any, **kwargs: Any) -> None:
         ),
         0.50,
     )
-
-
-def _metering_model_id(self: Any) -> str:
-    """Provider-qualified model id (``{provider}/{model}``) used for metering.
-
-    The price table and approved-model rules key the provider-qualified id,
-    while the provider-facing wire name keeps its prefix-stripped form. Only
-    metering and pricing consumers use this id (issue #261).
-    """
-    provider = _text(getattr(self, 'provider', '') or '')
-    model = _text(getattr(self, 'model', '') or '')
-    if provider and model and not model.startswith(f'{provider}/'):
-        return f'{provider}/{model}'
-    return model or provider
 
 
 async def _rerank(self: Any, company_id: object, *args: Any, **kwargs: Any) -> Any:
@@ -184,15 +174,15 @@ async def _score_batch(self: Any, company: str, question: str, batch: list[Any])
             return _score_items(response, len(batch))
         except Exception as exc:
             last_error = exc
-    if self.client is None:
+    if self.client is None and _is_local_provider(self):
         return [_local_score(question, candidate) for candidate in batch]
     raise last_error or RuntimeError('reranker failed')
 
 
 async def _call_scorer(self: Any, company: str, question: str, batch: list[Any]) -> object:
-    if self.client is None:
-        return [_local_score(question, candidate) for candidate in batch]
     documents = [_candidate_text(candidate) for candidate in batch]
+    if self.client is None:
+        return await _call_litellm_or_local(self, question, documents, batch)
     attempts = _scorer_attempts(self, company, question, batch, documents)
     last_error: TypeError | None = None
     for attempt in attempts:

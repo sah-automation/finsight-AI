@@ -15,6 +15,7 @@ from stacks.env_config import (
     load_alerts_config,
     load_env_config,
     load_envs,
+    uses_bedrock,
 )
 
 
@@ -164,3 +165,14 @@ def test_load_alerts_fails_loudly_on_unknown_key() -> None:
                 }
             },
         )
+
+
+def test_uses_bedrock_is_true_for_prod_and_false_by_default() -> None:
+    assert uses_bedrock('prod') is True
+    assert uses_bedrock('dev') is False
+    assert uses_bedrock('staging') is False
+
+
+def test_uses_bedrock_rejects_a_non_boolean_flag() -> None:
+    with pytest.raises(TypeError, match='bedrock'):
+        uses_bedrock('dev', config={'bedrock': 'yes'})

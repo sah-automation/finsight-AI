@@ -8,12 +8,12 @@ from typing import Any
 from finsight.domain.ports.reranker import Reranker as RerankerPort
 
 from ._rerank_helpers import *  # noqa: F403
+from ._rerank_helpers import _metering_model_id
 from ._rerank_operations import (
     _batch_count,
     _call_scorer,
     _fallback,
     _init_reranker,
-    _metering_model_id,
     _parse,
     _rerank,
     _result,

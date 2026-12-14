@@ -316,6 +316,40 @@ class LambdaStackBase(Stack):
             **kwargs,
         )
 
+    def bedrock_model_resources(self) -> list[str]:
+        """Return in-region Bedrock model ARNs for least-privilege grants.
+
+        On-demand foundation models live in the region's (empty-account) ARN
+        space, while cross-region inference profiles are account-scoped. Both
+        are included so a model swap between the two forms does not fail with
+        an authorization error at runtime.
+        """
+        return [
+            f'arn:{self.partition}:bedrock:{self.region}::foundation-model/*',
+            f'arn:{self.partition}:bedrock:{self.region}:{self.account}:inference-profile/*',
+        ]
+
+    def grant_bedrock_invoke(self, role: iam.IRole) -> None:
+        """Allow a Lambda role to run Bedrock chat completions and embeddings."""
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=[
+                    'bedrock:InvokeModel',
+                    'bedrock:InvokeModelWithResponseStream',
+                ],
+                resources=self.bedrock_model_resources(),
+            )
+        )
+
+    def grant_bedrock_rerank(self, role: iam.IRole) -> None:
+        """Allow a Lambda role to call the Bedrock rerank API."""
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=['bedrock:Rerank'],
+                resources=self.bedrock_model_resources(),
+            )
+        )
+
     def _get_lambda_defaults(self, config_key: str | None) -> dict[str, int]:
         """Return the configured memory and timeout for a Lambda function type."""
         if config_key is None:
