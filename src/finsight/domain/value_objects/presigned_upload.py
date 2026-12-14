@@ -8,11 +8,13 @@ class PresignedUpload(str):
 
     url: str
     key: str | None
+    headers: dict[str, str] | None
 
     def __new__(cls, url: str, key: str | None = None) -> PresignedUpload:
         obj = super().__new__(cls, url)
         obj.url = url
         obj.key = key
+        obj.headers = None
         return obj
 
 

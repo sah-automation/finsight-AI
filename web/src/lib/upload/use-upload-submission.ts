@@ -38,6 +38,7 @@ export interface UseUploadSubmissionArgs {
     file: File,
     url: string,
     onProgress: (value: number) => void,
+    headers?: Record<string, string>,
   ) => Promise<void>;
   pollDocument: (documentId: string) => Promise<{ state: string | null; reason: string | null } | null>;
   onUploaded?: (documentId: string) => void;
@@ -233,6 +234,7 @@ export function useUploadSubmission(args: UseUploadSubmissionArgs): {
             next[i] = 10;
             return next;
           });
+          const uploadHeaders = resolveUploadHeaders(record);
           if (f && uploadUrl) {
             await directUpload(f, uploadUrl, (value) => {
               setFileProgress((prev) => {
@@ -241,7 +243,7 @@ export function useUploadSubmission(args: UseUploadSubmissionArgs): {
                 return next;
               });
               setProgress(((i + value / 100) / values.files.length) * 100);
-            });
+            }, uploadHeaders);
           }
           setFileProgress((prev) => {
             const next = [...prev];
@@ -328,4 +330,25 @@ function resolveUploadUrl(record: Record<string, unknown>): string | undefined {
         ? (record.presigned_url as Record<string, unknown>)
         : null;
   return text(objectField?.url ?? objectField?.href ?? objectField?.upload_url);
+}
+
+/** Resolve signed headers for direct-to-storage upload (S3 presign may sign headers). */
+function resolveUploadHeaders(record: Record<string, unknown>): Record<string, string> | undefined {
+  const raw =
+    (record.headers && typeof record.headers === 'object' ? (record.headers as Record<string, unknown>) : null) ??
+    (record.upload_headers && typeof record.upload_headers === 'object' ? (record.upload_headers as Record<string, unknown>) : null) ??
+    (record.required_headers && typeof record.required_headers === 'object' ? (record.required_headers as Record<string, unknown>) : null) ??
+    (record.presigned_upload && typeof record.presigned_upload === 'object'
+      ? ((record.presigned_upload as Record<string, unknown>).headers as Record<string, unknown> | undefined)
+      : undefined);
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (v === null || v === undefined) continue;
+    const key = String(k).trim();
+    const val = String(v);
+    if (!key) continue;
+    out[key] = val;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }

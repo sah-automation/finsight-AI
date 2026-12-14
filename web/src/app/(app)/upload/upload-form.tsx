@@ -233,12 +233,22 @@ export function UploadForm({
   }, [buildValues, files, fileAddRejection]);
 
   const directUpload = useCallback(
-    async (fileToUpload: File, url: string, onProgress: (value: number) => void) => {
+    async (
+      fileToUpload: File,
+      url: string,
+      onProgress: (value: number) => void,
+      signedHeaders?: Record<string, string>,
+    ) => {
       onProgress(10);
+      const headers: Record<string, string> = { ...(signedHeaders ?? {}) };
+      // Preserve signed Content-Type when present; only fall back to the file type.
+      if (!headers['Content-Type'] && !headers['content-type'] && fileToUpload.type) {
+        headers['Content-Type'] = fileToUpload.type;
+      }
       const response = await fetch(url, {
         method: 'PUT',
         body: fileToUpload,
-        headers: fileToUpload.type ? { 'Content-Type': fileToUpload.type } : undefined,
+        headers: Object.keys(headers).length > 0 ? headers : undefined,
         cache: 'no-store',
       });
       if (!response.ok) throw new Error('direct_upload_failed');
