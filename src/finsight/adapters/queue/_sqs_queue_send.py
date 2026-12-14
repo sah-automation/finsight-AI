@@ -129,6 +129,11 @@ async def _sqs_send(self: Any, *args: Any, **kwargs: Any) -> Any:
     if isinstance(response, dict) and response.get('error') is not None:
         if company_str and self.concurrency_cap:
             self._inflight[company_str] = max(0, self._inflight.get(company_str, 0) - 1)
+        import logging
+
+        logging.getLogger(__name__).warning(
+            'SQS send failed for %s: %s', queue_url, response.get('error')
+        )
         raise RuntimeError(f'SQS send failed for {queue_url}: {response.get("error")}')
     if isinstance(response, dict):
         message_id = (

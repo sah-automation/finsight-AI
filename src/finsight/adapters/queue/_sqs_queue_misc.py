@@ -79,7 +79,7 @@ class _SqsQueueMisc:
 
     async def health_check(self) -> bool:
         """Return True if all explicitly configured SQS queues are reachable."""
-        client = self.sqs_client
+        client = self._get_sqs_client()
         if client is None:
             return False
         get_attributes = getattr(client, 'get_queue_attributes', None)
