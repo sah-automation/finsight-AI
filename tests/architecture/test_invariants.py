@@ -131,6 +131,11 @@ OVERSIZED_FILE_EXCEPTIONS: dict[str, dict[str, str]] = {
         'owner': 'adapters',
         'removal_condition': 'Extract storage helpers when adapter exceeds 320 lines.',
     },
+    'adapters/queue/_sqs_queue_misc.py': {
+        'reason': 'SQS queue misc bundles client lifecycle, health check, and worker registry.',
+        'owner': 'adapters',
+        'removal_condition': 'Extract client lifecycle helpers when file exceeds 320 lines.',
+    },
     'entrypoints/api/_shared.py': {
         'reason': 'Shared request-normalization helpers extracted from all routers.',
         'owner': 'entrypoints',
