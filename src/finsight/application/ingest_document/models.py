@@ -128,6 +128,9 @@ class UploadResult:
         suggested_version_id: Any = None,
         presigned_upload: Any = None,
         partition_missing: bool = False,
+        headers: dict[str, str] | None = None,
+        upload_headers: dict[str, str] | None = None,
+        required_headers: dict[str, str] | None = None,
         **extra: Any,
     ) -> None:
         self.company_id = company_id
@@ -186,6 +189,26 @@ class UploadResult:
         self.suggested_document_id = suggested_document_id
         self.suggested_version_id = suggested_version_id
         self.partition_missing = partition_missing
+        resolved_headers = (
+            headers
+            or upload_headers
+            or required_headers
+            or getattr(presigned_upload, 'headers', None)
+            or getattr(presigned_upload, 'upload_headers', None)
+            or getattr(presigned_upload, 'required_headers', None)
+        )
+        # Keep only string header values.
+        if isinstance(resolved_headers, dict):
+            resolved_headers = {
+                str(k): str(v)
+                for k, v in resolved_headers.items()
+                if v is not None and str(k).strip() != ''
+            } or None
+        else:
+            resolved_headers = None
+        self.headers = resolved_headers
+        self.upload_headers = resolved_headers
+        self.required_headers = resolved_headers
         for key_name, value in extra.items():
             setattr(self, key_name, value)
 

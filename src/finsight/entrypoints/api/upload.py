@@ -472,6 +472,7 @@ def _upload_response_fields(
         'enqueued': enqueued,
         'job_id': job_id,
         'status': status,
+        'headers': lookup('headers', 'upload_headers', 'required_headers'),
     }
 
 
@@ -795,16 +796,20 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
     if company_id is None or str(company_id).strip() == '':
         raise _BadRequestError('company_id is required.')
 
-    try:
-        exists = await _partition_exists(manager, metadata, checker, company_id)
-    except Exception as exc:
-        raise _ServerError(to_user_message(exc)) from exc
-    if not exists:
-        raise _PartitionMissingError('partition missing')
-
     await _validate_form(data, config)
 
     use_case = await _resolve_use_case(use_case_candidate, data, context)
+    # Defense-in-depth: only run the entrypoint partition gate when explicit
+    # partition deps were provided to this handler. The application use case
+    # owns the authoritative partition check (and tracing) when wired normally.
+    if use_case is None or manager is not None or metadata is not None or checker is not None:
+        try:
+            exists = await _partition_exists(manager, metadata, checker, company_id)
+        except Exception as exc:
+            raise _ServerError(to_user_message(exc)) from exc
+        if not exists:
+            raise _PartitionMissingError('partition missing')
+
     if use_case is not None:
         try:
             outcome = await _run_use_case(use_case, data)
@@ -812,7 +817,14 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
         except AuthorizationError as exc:
             raise _ForbiddenError(getattr(exc, 'message', None) or to_user_message(exc)) from exc
         except ValidationError as exc:
-            raise _BadRequestError(getattr(exc, 'message', None) or to_user_message(exc)) from exc
+            message = getattr(exc, 'message', None) or to_user_message(exc)
+            name = type(exc).__name__
+            if (
+                name == 'PartitionMissingError'
+                or 'partition missing' in str(message).strip().lower()
+            ):
+                raise _PartitionMissingError(str(message)) from exc
+            raise _BadRequestError(message) from exc
         except HTTPException:
             raise
         except Exception as exc:

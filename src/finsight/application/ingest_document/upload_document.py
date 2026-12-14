@@ -481,6 +481,7 @@ class UploadDocument:
             bucket = None
             expires_in = self._expires_in
             content_type = None
+            upload_headers = None
             storage = self._object_storage
             if storage is not None:
                 if key is None:
@@ -535,6 +536,15 @@ class UploadDocument:
                     key = getattr(presigned, 'key', key) or key
                 except Exception:
                     pass
+                upload_headers = None
+                try:
+                    upload_headers = (
+                        getattr(presigned, 'headers', None)
+                        or getattr(presigned, 'upload_headers', None)
+                        or getattr(presigned, 'required_headers', None)
+                    )
+                except Exception:
+                    upload_headers = None
 
             await self._commit_transaction(tx)
 
@@ -577,6 +587,8 @@ class UploadDocument:
             expires_in=expires_in,
             content_type=content_type,
             presigned_upload=presigned,
+            headers=upload_headers,
+            upload_headers=upload_headers,
             duplicate=duplicate_found,
             is_duplicate=duplicate_found,
             suggest_update=duplicate_found,

@@ -240,6 +240,39 @@ async def _generate_presigned_url(
     url_text = _as_text(url_value)
     presigned = PresignedUpload(url_text, key=scoped_key)
     # Attach metadata for callers/tests (non-breaking).
+    required_headers: dict[str, str] = {}
+    if content_type_value is not None:
+        required_headers['Content-Type'] = str(content_type_value)
+    sse = params.get('ServerSideEncryption')
+    if sse is not None:
+        required_headers['x-amz-server-side-encryption'] = str(sse)
+    sse_kms = params.get('SSEKMSKeyId')
+    if sse_kms is not None:
+        required_headers['x-amz-server-side-encryption-aws-kms-key-id'] = str(sse_kms)
+    # SigV2 presigned PUTs with temporary credentials require the session token
+    # as a signed header. Include it so browser direct-upload can replay it.
+    try:
+        creds = getattr(getattr(client, '_request_signer', None), '_credentials', None)
+        token = getattr(creds, 'token', None)
+        if token:
+            required_headers['x-amz-security-token'] = str(token)
+    except Exception:
+        pass
+    if not required_headers.get('x-amz-security-token'):
+        try:
+            session = getattr(self, '_session', None)
+            get_creds = getattr(session, 'get_credentials', None)
+            creds = get_creds() if callable(get_creds) else None
+            frozen = (
+                creds.get_frozen_credentials()
+                if creds and hasattr(creds, 'get_frozen_credentials')
+                else creds
+            )
+            token = getattr(frozen, 'token', None)
+            if token:
+                required_headers['x-amz-security-token'] = str(token)
+        except Exception:
+            pass
     try:
         presigned_any: Any = presigned
         presigned_any.url = url_text
@@ -247,6 +280,9 @@ async def _generate_presigned_url(
         presigned_any.bucket = resolved_bucket
         presigned_any.expires_in = expiry_int
         presigned_any.content_type = content_type_value
+        presigned_any.headers = required_headers
+        presigned_any.upload_headers = required_headers
+        presigned_any.required_headers = required_headers
     except Exception:
         pass
     return presigned
