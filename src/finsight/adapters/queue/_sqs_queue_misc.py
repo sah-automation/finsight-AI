@@ -81,9 +81,11 @@ class _SqsQueueMisc:
         """Return True if all explicitly configured SQS queues are reachable."""
         client = self._get_sqs_client()
         if client is None:
+            logger.warning('Queue health check failed: no SQS client available')
             return False
         get_attributes = getattr(client, 'get_queue_attributes', None)
         if not callable(get_attributes):
+            logger.warning('Queue health check failed: get_queue_attributes not callable')
             return False
         has_real_queue = False
         for queue_url in (
@@ -99,7 +101,8 @@ class _SqsQueueMisc:
                 await asyncio.to_thread(
                     get_attributes, QueueUrl=str(queue_url), AttributeNames=['QueueArn']
                 )
-            except Exception:
+            except Exception as exc:  # noqa: BLE001
+                logger.warning('Queue health check failed for %s: %s', queue_url, exc)
                 return False
         return has_real_queue
 
