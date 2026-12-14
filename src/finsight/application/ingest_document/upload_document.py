@@ -665,7 +665,6 @@ class UploadDocument:
     async def _enqueue_ingestion(
         self, queue: Any, payload: dict[str, Any], version_id: str
     ) -> tuple[bool, Any]:
-        job_id: Any = None
         queue_method = None
         for name in (
             'enqueue',
@@ -695,29 +694,35 @@ class UploadDocument:
                 result = await _await(attempt())  # type: ignore[no-untyped-call]
             except TypeError:
                 continue
-            except Exception:
-                # Queue method raised — surface as failure to caller
+            except Exception as exc:  # noqa: BLE001
+                import logging
+
+                logging.getLogger(__name__).warning(
+                    'Failed to enqueue ingestion for version %s: %s', version_id, exc
+                )
                 return False, None
-            if isinstance(result, dict):
-                job_id = (
-                    result.get('job_id')
-                    or result.get('jobId')
-                    or result.get('id')
-                    or result.get('message_id')
-                    or result.get('MessageId')
-                )
-            elif result is not None:
-                job_id = (
-                    getattr(result, 'job_id', None)
-                    or getattr(result, 'jobId', None)
-                    or getattr(result, 'id', None)
-                )
-            if job_id is None and isinstance(result, (str, int, uuid.UUID)):
-                job_id = result
-            if job_id is None:
-                job_id = version_id
+            job_id = self._extract_job_id(result, version_id)
             return True, job_id
         return False, None
+
+    def _extract_job_id(self, result: Any, fallback: Any) -> Any:
+        if isinstance(result, dict):
+            return (
+                result.get('job_id')
+                or result.get('jobId')
+                or result.get('id')
+                or result.get('message_id')
+                or result.get('MessageId')
+                or fallback
+            )
+        if result is not None:
+            return (
+                getattr(result, 'job_id', None)
+                or getattr(result, 'jobId', None)
+                or getattr(result, 'id', None)
+                or (result if isinstance(result, (str, int, uuid.UUID)) else fallback)
+            )
+        return fallback
 
     async def _record_ingestion_job(self, job_repo: Any, company_id: Any, version_id: str) -> None:
         for name in (
