@@ -19,8 +19,17 @@ COMPANY = CompanyId('company-a')
 
 
 class FakeStorageClient:
+    def __init__(self) -> None:
+        self.last_params: dict[str, Any] | None = None
+
     def generate_presigned_url(self, client_method: str, params: dict, expires_in: int) -> str:
-        return f'https://example.test/{params["Key"]}?expires={expires_in}'
+        self.last_params = params
+        # Include the signed headers in the URL for test verification (SigV2 style)
+        query_parts = ['AWSAccessKeyId=TEST', f'Expires={expires_in}', 'Signature=TEST']
+        for key, value in params.items():
+            if key.startswith('x-amz-') or key.lower() in ('content-type', 'content-md5'):
+                query_parts.append(f'{key}={value}')
+        return f'https://example.test/{params["Key"]}?{"&".join(query_parts)}'
 
 
 class FakeQueue:
@@ -128,3 +137,29 @@ class TestUploadHttpSurface:
 
         assert response['enqueued'] is False
         assert await repository.list_documents(COMPANY) != []
+
+    async def test_content_type_propagated_to_presigned_url_and_headers(self) -> None:
+        repository = PostgresDocumentRepository()
+        fake_client = FakeStorageClient()
+        use_case = UploadDocument(
+            document_repository=repository,
+            object_storage=S3Storage(client=fake_client, bucket='test-docs', region='us-east-1'),
+        )
+
+        response = await upload_entrypoint._handle(
+            payload=_payload(content_type='application/pdf'),
+            use_case=use_case,
+        )
+
+        # Verify the presigned URL was generated with Content-Type
+        assert fake_client.last_params is not None
+        assert 'ContentType' in fake_client.last_params
+        assert fake_client.last_params['ContentType'] == 'application/pdf'
+
+        # Verify the response includes headers with Content-Type
+        assert 'headers' in response
+        assert 'Content-Type' in response['headers']
+        assert response['headers']['Content-Type'] == 'application/pdf'
+
+        # Also verify x-amz-server-side-encryption is present
+        assert 'x-amz-server-side-encryption' in response['headers']

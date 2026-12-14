@@ -278,6 +278,11 @@ class UploadDocument:
         if file_hash is None:
             file_hash = inp.file_hash
 
+        # Extract content_type from request (for presigned URL signing)
+        content_type = _get_attr(request, 'content_type', 'mime_type')
+        if content_type is None:
+            content_type = getattr(inp, 'content_type', None)
+
         # Allowed categories from config.
         allowed_categories = self._resolve_allowed_categories()
 
@@ -480,7 +485,6 @@ class UploadDocument:
             presigned = None
             bucket = None
             expires_in = self._expires_in
-            content_type = None
             upload_headers = None
             storage = self._object_storage
             if storage is not None:
@@ -787,6 +791,8 @@ class UploadDocument:
                 'content_hash',
                 'hash',
                 'checksum',
+                'content_type',
+                'mime_type',
             ):
                 value = _get_attr(request, attr, default=None)
                 if value is not None:

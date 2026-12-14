@@ -159,6 +159,7 @@ export function useUploadSubmission(args: UseUploadSubmissionArgs): {
             status: values.status.toLowerCase(),
             upload_type: values.uploadType.toLowerCase(),
             file: f.name,
+            content_type: f.type,
           };
           if (values.uploadType.toLowerCase() === 'update' && values.replaces) {
             body.replaces_document_id = values.replaces;
