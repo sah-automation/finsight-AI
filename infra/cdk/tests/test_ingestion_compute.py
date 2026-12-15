@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import aws_cdk as cdk
 from aws_cdk.assertions import Template
+from stacks.auth import AuthStack
 from stacks.data import DataStack
 from stacks.env_config import load_envs, load_lambda_sizing
 from stacks.ingestion_compute import IngestionComputeStack
@@ -39,6 +40,7 @@ def _stacks(env_name: str = 'dev') -> tuple[Template, Template]:
         env_config=load_envs()[env_name],
     )
     messaging = MessagingStack(app, f'FinSight-{env_name}-Messaging', env=_ENV, env_name=env_name)
+    auth = AuthStack(app, f'FinSight-{env_name}-Auth', env=_ENV, env_name=env_name)
     observability = ObservabilityStack(
         app, f'FinSight-{env_name}-Observability', env=_ENV, env_name=env_name
     )
@@ -50,6 +52,7 @@ def _stacks(env_name: str = 'dev') -> tuple[Template, Template]:
         vpc=network.vpc,
         data=data,
         messaging=messaging,
+        auth=auth,
         observability=observability,
     )
     return Template.from_stack(messaging), Template.from_stack(ingestion)
@@ -146,3 +149,32 @@ def test_ingestion_task_lambda_handler_uses_python_module_dot_notation() -> None
         assert (
             resource['Properties']['Handler'] == 'finsight.entrypoints.ingestion.worker.handler'
         ), name
+
+
+def test_ingestion_lambdas_receive_cognito_config_for_loader() -> None:
+    """The config loader resolves Cognito placeholders in every worker."""
+    _, ingestion = _stacks()
+
+    functions = ingestion.find_resources('AWS::Lambda::Function')
+    task_functions = {
+        name: resource
+        for name, resource in functions.items()
+        if any(
+            marker in name
+            for marker in (
+                'IngestionScanFunction',
+                'IngestionReadRouteFunction',
+                'IngestionChunkFunction',
+                'IngestionDeltaFunction',
+                'IngestionEmbedFunction',
+                'IngestionSaveCommitFunction',
+                'IngestionCascadeCacheClearFunction',
+                'IngestionCompletionFunction',
+            )
+        )
+    }
+    assert len(task_functions) == len(INGESTION_TASKS), sorted(task_functions)
+    for name, resource in task_functions.items():
+        variables = resource['Properties']['Environment']['Variables']
+        assert variables['COGNITO_USER_POOL_ID'], name
+        assert variables['COGNITO_CLIENT_ID'], name

@@ -228,3 +228,52 @@ class TestAuthTriggerEnvVars:
         pre_signup, post_confirmation = sync_lambda_env.default_auth_trigger_function_names('prod')
         assert pre_signup == 'finsight-prod-pre-sign-up'
         assert post_confirmation == 'finsight-prod-post-confirmation'
+
+
+class TestIngestionEnvVars:
+    """Secret-backed environment for the Step Functions worker Lambdas."""
+
+    def test_default_ingestion_function_names_match_stack(self) -> None:
+        """Every ingestion task Lambda gets the secret-backed env sync."""
+        assert sync_lambda_env.default_ingestion_function_names('prod') == (
+            'finsight-prod-scan',
+            'finsight-prod-read',
+            'finsight-prod-chunk',
+            'finsight-prod-delta',
+            'finsight-prod-embed',
+            'finsight-prod-save',
+            'finsight-prod-cascade',
+            'finsight-prod-cache',
+        )
+
+    def test_ingestion_target_syncs_secret_vars_to_every_worker(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The ingestion target syncs the same config vars the API receives."""
+        calls: list[tuple[str, dict[str, str]]] = []
+
+        def fake_fetch(name: str, region: str) -> str:
+            assert region == 'us-east-1'
+            if name.endswith('neon/database_url'):
+                return 'postgresql://u:p@host:5432/db'  # pragma: allowlist secret
+            if name.endswith('model_gateway_master_key'):
+                return 'master-key-value'  # pragma: allowlist secret
+            if name.endswith('source_viewer_signing_key'):
+                return 'signing-key-value'  # pragma: allowlist secret
+            raise AssertionError(f'unexpected parameter {name}')
+
+        def fake_sync(function_name: str, env_vars: dict[str, str], region: str) -> None:
+            calls.append((function_name, env_vars))
+
+        monkeypatch.setattr(sync_lambda_env, 'fetch_parameter', fake_fetch)
+        monkeypatch.setattr(sync_lambda_env, 'sync_lambda_env', fake_sync)
+
+        sync_lambda_env.main(
+            ['--environment', 'prod', '--region', 'us-east-1', '--target', 'ingestion']
+        )
+
+        assert [name for name, _ in calls] == list(
+            sync_lambda_env.default_ingestion_function_names('prod')
+        )
+        assert calls[0][1]['VECTOR_DB_HOST'] == 'host'
+        assert calls[0][1]['SOURCE_VIEWER_SIGNING_KEY'] == 'signing-key-value'

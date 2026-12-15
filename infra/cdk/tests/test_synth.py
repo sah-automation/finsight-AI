@@ -95,3 +95,39 @@ def test_synth_rejects_unknown_environment(tmp_path: Path) -> None:
     )
     assert result.returncode != 0
     assert 'Unknown environment' in result.stderr
+
+
+def test_synth_wires_cognito_config_into_ingestion_workers(tmp_path: Path) -> None:
+    """The app passes the auth stack to IngestionComputeStack for config loading."""
+    outdir = tmp_path / 'cdk.out'
+    env = os.environ.copy()
+    env['CDK_OUTDIR'] = str(outdir)
+    env['JSII_SILENCE_WARNING_UNTESTED_NODE_VERSION'] = '1'
+    env.pop('CDK_DEFAULT_ACCOUNT', None)
+    env.pop('CDK_DEFAULT_REGION', None)
+
+    result = subprocess.run(
+        [sys.executable, '-m', 'app.app'],
+        cwd=CDK_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+    template = json.loads(
+        (outdir / 'FinSight-dev-IngestionCompute.template.json').read_text(encoding='utf-8')
+    )
+    suffixes = ('scan', 'read', 'chunk', 'delta', 'embed', 'save', 'cascade', 'cache')
+    task_functions = [
+        resource
+        for resource in template['Resources'].values()
+        if resource.get('Type') == 'AWS::Lambda::Function'
+        and resource.get('Properties', {}).get('FunctionName', '').endswith(suffixes)
+    ]
+    assert len(task_functions) == len(suffixes)
+    for resource in task_functions:
+        variables = resource['Properties']['Environment']['Variables']
+        assert variables['COGNITO_USER_POOL_ID']
+        assert variables['COGNITO_CLIENT_ID']
