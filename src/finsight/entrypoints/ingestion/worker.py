@@ -29,6 +29,7 @@ from typing import Any
 from finsight.composition import build_container as _build_container
 from finsight.core.config import load_config as _load_config
 from finsight.core.logging import configure_logging, set_switch_values
+from finsight.entrypoints.ingestion._worker_failure import handle_error as _handle_error
 
 _LOGGER = logging.getLogger(__name__)
 _LOGGING_CONFIGURED = False
@@ -174,16 +175,6 @@ def _serialize_for_step_functions(value: Any) -> Any:
     return result
 
 
-def _handle_error(exc: BaseException) -> dict[str, Any]:
-    """Handle an exception and return a Step Functions-compatible error response."""
-    _LOGGER.error('Ingestion step failed: %s', exc, exc_info=exc)
-    return {
-        'error': type(exc).__name__,
-        'cause': str(exc),
-        'status': 'failed',
-    }
-
-
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """AWS Lambda entrypoint for ingestion step workers.
 
@@ -200,8 +191,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
         result = _execute_step(step_key, event)
 
-    except Exception as exc:  # noqa: BLE001 - Lambda entrypoint must catch all errors to return structured response to Step Functions
-        return _handle_error(exc)
-    else:
-        _LOGGER.info('Completed ingestion step: %s', step_name)
-        return result
+    except Exception as exc:  # noqa: BLE001 - log/mark then re-raise so SFN Catch/DLQ handles failure
+        _handle_error(_get_container, exc, event)
+    _LOGGER.info('Completed ingestion step: %s', step_name)
+    return result

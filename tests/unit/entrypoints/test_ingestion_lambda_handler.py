@@ -16,6 +16,10 @@ from finsight.entrypoints.ingestion.worker import (
 )
 
 
+def _noop_container() -> object:
+    return object()
+
+
 class TestExtractStepName:
     """Tests for _extract_step_name function."""
 
@@ -91,21 +95,15 @@ class TestResolveStepKey:
 class TestHandleError:
     """Tests for _handle_error function."""
 
-    def test_returns_structured_error_response(self) -> None:
+    def test_raises_so_step_functions_catches_failure(self) -> None:
         exc = ValueError('test error')
-        result = _handle_error(exc)
-
-        assert result['error'] == 'ValueError'
-        assert result['cause'] == 'test error'
-        assert result['status'] == 'failed'
+        with pytest.raises(ValueError, match='test error'):
+            _handle_error(_noop_container, exc, {'company_id': 'c1', 'version_id': 'v1'})
 
     def test_handles_exception_without_message(self) -> None:
         exc = RuntimeError()
-        result = _handle_error(exc)
-
-        assert result['error'] == 'RuntimeError'
-        assert result['cause'] == ''
-        assert result['status'] == 'failed'
+        with pytest.raises(RuntimeError):
+            _handle_error(_noop_container, exc, {})
 
 
 class TestHandler:
@@ -219,57 +217,45 @@ class TestHandler:
     def test_handler_worker_not_found(
         self, mock_get_container: MagicMock, mock_container: MagicMock
     ) -> None:
-        """Test handler returns error when worker not found."""
+        """Test handler propagates error so Step Functions Catch/DLQ triggers."""
         mock_get_container.return_value = mock_container
         mock_container.step_functions_worker_set.get.return_value = None
 
         event = {'step': 'ReadRoute', 'state': {'company_id': 'test-company'}}
-        result = handler(event, None)
-
-        assert result['status'] == 'failed'
-        assert result['error'] == 'RuntimeError'
-        assert 'Step worker "read" not found' in result['cause']
+        with pytest.raises(RuntimeError, match='Step worker "read" not found'):
+            handler(event, None)
 
     @patch('finsight.entrypoints.ingestion.worker._get_container')
     def test_handler_worker_raises_exception(
         self, mock_get_container: MagicMock, mock_container: MagicMock, mock_worker: AsyncMock
     ) -> None:
-        """Test handler returns structured error when worker raises."""
+        """Test handler propagates worker exception to Step Functions."""
         mock_get_container.return_value = mock_container
         mock_container.step_functions_worker_set.get.return_value = mock_worker
         mock_worker.handle.side_effect = ValueError('worker failed')
 
         event = {'step': 'ReadRoute', 'state': {'company_id': 'test-company'}}
-        result = handler(event, None)
-
-        assert result['status'] == 'failed'
-        assert result['error'] == 'ValueError'
-        assert result['cause'] == 'worker failed'
+        with pytest.raises(ValueError, match='worker failed'):
+            handler(event, None)
 
     @patch('finsight.entrypoints.ingestion.worker._get_container')
     def test_handler_container_missing_worker_set(self, mock_get_container: MagicMock) -> None:
-        """Test handler returns error when container has no worker set."""
+        """Test handler propagates error when container has no worker set."""
         container = MagicMock()
         container.step_functions_worker_set = None
         container.workers = None
         mock_get_container.return_value = container
 
         event = {'step': 'ReadRoute', 'state': {'company_id': 'test-company'}}
-        result = handler(event, None)
-
-        assert result['status'] == 'failed'
-        assert result['error'] == 'RuntimeError'
-        assert 'Worker set not available in container' in result['cause']
+        with pytest.raises(RuntimeError, match='Worker set not available in container'):
+            handler(event, None)
 
     @patch('finsight.entrypoints.ingestion.worker._get_container')
     def test_handler_step_missing_from_event(self, mock_get_container: MagicMock) -> None:
-        """Test handler returns error when step field is missing."""
+        """Test handler propagates error when step field is missing."""
         event = {'state': {'company_id': 'test-company', 'document_id': 'test-doc'}}
-        result = handler(event, None)
-
-        assert result['status'] == 'failed'
-        assert result['error'] == 'ValueError'
-        assert 'Step name not found in event' in result['cause']
+        with pytest.raises(ValueError, match='Step name not found in event'):
+            handler(event, None)
 
     @patch('finsight.entrypoints.ingestion.worker._get_container')
     def test_handler_returns_non_dict_result_wrapped(
