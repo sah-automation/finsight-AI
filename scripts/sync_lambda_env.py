@@ -28,6 +28,11 @@ does not resolve any of these itself, because the only provisioned parameter is
 the single connection string and a CDK deploy would otherwise fail (or reset
 the injected values).
 
+For the ingestion workers (``--target ingestion``) the same secret-backed
+variables as the API are synced into every Step Functions task Lambda. Those
+functions load the same application config and must resolve the Neon and
+signing-key placeholders before any ingestion step can run.
+
 Existing environment variables (CDK-managed buckets, tables, queues, Cognito
 ids) are preserved — only the secret-backed keys are added or overwritten.
 
@@ -37,6 +42,8 @@ Usage:
         --environment prod --region us-east-1 --target gateway
     uv run python scripts/sync_lambda_env.py \
         --environment prod --region us-east-1 --target auth_triggers
+    uv run python scripts/sync_lambda_env.py \
+        --environment prod --region us-east-1 --target ingestion
 """
 
 from __future__ import annotations
@@ -105,6 +112,14 @@ def default_auth_trigger_function_names(env: str) -> tuple[str, str]:
     return (
         f'finsight-{env}-pre-sign-up',
         f'finsight-{env}-post-confirmation',
+    )
+
+
+def default_ingestion_function_names(env: str) -> tuple[str, ...]:
+    """Return the eight Step Functions task Lambda names from IngestionComputeStack."""
+    return tuple(
+        f'finsight-{env}-{suffix}'
+        for suffix in ('scan', 'read', 'chunk', 'delta', 'embed', 'save', 'cascade', 'cache')
     )
 
 
@@ -227,9 +242,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         '--target',
-        choices=('api', 'gateway', 'auth_triggers'),
+        choices=('api', 'gateway', 'auth_triggers', 'ingestion'),
         default='api',
-        help='Which Lambda function(s) to sync: "api" (default), "gateway", or "auth_triggers".',
+        help=(
+            'Which Lambda function(s) to sync: "api" (default), "gateway", '
+            '"auth_triggers", or "ingestion".'
+        ),
     )
     parser.add_argument(
         '--function-name',
@@ -266,6 +284,15 @@ def main(argv: list[str] | None = None) -> int:
         sync_lambda_env(pre_signup_name, env_vars, args.region)
         sync_lambda_env(post_confirmation_name, env_vars, args.region)
         print(f'✓ Environment sync complete for auth triggers in {args.region}')
+        return 0
+
+    if args.target == 'ingestion':
+        function_names = default_ingestion_function_names(args.environment)
+        print(f'🔐 Resolving ingestion worker secrets for {args.environment} from SSM')
+        env_vars = lambda_env_vars(fetch=fetch_parameter, env=args.environment, region=args.region)
+        for function_name in function_names:
+            sync_lambda_env(function_name, env_vars, args.region)
+        print(f'✓ Environment sync complete for {len(function_names)} ingestion workers')
         return 0
 
     function_name = args.function_name or default_function_name(args.environment)

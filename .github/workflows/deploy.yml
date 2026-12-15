@@ -299,6 +299,17 @@ jobs:
             --environment ${{ needs.resolve.outputs.cdk_env }} \
             --region ${{ env.AWS_REGION }}
 
+      - name: Sync secret-backed ingestion worker environment (SSM)
+        if: needs.resolve.outputs.cdk_env == 'prod'
+        run: |
+          # The Step Functions task Lambdas load the same config as the API and
+          # must resolve the Neon and signing-key placeholders before they can
+          # process an upload. CDK resets their env on every deploy.
+          uv run python scripts/sync_lambda_env.py \
+            --target ingestion \
+            --environment ${{ needs.resolve.outputs.cdk_env }} \
+            --region ${{ env.AWS_REGION }}
+
       - name: Sync gateway provider API keys (SSM)
         if: needs.resolve.outputs.cdk_env == 'prod'
         run: |

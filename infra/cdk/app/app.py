@@ -143,6 +143,7 @@ def main() -> None:
         vpc=vpc,
         data=data,
         messaging=msg,
+        auth=auth,
         observability=observability,
         ingestion_zip=_ingestion_asset(),
     )

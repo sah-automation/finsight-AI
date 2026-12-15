@@ -44,6 +44,7 @@ class IngestionComputeStack(LambdaStackBase):
         vpc: object = None,
         data: object = None,
         messaging: object = None,
+        auth: object = None,
         observability: object = None,
         ingestion_zip: str | None = None,
         **kwargs: object,
@@ -55,6 +56,7 @@ class IngestionComputeStack(LambdaStackBase):
             vpc=vpc,
             data=data,
             messaging=messaging,
+            auth=auth,
             observability=observability,
             **kwargs,
         )
