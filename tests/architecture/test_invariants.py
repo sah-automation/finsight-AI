@@ -1548,6 +1548,10 @@ _LEGACY_EXCEPTION_FRESHNESS_COMMITS = frozenset(
         '547c23db26a791ea7dce16cf2c72274907334153',  # pragma: allowlist secret
         # feat(observability): implement ingestion observability, fix alarms, deploy ingestion compute, SigV4 OTLP, X-Ray, content capture (#503)
         '2e8f8a6e983d9aebad6c96e55e677e7a3464ffbd',  # pragma: allowlist secret
+        # fix(queue): add logging to health_check for debugging queue unreachable errors (#520)
+        '607e16efaf2eebbb4ec0b8350daf71d7aacf0537',  # pragma: allowlist secret
+        # Pre-merge commit on fix/queue-health-check-logging branch (same change as #520).
+        'd1339270ed2ded860039e718ac910e0db6ba5073',  # pragma: allowlist secret
     }
 )
 
