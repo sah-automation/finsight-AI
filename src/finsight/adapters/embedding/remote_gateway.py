@@ -69,25 +69,28 @@ def _sigv4_sign(  # noqa: PLR0913, PLR0917 - signer mirror of the SigV4 credenti
     return {str(name): str(value) for name, value in request.headers.items()}
 
 
-def _signed_headers(settings: Mapping[str, Any], signer: Any, body: bytes) -> dict[str, str]:
+def _signed_headers(
+    settings: Mapping[str, Any], signer: Any, body: bytes, url: str
+) -> dict[str, str]:
     """Build request headers: content type, optional master key, SigV4.
 
     The SigV4 signature lives in ``Authorization``; the optional shared key
     travels in ``X-Gateway-Master-Key`` so the two auth layers never collide.
+    ``url`` must be the full endpoint URL because SigV4 signs the request path.
     """
     headers: dict[str, str] = {'Content-Type': 'application/json'}
     auth_token = settings.get('auth_token')
     if auth_token:
         headers['X-Gateway-Master-Key'] = auth_token
     if signer is not None:
-        return dict(signer('POST', str(settings['base_url']), dict(headers), body))
+        return dict(signer('POST', url, dict(headers), body))
     region = settings.get('region')
     if not region:
         raise ValueError(
             'remote_gateway transport requires a signing region (AWS_REGION) for SigV4; '
             'inject an explicit signer for non-AWS endpoints'
         )
-    return _sigv4_sign('POST', str(settings['base_url']), headers, body, region=region)
+    return _sigv4_sign('POST', url, headers, body, region=region)
 
 
 async def _httpx_post_json(
@@ -139,7 +142,7 @@ def build_remote_embedding_func(
             body['dimensions'] = kwargs['dimensions']
         timeout_seconds = float(kwargs.get('timeout') or DEFAULT_TIMEOUT_SECONDS)
         body_bytes = json.dumps(body, default=str).encode('utf-8')
-        headers = _signed_headers(settings, signer, body_bytes)
+        headers = _signed_headers(settings, signer, body_bytes, url)
         return await json_fn(url, headers, body_bytes, timeout_seconds)
 
     return remote_embedding
