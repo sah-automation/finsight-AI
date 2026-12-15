@@ -620,10 +620,22 @@ class ScanWorker:
             state in {'rejected', 'stored', 'processing', 'committed', 'done', 'failed'}
             and state != 'received'
         ):
-            # Idempotent no-op for repeated scan events.
+            # Idempotent no-op for repeated scan events. Return handoff payload
+            # with key/bucket so downstream steps can resolve the S3 object.
             self._processed.add(idempotency_key)
             self._processed_versions[idempotency_key] = version
-            return version
+            if isinstance(version, dict):
+                result = dict(version)
+            elif hasattr(version, '__dict__'):
+                result = dict(version.__dict__)
+            else:
+                result = {'version': version}
+            result.setdefault('company_id', str(cid))
+            result.setdefault('version_id', str(vid))
+            result.setdefault('document_id', str(did) if did is not None else None)
+            result.setdefault('key', _normalize_key(key))
+            result.setdefault('bucket', bucket)
+            return result
 
         scan_result = await self._coerce_scan(cid, _normalize_key(key), bucket)
 
