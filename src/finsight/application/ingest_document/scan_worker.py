@@ -608,11 +608,26 @@ class ScanWorker:
         idempotency_key = f'{cid_text}:{vid_text}:{_normalize_key(key)}'
         if idempotency_key in self._processed:
             cached = self._processed_versions.get(idempotency_key)
-            if cached is not None:
-                return cached
-            version = await self._get_version(cid, vid, did)
-            self._processed_versions[idempotency_key] = version
-            return version
+            if cached is None:
+                cached = await self._get_version(cid, vid, did)
+                self._processed_versions[idempotency_key] = cached
+            if isinstance(cached, dict):
+                result = dict(cached)
+            elif hasattr(cached, '__dict__'):
+                result = dict(cached.__dict__)
+            else:
+                result = {'version': cached}
+            result['company_id'] = str(cid)
+            result['version_id'] = str(vid)
+            result['document_id'] = (
+                str(did) if did is not None else str(result.get('document_id') or '')
+            )
+            normalized_key = _normalize_key(key)
+            if normalized_key:
+                result['key'] = normalized_key
+            if bucket is not None:
+                result['bucket'] = bucket
+            return result
         version = await self._get_version(cid, vid, did)
         state = self._version_state(version)
         # Already handled.
@@ -630,11 +645,14 @@ class ScanWorker:
                 result = dict(version.__dict__)
             else:
                 result = {'version': version}
-            result.setdefault('company_id', str(cid))
-            result.setdefault('version_id', str(vid))
-            result.setdefault('document_id', str(did) if did is not None else None)
-            result.setdefault('key', _normalize_key(key))
-            result.setdefault('bucket', bucket)
+            result['company_id'] = str(cid)
+            result['version_id'] = str(vid)
+            result['document_id'] = str(did) if did is not None else None
+            normalized_key = _normalize_key(key)
+            if normalized_key or not result.get('key'):
+                result['key'] = normalized_key
+            if bucket is not None or not result.get('bucket'):
+                result['bucket'] = bucket
             return result
 
         scan_result = await self._coerce_scan(cid, _normalize_key(key), bucket)
@@ -662,13 +680,16 @@ class ScanWorker:
                 result = dict(version.__dict__)
             else:
                 result = {'version': version}
-            result.setdefault('company_id', str(cid))
-            result.setdefault('version_id', str(vid))
-            result.setdefault('document_id', str(did) if did is not None else None)
-            result.setdefault('key', _normalize_key(key))
-            result.setdefault('bucket', bucket)
-            result.setdefault('state', 'rejected')
-            result.setdefault('status', 'rejected')
+            result['company_id'] = str(cid)
+            result['version_id'] = str(vid)
+            result['document_id'] = str(did) if did is not None else None
+            normalized_key = _normalize_key(key)
+            if normalized_key:
+                result['key'] = normalized_key
+            if bucket is not None:
+                result['bucket'] = bucket
+            result['state'] = 'rejected'
+            result['status'] = 'rejected'
             return result
 
         # clean
@@ -717,11 +738,14 @@ class ScanWorker:
             result = dict(version.__dict__)
         else:
             result = {'version': version}
-        result.setdefault('company_id', str(cid))
-        result.setdefault('version_id', str(vid))
-        result.setdefault('document_id', str(did) if did is not None else None)
-        result.setdefault('key', _normalize_key(key))
-        result.setdefault('bucket', bucket)
+        result['company_id'] = str(cid)
+        result['version_id'] = str(vid)
+        result['document_id'] = str(did) if did is not None else None
+        normalized_key = _normalize_key(key)
+        if normalized_key:
+            result['key'] = normalized_key
+        if bucket is not None:
+            result['bucket'] = bucket
         return result
 
     # Public entry points

@@ -110,6 +110,40 @@ class TestScanWorker:
         assert 'bucket' in result, 'Handoff payload must include bucket'
         assert result['bucket'] == bucket, f'Expected bucket {bucket}, got {result["bucket"]}'
 
+    async def test_idempotent_handle_preserves_key_when_version_has_null_key(self) -> None:
+        """Idempotent path must not leave key/bucket as None when version dict has nulls."""
+        repo = _FakeDocumentRepository()
+        scanner = _FakeVirusScanner()
+        queue = _FakeQueue()
+        worker = ScanWorker(
+            document_repository=repo,
+            virus_scanner=scanner,
+            object_storage=None,
+            queue=queue,
+            job_repository=None,
+            config=None,
+        )
+        company_id = 'company-a'
+        version_id = 'version-1'
+        document_id = 'doc-1'
+        key = 'company-a/documents/doc-1/versions/version-1/test.pdf'
+        bucket = 'test-bucket'
+
+        # First call processes normally
+        await worker.handle(
+            company_id, key, version_id=version_id, document_id=document_id, bucket=bucket
+        )
+        # Second call takes idempotent path (version is now stored)
+        result = await worker.handle(
+            company_id, key, version_id=version_id, document_id=document_id, bucket=bucket
+        )
+
+        assert isinstance(result, dict)
+        assert result['key'] == key
+        assert result['bucket'] == bucket
+        assert result['company_id'] == company_id
+        assert result['version_id'] == version_id
+
     async def test_handle_enqueues_payload_with_key(self) -> None:
         """ScanWorker enqueues the next step with the S3 key in the payload."""
         repo = _FakeDocumentRepository()
