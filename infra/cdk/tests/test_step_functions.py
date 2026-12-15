@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import aws_cdk as cdk
-from aws_cdk.assertions import Template
+from aws_cdk.assertions import Match, Template
 from stacks.step_functions import INGESTION_TASKS, StepFunctionsStack
 
 
@@ -112,3 +112,26 @@ def test_task_output_unwraps_the_lambda_invoke_envelope() -> None:
 
     for name in INGESTION_TASKS:
         assert states[name]['OutputPath'] == '$.Payload'
+
+
+def test_state_machine_role_can_send_to_dead_letter_queue() -> None:
+    """Workflow failures must be able to dead-letter (Catch -> DLQ)."""
+    template = _template('dev')
+    template.has_resource_properties(
+        'AWS::IAM::Policy',
+        {
+            'PolicyDocument': {
+                'Statement': Match.array_with(
+                    [
+                        Match.object_like(
+                            {
+                                'Action': Match.array_with(['sqs:SendMessage']),
+                                'Effect': 'Allow',
+                                'Resource': Match.any_value(),
+                            }
+                        )
+                    ]
+                )
+            }
+        },
+    )
