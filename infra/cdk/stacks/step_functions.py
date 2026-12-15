@@ -106,6 +106,10 @@ class StepFunctionsStack(Stack):
                 if hasattr(fn, 'grant_invoke'):
                     fn.grant_invoke(self.state_machine)
 
+        # Allow Catch -> DeadLetter task to enqueue failed workflow payloads.
+        if hasattr(self.dlq, 'grant_send_messages'):
+            self.dlq.grant_send_messages(self.state_machine)
+
         # Attribute aliases for tests/consumers.
         self.step_function = self.state_machine
         self.stateMachine = self.state_machine

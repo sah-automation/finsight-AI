@@ -87,7 +87,7 @@ class IngestionComputeStack(LambdaStackBase):
             fn = self._create_lambda_function(
                 construct_id=f'Ingestion{task_name}Function{env_name}',
                 function_name=f'finsight-{env_name}-{func_suffix}',
-                handler='finsight.entrypoints.ingestion.worker:handler',
+                handler='finsight.entrypoints.ingestion.worker.handler',
                 code=code,
                 config_key='ingestion',
             )

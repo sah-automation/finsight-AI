@@ -117,3 +117,32 @@ def test_ingestion_lambdas_receive_the_documents_bucket_for_durable_state() -> N
         variables = resource['Properties']['Environment']['Variables']
         assert 'DOCUMENTS_BUCKET' in variables, name
         assert variables['DOCUMENTS_BUCKET'], name
+
+
+def test_ingestion_task_lambda_handler_uses_python_module_dot_notation() -> None:
+    """Lambda Python handlers use module.function, not module:function."""
+    _, ingestion = _stacks()
+
+    functions = ingestion.find_resources('AWS::Lambda::Function')
+    task_functions = {
+        name: resource
+        for name, resource in functions.items()
+        if any(
+            marker in name
+            for marker in (
+                'IngestionScanFunction',
+                'IngestionReadRouteFunction',
+                'IngestionChunkFunction',
+                'IngestionDeltaFunction',
+                'IngestionEmbedFunction',
+                'IngestionSaveCommitFunction',
+                'IngestionCascadeCacheClearFunction',
+                'IngestionCompletionFunction',
+            )
+        )
+    }
+    assert len(task_functions) == len(INGESTION_TASKS), sorted(task_functions)
+    for name, resource in task_functions.items():
+        assert (
+            resource['Properties']['Handler'] == 'finsight.entrypoints.ingestion.worker.handler'
+        ), name
