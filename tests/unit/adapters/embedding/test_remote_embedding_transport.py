@@ -104,6 +104,23 @@ class TestRemoteEmbeddingTransport:
 
         assert fake.requests[0]['headers']['X-Gateway-Master-Key'] == 'master-key'
 
+    async def test_signs_the_full_request_url(self) -> None:
+        """SigV4 must cover the endpoint path, not just the gateway base URL."""
+        signed_urls: list[str] = []
+
+        def recording_signer(
+            method: str, url: str, headers: dict[str, str], body: bytes
+        ) -> dict[str, str]:
+            signed_urls.append(url)
+            return dict(headers)
+
+        fake = _FakePostJson(EMBEDDING_RESPONSE)
+        func = build_remote_embedding_func(BASE_SETTINGS, post_json=fake, signer=recording_signer)
+
+        _ = await func(model='gemini/gemini-embedding-001', input=['a'])
+
+        assert signed_urls == ['https://gw.lambda-url.us-east-1.on.aws/v1/embeddings']
+
     async def test_transport_errors_propagate(self) -> None:
         func = build_remote_embedding_func(
             BASE_SETTINGS, post_json=_ExplodingPostJson(), signer=_fake_signer
