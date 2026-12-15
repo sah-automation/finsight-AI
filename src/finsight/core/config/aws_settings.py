@@ -35,6 +35,10 @@ def aws_client_settings() -> dict[str, str]:
     if secret_access_key:
         settings['aws_secret_access_key'] = secret_access_key
 
+    session_token = os.environ.get('AWS_SESSION_TOKEN')
+    if session_token:
+        settings['aws_session_token'] = session_token
+
     return settings
 
 

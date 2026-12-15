@@ -82,6 +82,7 @@ def _aws_client_kwargs(queue: Any) -> dict[str, Any]:
 
     access_key_id = settings.get('aws_access_key_id')
     secret_access_key = settings.get('aws_secret_access_key')
+    session_token = settings.get('aws_session_token')
     if _is_local_endpoint(endpoint_url):
         if not access_key_id or not secret_access_key:
             logger.warning(
@@ -94,4 +95,6 @@ def _aws_client_kwargs(queue: Any) -> dict[str, Any]:
         kwargs['aws_access_key_id'] = access_key_id
     if secret_access_key:
         kwargs['aws_secret_access_key'] = secret_access_key
+    if session_token:
+        kwargs['aws_session_token'] = session_token
     return kwargs
