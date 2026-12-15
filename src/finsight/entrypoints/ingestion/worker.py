@@ -21,6 +21,7 @@ import asyncio
 import contextlib
 import dataclasses
 import logging
+import uuid
 from datetime import datetime
 from functools import cache
 from typing import Any
@@ -142,7 +143,7 @@ def _execute_step(step_key: str, event: dict[str, Any]) -> dict[str, Any]:
 def _serialize_for_step_functions(value: Any) -> Any:
     """Convert a worker result to a JSON-serializable form for Step Functions.
 
-    Handles dataclasses, Pydantic models, datetime, and other common types.
+    Handles dataclasses, Pydantic models, datetime, UUID, and other common types.
     Returns primitives as-is, wraps non-dict objects in a dict.
     """
     if value is None or isinstance(value, (str, int, float, bool)):
@@ -151,6 +152,10 @@ def _serialize_for_step_functions(value: Any) -> Any:
     # Handle datetime before other checks (dataclass may contain datetime fields)
     if isinstance(value, datetime):
         return value.isoformat()
+
+    # Handle UUID
+    if isinstance(value, uuid.UUID):
+        return str(value)
 
     result: Any = value
     if isinstance(value, dict):
