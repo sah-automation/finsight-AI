@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -159,6 +160,30 @@ class TestHandler:
         }
         mock_worker._handle_request.assert_awaited_once_with(expected_worker_event)
         mock_container.step_functions_worker_set.get.assert_called_once_with('read')
+
+    @patch('finsight.entrypoints.ingestion.worker._get_container')
+    def test_handler_uses_public_worker_interface(
+        self, mock_get_container: MagicMock, mock_container: MagicMock
+    ) -> None:
+        """Real workers expose handle(); no private method is part of the contract."""
+
+        class PublicWorker:
+            def __init__(self) -> None:
+                self.events: list[dict[str, Any]] = []
+
+            async def handle(self, event: dict[str, Any]) -> dict[str, Any]:
+                self.events.append(event)
+                return {'status': 'completed', 'source': 'handle'}
+
+        worker = PublicWorker()
+        mock_get_container.return_value = mock_container
+        mock_container.step_functions_worker_set.get.return_value = worker
+
+        event = {'step': 'Scan', 'state': {'company_id': 'test-company'}}
+        result = handler(event, None)
+
+        assert result == {'status': 'completed', 'source': 'handle'}
+        assert worker.events == [event]
 
     @patch('finsight.entrypoints.ingestion.worker._get_container')
     def test_handler_all_known_steps(
