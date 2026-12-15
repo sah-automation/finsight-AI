@@ -160,3 +160,24 @@ class TestMasterKeyCheck:
         response = client.get('/healthz', headers={'X-Gateway-Master-Key': 'secret-key'})
 
         assert response.status_code == 200
+
+    def test_resolves_master_key_inside_running_event_loop(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class AsyncKeyAdapter:
+            async def _fetch_master_key(self) -> str:
+                return 'secret-key'
+
+        monkeypatch.setattr(
+            gateway_app,
+            'gateway_runtime_settings',
+            lambda: {
+                'master_key_param': '/finsight/test/model_gateway_master_key',
+                'region': 'us-east-1',
+            },
+        )
+        monkeypatch.setattr(gateway_app, '_adapter_factory', AsyncKeyAdapter)
+
+        response = client.get('/healthz', headers={'X-Gateway-Master-Key': 'secret-key'})
+
+        assert response.status_code == 200
