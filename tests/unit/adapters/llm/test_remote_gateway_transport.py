@@ -131,6 +131,25 @@ class TestRemoteCompletionTransport:
 
         assert 'X-Gateway-Master-Key' not in fake.requests[0]['headers']
 
+    async def test_signs_the_full_request_url(self) -> None:
+        """SigV4 must cover the endpoint path, not just the gateway base URL."""
+        signed_urls: list[str] = []
+
+        def recording_signer(
+            method: str, url: str, headers: dict[str, str], body: bytes
+        ) -> dict[str, str]:
+            signed_urls.append(url)
+            return dict(headers)
+
+        fake = _FakePostStream(_ndjson(CHUNKS))
+        func = build_remote_completion_func(
+            BASE_SETTINGS, post_stream=fake, signer=recording_signer
+        )
+
+        _ = [chunk async for chunk in func(**CHAT_KWARGS)]
+
+        assert signed_urls == ['https://gw.lambda-url.us-east-1.on.aws/v1/chat/completions']
+
     async def test_applies_injected_signer(self) -> None:
         fake = _FakePostStream(_ndjson(CHUNKS))
 
