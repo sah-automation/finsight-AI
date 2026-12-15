@@ -262,10 +262,16 @@ class TestIngestionEnvVars:
                 return 'signing-key-value'  # pragma: allowlist secret
             raise AssertionError(f'unexpected parameter {name}')
 
+        def fake_fetch_url(function_name: str, region: str) -> str:
+            assert function_name == 'finsight-prod-gateway'
+            assert region == 'us-east-1'
+            return 'https://gateway.lambda-url.us-east-1.on.aws'
+
         def fake_sync(function_name: str, env_vars: dict[str, str], region: str) -> None:
             calls.append((function_name, env_vars))
 
         monkeypatch.setattr(sync_lambda_env, 'fetch_parameter', fake_fetch)
+        monkeypatch.setattr(sync_lambda_env, 'fetch_gateway_url', fake_fetch_url)
         monkeypatch.setattr(sync_lambda_env, 'sync_lambda_env', fake_sync)
 
         sync_lambda_env.main(
@@ -277,3 +283,4 @@ class TestIngestionEnvVars:
         )
         assert calls[0][1]['VECTOR_DB_HOST'] == 'host'
         assert calls[0][1]['SOURCE_VIEWER_SIGNING_KEY'] == 'signing-key-value'
+        assert calls[0][1]['MODEL_GATEWAY_URL'] == 'https://gateway.lambda-url.us-east-1.on.aws'

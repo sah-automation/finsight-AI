@@ -103,8 +103,9 @@ def test_synth_wires_cognito_config_into_ingestion_workers(tmp_path: Path) -> No
     env = os.environ.copy()
     env['CDK_OUTDIR'] = str(outdir)
     env['JSII_SILENCE_WARNING_UNTESTED_NODE_VERSION'] = '1'
-    env.pop('CDK_DEFAULT_ACCOUNT', None)
-    env.pop('CDK_DEFAULT_REGION', None)
+    env['CDK_ENV'] = 'prod'
+    env['CDK_DEFAULT_ACCOUNT'] = '123456789012'
+    env['CDK_DEFAULT_REGION'] = 'us-east-1'
 
     result = subprocess.run(
         [sys.executable, '-m', 'app.app'],
@@ -117,7 +118,7 @@ def test_synth_wires_cognito_config_into_ingestion_workers(tmp_path: Path) -> No
     assert result.returncode == 0, result.stderr
 
     template = json.loads(
-        (outdir / 'FinSight-dev-IngestionCompute.template.json').read_text(encoding='utf-8')
+        (outdir / 'FinSight-prod-IngestionCompute.template.json').read_text(encoding='utf-8')
     )
     suffixes = ('scan', 'read', 'chunk', 'delta', 'embed', 'save', 'cascade', 'cache')
     task_functions = [

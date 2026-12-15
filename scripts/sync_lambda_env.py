@@ -31,7 +31,9 @@ the injected values).
 For the ingestion workers (``--target ingestion``) the same secret-backed
 variables as the API are synced into every Step Functions task Lambda. Those
 functions load the same application config and must resolve the Neon and
-signing-key placeholders before any ingestion step can run.
+signing-key placeholders before any ingestion step can run. The deployed
+gateway function URL is also injected because prod uses the remote gateway
+transport.
 
 Existing environment variables (CDK-managed buckets, tables, queues, Cognito
 ids) are preserved — only the secret-backed keys are added or overwritten.
@@ -150,6 +152,13 @@ def fetch_parameter(parameter_name: str, region: str) -> str:
     client = boto3.client('ssm', region_name=region)
     response = client.get_parameter(Name=parameter_name, WithDecryption=True)
     return response['Parameter']['Value']  # type: ignore[no-any-return]
+
+
+def fetch_gateway_url(function_name: str, region: str) -> str:
+    """Read the deployed gateway function URL for remote_gateway callers."""
+    client = boto3.client('lambda', region_name=region)
+    response = client.get_function_url_config(FunctionName=function_name)
+    return response['FunctionUrl']  # type: ignore[no-any-return]
 
 
 def lambda_env_vars(fetch: ParameterFetcher, env: str, region: str) -> dict[str, str]:
@@ -290,6 +299,8 @@ def main(argv: list[str] | None = None) -> int:
         function_names = default_ingestion_function_names(args.environment)
         print(f'🔐 Resolving ingestion worker secrets for {args.environment} from SSM')
         env_vars = lambda_env_vars(fetch=fetch_parameter, env=args.environment, region=args.region)
+        gateway_name = f'finsight-{args.environment}-gateway'
+        env_vars['MODEL_GATEWAY_URL'] = fetch_gateway_url(gateway_name, args.region)
         for function_name in function_names:
             sync_lambda_env(function_name, env_vars, args.region)
         print(f'✓ Environment sync complete for {len(function_names)} ingestion workers')
