@@ -8,16 +8,14 @@ worker can decide not to retry it.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import Any, ClassVar
 
 import pytest
 
 from finsight.application.ingest_document import pipeline_step_worker as m
 from finsight.application.ingest_document.pipeline_step_worker import PipelineStepWorker
 from finsight.core.errors import DocumentVersionNotFoundError, SourceObjectNotFoundError
-
-if TYPE_CHECKING:
-    from finsight.domain.value_objects.reader_result import ReaderResult
+from finsight.domain.value_objects.reader_result import ReaderResult
 
 pytestmark = pytest.mark.unit
 
@@ -74,6 +72,19 @@ class TestGetVersionMissing:
             await worker.handle(dict(_REQUEST))
 
 
+class _EventuallyPresentObjectStorage:
+    def __init__(self, failures: int, payload: bytes = b'pdf-bytes') -> None:
+        self._failures = failures
+        self._payload = payload
+        self.calls = 0
+
+    async def get_object(self, company_id: Any, key: Any, **kwargs: Any) -> bytes:
+        self.calls += 1
+        if self.calls <= self._failures:
+            raise _NoSuchKeyError()
+        return self._payload
+
+
 class TestFetchSourceMissingObject:
     async def test_raises_source_object_not_found_for_no_such_key(self) -> None:
         worker = PipelineStepWorker(
@@ -82,9 +93,33 @@ class TestFetchSourceMissingObject:
             reader=_StubReader(),
             object_storage=_RaisingObjectStorage(_NoSuchKeyError()),
         )
+        worker.missing_object_retry_attempts = 2
+        worker.missing_object_retry_base_delay_seconds = 0
 
         with pytest.raises(SourceObjectNotFoundError):
             await worker.handle(dict(_REQUEST))
+
+    async def test_retries_missing_object_then_reads_when_available(self) -> None:
+        class _Reader:
+            async def read(self, company_id: Any, source: Any, **kwargs: Any) -> ReaderResult:
+                return ReaderResult(text='hello', tables=[], page_numbers=[], confidence=1.0)
+
+        storage = _EventuallyPresentObjectStorage(failures=1)
+        worker = PipelineStepWorker(
+            step_name='read',
+            document_repository=None,
+            reader=_Reader(),
+            object_storage=storage,
+        )
+        worker.missing_object_retry_attempts = 3
+        worker.missing_object_retry_base_delay_seconds = 0
+
+        result = await worker.handle(dict(_REQUEST))
+
+        assert isinstance(result, dict)
+        assert result['status'] == 'processing'
+        assert result['text_length'] == 5
+        assert storage.calls == 2
 
     async def test_raises_source_object_not_found_for_file_not_found(self) -> None:
         worker = PipelineStepWorker(
@@ -93,6 +128,8 @@ class TestFetchSourceMissingObject:
             reader=_StubReader(),
             object_storage=_RaisingObjectStorage(FileNotFoundError('co/documents/doc/file.pdf')),
         )
+        worker.missing_object_retry_attempts = 2
+        worker.missing_object_retry_base_delay_seconds = 0
 
         with pytest.raises(SourceObjectNotFoundError):
             await worker.handle(dict(_REQUEST))
