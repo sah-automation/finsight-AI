@@ -17,7 +17,7 @@ configuration layer (``finsight.core.config.model_gateway_settings``).
 
 from __future__ import annotations
 
-import asyncio
+import inspect
 import json
 import logging
 from typing import TYPE_CHECKING, Any
@@ -102,22 +102,37 @@ def set_adapter_factory(factory: Callable[[], Any]) -> None:
 
 
 def runtime_settings() -> dict[str, str]:
-    """Resolve gateway runtime settings (indirection kept for tests)."""
-    settings = gateway_runtime_settings()
-    # Merge in the SSM master key if not already present
-    if 'master_key' not in settings:
-        adapter = _get_adapter()
-        if hasattr(adapter, '_fetch_master_key'):
-            ssm_key = asyncio.run(adapter._fetch_master_key())
-            if ssm_key:
-                settings['master_key'] = ssm_key
+    """Return static gateway runtime settings (indirection kept for tests)."""
+    return gateway_runtime_settings()
+
+
+async def resolve_runtime_settings() -> dict[str, str]:
+    """Resolve runtime settings, awaiting the async SSM master-key fetch.
+
+    The middleware runs inside FastAPI's event loop, so the adapter's async key
+    fetch must be awaited rather than driven with ``asyncio.run``.
+    """
+    settings = runtime_settings()
+    if 'master_key' in settings:
+        return settings
+
+    adapter = _get_adapter()
+    fetch_master_key = getattr(adapter, '_fetch_master_key', None)
+    if fetch_master_key is None:
+        return settings
+
+    master_key = fetch_master_key()
+    if inspect.isawaitable(master_key):
+        master_key = await master_key
+    if master_key:
+        settings['master_key'] = str(master_key)
     return settings
 
 
 @app.middleware('http')
 async def _require_master_key(request: Request, call_next: Any) -> Any:
     """Enforce the shared key when one is configured (IAM is the primary control)."""
-    expected = runtime_settings().get('master_key')
+    expected = (await resolve_runtime_settings()).get('master_key')
     if expected and request.headers.get(MASTER_KEY_HEADER) != expected:
         return JSONResponse(status_code=401, content={'detail': 'unauthorized'})
     return await call_next(request)
