@@ -642,7 +642,22 @@ class ScanWorker:
                     version.state = 'rejected'
             self._processed.add(idempotency_key)
             self._processed_versions[idempotency_key] = version
-            return version
+
+            # Return handoff payload even for rejected
+            if isinstance(version, dict):
+                result = dict(version)
+            elif hasattr(version, '__dict__'):
+                result = dict(version.__dict__)
+            else:
+                result = {'version': version}
+            result.setdefault('company_id', str(cid))
+            result.setdefault('version_id', str(vid))
+            result.setdefault('document_id', str(did) if did is not None else None)
+            result.setdefault('key', _normalize_key(key))
+            result.setdefault('bucket', bucket)
+            result.setdefault('state', 'rejected')
+            result.setdefault('status', 'rejected')
+            return result
 
         # clean
         if state not in {'stored', 'processing', 'committed'}:
@@ -680,7 +695,22 @@ class ScanWorker:
             await self._enqueue(cid, version, _normalize_key(key), bucket)
         self._processed.add(idempotency_key)
         self._processed_versions[idempotency_key] = version
-        return version
+
+        # Return a JSON-serializable handoff payload with identifiers for Step Functions.
+        # The version entity is converted to a dict and augmented with key/bucket
+        # so the next step can resolve the S3 object.
+        if isinstance(version, dict):
+            result = dict(version)
+        elif hasattr(version, '__dict__'):
+            result = dict(version.__dict__)
+        else:
+            result = {'version': version}
+        result.setdefault('company_id', str(cid))
+        result.setdefault('version_id', str(vid))
+        result.setdefault('document_id', str(did) if did is not None else None)
+        result.setdefault('key', _normalize_key(key))
+        result.setdefault('bucket', bucket)
+        return result
 
     # Public entry points
     async def handle(self, *args: Any, **kwargs: Any) -> Any:
@@ -799,8 +829,41 @@ class ScanWorker:
                 except Exception:
                     bucket = None
 
+        # Filter out already-extracted params to avoid duplicate kwargs
+        filtered_kwargs = {
+            k: v
+            for k, v in kwargs.items()
+            if k
+            not in {
+                'company_id',
+                'company',
+                'tenant_id',
+                'version_id',
+                'document_version_id',
+                'document_id',
+                'documentId',
+                'doc_id',
+                'key',
+                'object_key',
+                's3_key',
+                'file_key',
+                'path',
+                'location',
+                'uri',
+                'bucket',
+                'bucket_name',
+                'storage_bucket',
+            }
+        }
+
         return await self._process_one(
-            company_id, key or _normalize_key(key), bucket, document_id, version_id, event, **kwargs
+            company_id,
+            key or _normalize_key(key),
+            bucket,
+            document_id,
+            version_id,
+            event,
+            **filtered_kwargs,
         )
 
 

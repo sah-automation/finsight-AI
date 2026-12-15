@@ -2907,6 +2907,12 @@ def _build_scan_worker_impl(*args: Any, **kwargs: Any) -> Any:
         job_repository = job_repository or getattr(container, 'job_repository', None)
         answer_cache = answer_cache or getattr(container, 'answer_cache', None)
 
+    # Wire object_storage into virus_scanner so it can fetch objects for scanning.
+    # The virus_scanner is built before object_storage exists, so we attach it here.
+    if virus_scanner is not None and object_storage is not None:
+        if not hasattr(virus_scanner, 'object_storage') or virus_scanner.object_storage is None:
+            virus_scanner.object_storage = object_storage
+
     try:
         ScanCls = _import_adapter('finsight.application.ingest_document.scan_worker', 'ScanWorker')
         if ScanCls is None:
