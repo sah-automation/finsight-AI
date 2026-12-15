@@ -21,6 +21,7 @@ import asyncio
 import contextlib
 import dataclasses
 import logging
+from datetime import datetime
 from functools import cache
 from typing import Any
 
@@ -146,6 +147,10 @@ def _serialize_for_step_functions(value: Any) -> Any:
     """
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
+
+    # Handle datetime before other checks (dataclass may contain datetime fields)
+    if isinstance(value, datetime):
+        return value.isoformat()
 
     result: Any = value
     if isinstance(value, dict):
