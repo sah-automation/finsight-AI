@@ -178,6 +178,7 @@ def main() -> None:
         lambda_zip=_lambda_asset(),
         gateway_zip=_gateway_asset(),
         step_functions=step_functions,
+        ingestion_functions=ingestion_compute.ingestion_functions,
         observability=observability,
     )
 

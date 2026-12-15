@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from aws_cdk import Duration
+from aws_cdk import Duration, Stack
 from aws_cdk import aws_apigatewayv2 as apigatewayv2
 from aws_cdk import aws_apigatewayv2_authorizers as apigatewayv2_auth
 from aws_cdk import aws_apigatewayv2_integrations as integrations
@@ -38,6 +38,7 @@ class ComputeStack(LambdaStackBase):
         lambda_zip: str | None = None,
         gateway_zip: str | None = None,
         step_functions: object = None,
+        ingestion_functions: dict[str, lambda_.Function] | None = None,
         workflow: object = None,
         workflows: object = None,
         state_machine: object = None,
@@ -108,6 +109,26 @@ class ComputeStack(LambdaStackBase):
                 invoke_mode=lambda_.InvokeMode.RESPONSE_STREAM,
             )
             self.api_fn.add_environment('MODEL_GATEWAY_URL', gateway_url.url)
+
+            # Ingestion workers also call the gateway for embeddings. Their
+            # roles are in a different stack, so grant by constructed ARN to
+            # avoid a cross-stack cycle; the URL itself is injected after
+            # deploy by scripts/sync_lambda_env.py --target ingestion.
+            gateway_fn_arn = Stack.of(self).format_arn(
+                service='lambda',
+                resource='function',
+                resource_name=f'finsight-{env_name}-gateway',
+            )
+            for ingestion_fn in (ingestion_functions or {}).values():
+                ingestion_fn.add_to_role_policy(
+                    iam.PolicyStatement(
+                        actions=['lambda:InvokeFunction', 'lambda:InvokeFunctionUrl'],
+                        resources=[gateway_fn_arn, f'{gateway_fn_arn}:*'],
+                        conditions={
+                            'StringEquals': {'lambda:FunctionUrlAuthType': 'AWS_IAM'},
+                        },
+                    )
+                )
 
         if bedrock_enabled and self.gateway_fn is not None:
             # The gateway owns the Bedrock chat/embedding calls in this path.
