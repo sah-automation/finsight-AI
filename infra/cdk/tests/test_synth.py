@@ -131,3 +131,4 @@ def test_synth_wires_cognito_config_into_ingestion_workers(tmp_path: Path) -> No
         variables = resource['Properties']['Environment']['Variables']
         assert variables['COGNITO_USER_POOL_ID']
         assert variables['COGNITO_CLIENT_ID']
+        assert variables['MODEL_GATEWAY_URL']
