@@ -123,7 +123,7 @@ class TestHandler:
     def mock_worker(self) -> AsyncMock:
         """Create a mock step worker."""
         worker = AsyncMock()
-        worker._handle_request = AsyncMock(return_value={'status': 'completed', 'data': 'test'})
+        worker.handle = AsyncMock(return_value={'status': 'completed', 'data': 'test'})
         return worker
 
     @patch('finsight.entrypoints.ingestion.worker._get_container')
@@ -158,7 +158,7 @@ class TestHandler:
             'document_id': 'test-doc',
             'version_id': 'test-version',
         }
-        mock_worker._handle_request.assert_awaited_once_with(expected_worker_event)
+        mock_worker.handle.assert_awaited_once_with(expected_worker_event)
         mock_container.step_functions_worker_set.get.assert_called_once_with('read')
 
     @patch('finsight.entrypoints.ingestion.worker._get_container')
@@ -206,7 +206,7 @@ class TestHandler:
         expected_keys = ['scan', 'read', 'chunk', 'delta', 'embed', 'save', 'cascade', 'cache']
 
         for step, expected_key in zip(steps, expected_keys, strict=False):
-            mock_worker._handle_request.reset_mock()
+            mock_worker.handle.reset_mock()
             mock_container.step_functions_worker_set.get.reset_mock()
 
             event = {'step': step, 'state': {'company_id': 'test-company'}}
@@ -237,7 +237,7 @@ class TestHandler:
         """Test handler returns structured error when worker raises."""
         mock_get_container.return_value = mock_container
         mock_container.step_functions_worker_set.get.return_value = mock_worker
-        mock_worker._handle_request.side_effect = ValueError('worker failed')
+        mock_worker.handle.side_effect = ValueError('worker failed')
 
         event = {'step': 'ReadRoute', 'state': {'company_id': 'test-company'}}
         result = handler(event, None)
@@ -278,7 +278,7 @@ class TestHandler:
         """Test handler wraps non-dict results in a dict."""
         mock_get_container.return_value = mock_container
         mock_container.step_functions_worker_set.get.return_value = mock_worker
-        mock_worker._handle_request = AsyncMock(return_value='raw string result')
+        mock_worker.handle = AsyncMock(return_value='raw string result')
 
         event = {'step': 'ReadRoute', 'state': {'company_id': 'test-company'}}
         result = handler(event, None)

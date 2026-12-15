@@ -118,9 +118,10 @@ async def _run_step(step_key: str, event: dict[str, Any]) -> dict[str, Any]:
     if worker is None:
         raise RuntimeError(f'Step worker "{step_key}" not found in worker set')
 
-    # The worker's _handle_request method expects the event payload
-    # We pass the event directly as the request
-    result = await worker._handle_request(event)
+    # Workers expose a public handle() entrypoint. Pipeline steps delegate it
+    # to their private request handler, while ScanWorker has no such private
+    # method; calling the private name breaks the Scan task at runtime.
+    result = await worker.handle(event)
     return result if isinstance(result, dict) else {'result': result}
 
 
