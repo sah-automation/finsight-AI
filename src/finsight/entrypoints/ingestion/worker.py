@@ -18,6 +18,8 @@ Environment variables (wired by CDK):
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import dataclasses
 import logging
 from functools import cache
 from typing import Any
@@ -122,7 +124,8 @@ async def _run_step(step_key: str, event: dict[str, Any]) -> dict[str, Any]:
     # to their private request handler, while ScanWorker has no such private
     # method; calling the private name breaks the Scan task at runtime.
     result = await worker.handle(event)
-    return result if isinstance(result, dict) else {'result': result}
+    serialized = _serialize_for_step_functions(result)
+    return serialized if isinstance(serialized, dict) else {'result': serialized}
 
 
 def _resolve_step_key(step_name: str) -> str:
@@ -133,6 +136,32 @@ def _resolve_step_key(step_name: str) -> str:
 def _execute_step(step_key: str, event: dict[str, Any]) -> dict[str, Any]:
     """Execute the step worker and return the result."""
     return asyncio.run(_run_step(step_key, event))
+
+
+def _serialize_for_step_functions(value: Any) -> Any:
+    """Convert a worker result to a JSON-serializable form for Step Functions.
+
+    Handles dataclasses, Pydantic models, datetime, and other common types.
+    Returns primitives as-is, wraps non-dict objects in a dict.
+    """
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+
+    result: Any = value
+    if isinstance(value, dict):
+        result = {k: _serialize_for_step_functions(v) for k, v in value.items()}
+    elif isinstance(value, (list, tuple, set)):
+        result = [_serialize_for_step_functions(v) for v in value]
+    elif dataclasses.is_dataclass(value) and not isinstance(value, type):
+        result = _serialize_for_step_functions(dataclasses.asdict(value))
+    elif hasattr(value, 'model_dump'):
+        result = _serialize_for_step_functions(value.model_dump())
+    elif hasattr(value, 'dict'):
+        result = _serialize_for_step_functions(value.dict())
+    elif hasattr(value, '__dict__'):
+        with contextlib.suppress(TypeError, ValueError, AttributeError):
+            result = _serialize_for_step_functions(vars(value))
+    return result
 
 
 def _handle_error(exc: BaseException) -> dict[str, Any]:
