@@ -50,6 +50,14 @@ class _FakeEmbedding:
         return [[0.1, 0.2, 0.3] for _ in texts]
 
 
+class _FailingEmbedding:
+    dimensions = 3
+    model_id = 'broken-embed'
+
+    async def embed(self, company_id: Any, texts: Any, **kwargs: Any) -> list[list[float]]:
+        raise RuntimeError('gateway POST failed: HTTP 403')
+
+
 class _TablelessReader(_FakeReader):
     """Reader without tables so the save step needs no document-table repo."""
 
@@ -100,7 +108,7 @@ def _worker(step_name: str, store: Any, **kwargs: Any) -> PipelineStepWorker:
     return PipelineStepWorker(
         step_name=step_name,
         reader=kwargs.pop('reader', _FakeReader()),
-        embedding=_FakeEmbedding(),
+        embedding=kwargs.pop('embedding', _FakeEmbedding()),
         state_store=store,
         config=None,
         delta_tracking=True,
@@ -128,6 +136,22 @@ async def test_read_then_chunk_then_embed_across_lambdas_keeps_content() -> None
     chunk_texts = [chunk['text'] for chunk in stored['chunk_entities']]
     assert chunk_texts and all('revenue was 100' in text for text in chunk_texts)
     assert len(stored['vectors']) == chunk_result['chunk_count']
+
+
+@pytest.mark.asyncio
+async def test_embed_step_fails_when_embedding_provider_fails() -> None:
+    """A failed gateway call must reach Step Functions, not become zero vectors."""
+    client = _FakeS3Client()
+    store = _store(client)
+    chunk_result = await _worker('chunk', store).handle(dict(REQUEST))
+
+    with pytest.raises(RuntimeError, match='gateway POST failed: HTTP 403'):
+        await _worker('embed', store, embedding=_FailingEmbedding()).handle(
+            {'step': 'Embed', 'state': chunk_result}
+        )
+
+    stored = json.loads(client.objects[('state-bucket', '_pipeline_state/v1.json')])
+    assert not any(vector == [0.0, 0.0, 0.0] for vector in stored.get('vectors', []))
 
 
 @pytest.mark.asyncio
