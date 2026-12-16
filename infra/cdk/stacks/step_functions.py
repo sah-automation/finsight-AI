@@ -172,10 +172,13 @@ class StepFunctionsStack(Stack):
                 'Parameters': {
                     # Use substitution placeholder for FunctionName
                     'FunctionName': f'${{{fn_key}}}',
-                    # Static step name and JSONPath to state - worker merges state into event
+                    # Static step name, JSONPath to state, and retry count.
+                    # Worker merges state into event and uses retry_count to decide
+                    # whether to mark version failed on non-permanent errors.
                     'Payload': {
                         'step': name,
                         'state.$': '$',
+                        'retry_count.$': '$$.State.RetryCount',
                     },
                 },
                 # lambda:invoke returns {ExecutedVersion, Payload, StatusCode};

@@ -203,6 +203,47 @@ def test_gateway_function_url_grants_ingestion_resource_policy(
     assert invoke[0].get('InvokedViaFunctionUrl') is True
 
 
+def test_gateway_function_url_grants_ingestion_role_explicitly(
+    templates: Callable[[str], TemplateMap],
+) -> None:
+    """The gateway resource policy must grant the ingestion execution roles explicitly.
+
+    Account-root grants (Principal: arn:aws:iam::*:root) are not sufficient for
+    SigV4-signed Function URL calls from the ingestion Lambdas; the gateway
+    returns HTTP 403. The resource policy must contain permissions with the
+    ingestion role ARNs as Principal for both actions.
+
+    The role ARN is imported from the IngestionCompute stack via Fn::ImportValue,
+    so we check for the import pattern rather than a literal string.
+    """
+    template = templates('prod')['FinSight-prod-Compute']
+    permissions = [
+        resource['Properties']
+        for resource in template.get('Resources', {}).values()
+        if isinstance(resource, dict) and resource.get('Type') == 'AWS::Lambda::Permission'
+    ]
+
+    def role_scoped(action: str) -> list[dict[str, object]]:
+        return [
+            p
+            for p in permissions
+            if p.get('Action') == action
+            and isinstance(p.get('Principal'), dict)
+            and 'AWS' in p['Principal']
+            and isinstance(p['Principal']['AWS'], dict)
+            and 'Fn::ImportValue' in p['Principal']['AWS']
+            and 'IngestionCompute:ExportsOutputFnGetAttLambdaExecutionRole'
+            in json.dumps(p['Principal']['AWS']['Fn::ImportValue'])
+        ]
+
+    url = role_scoped('lambda:InvokeFunctionUrl')
+    invoke = role_scoped('lambda:InvokeFunction')
+    assert url, 'gateway has no ingestion-role-scoped InvokeFunctionUrl resource policy'
+    assert invoke, 'gateway has no ingestion-role-scoped InvokeFunction resource policy'
+    assert url[0].get('FunctionUrlAuthType') == 'AWS_IAM'
+    assert invoke[0].get('InvokedViaFunctionUrl') is True
+
+
 def test_standard_path_keeps_its_vpc(templates: Callable[[str], TemplateMap]) -> None:
     """The undeployed aurora_pgvector option must not silently disappear."""
     network = templates(STANDARD_ENV)['FinSight-staging-Network']

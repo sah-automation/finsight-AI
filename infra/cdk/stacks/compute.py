@@ -90,83 +90,13 @@ class ComputeStack(LambdaStackBase):
             self.gateway_fn = self._create_gateway_function(
                 env_name, gateway_zip, vpc, observability
             )
-            # Grant the API function permission to invoke the gateway
-            self.gateway_fn.grant_invoke(self.api_fn)
-            # Function URLs with AWS_IAM auth additionally require
-            # lambda:InvokeFunctionUrl (with the auth-type condition)
-            self.api_fn.add_to_role_policy(
-                iam.PolicyStatement(
-                    actions=['lambda:InvokeFunctionUrl'],
-                    resources=[self.gateway_fn.function_arn],
-                    conditions={
-                        'StringEquals': {'lambda:FunctionUrlAuthType': 'AWS_IAM'},
-                    },
-                )
-            )
+            self._grant_gateway_permissions(env_name, ingestion_functions or {})
             # Expose the gateway function URL to the API function via env
             gateway_url = self.gateway_fn.add_function_url(
                 auth_type=lambda_.FunctionUrlAuthType.AWS_IAM,
                 invoke_mode=lambda_.InvokeMode.RESPONSE_STREAM,
             )
             self.api_fn.add_environment('MODEL_GATEWAY_URL', gateway_url.url)
-
-            # Ingestion workers also call the gateway for embeddings. Their roles
-            # are in a different stack, so use a constructed ARN to avoid the
-            # IngestionCompute -> Compute -> StepFunctions cycle. AWS_IAM Function
-            # URLs require both actions, but only InvokeFunctionUrl accepts the
-            # FunctionUrlAuthType condition; conditioning both actions makes plain
-            # InvokeFunction ineffective and the SigV4 call returns HTTP 403.
-            gateway_fn_arn = Stack.of(self).format_arn(
-                service='lambda',
-                resource='function',
-                resource_name=f'finsight-{env_name}-gateway',
-            )
-            for ingestion_fn in (ingestion_functions or {}).values():
-                ingestion_fn.add_to_role_policy(
-                    iam.PolicyStatement(
-                        actions=['lambda:InvokeFunction'],
-                        resources=[gateway_fn_arn, f'{gateway_fn_arn}:*'],
-                    )
-                )
-                ingestion_fn.add_to_role_policy(
-                    iam.PolicyStatement(
-                        actions=['lambda:InvokeFunctionUrl'],
-                        resources=[gateway_fn_arn],
-                        conditions={
-                            'StringEquals': {'lambda:FunctionUrlAuthType': 'AWS_IAM'},
-                        },
-                    )
-                )
-            # The FunctionUrlAuthType condition key is evaluated on the policy
-            # attached to the function, so identity grants alone leave the
-            # gateway without a resource policy and SigV4 calls fail with 403.
-            # Scope the resource policy to the account (never public); the
-            # ingestion and API roles' identity policies decide who may invoke.
-            # An account principal also avoids a Compute -> IngestionCompute
-            # CloudFormation cycle from referencing the ingestion roles here.
-            account_root = f'arn:aws:iam::{Stack.of(self).account}:root'
-            CfnResource(
-                self,
-                f'GatewayUrlInvokePermission{env_name}',
-                type='AWS::Lambda::Permission',
-                properties={
-                    'Action': 'lambda:InvokeFunctionUrl',
-                    'FunctionName': self.gateway_fn.function_arn,
-                    'Principal': account_root,
-                    'FunctionUrlAuthType': 'AWS_IAM',
-                },
-            )
-            CfnResource(
-                self,
-                f'GatewayFunctionInvokePermission{env_name}',
-                type='AWS::Lambda::Permission',
-                properties={
-                    'Action': 'lambda:InvokeFunction',
-                    'FunctionName': self.gateway_fn.function_arn,
-                    'Principal': account_root,
-                    'InvokedViaFunctionUrl': True,
-                },
-            )
 
         if bedrock_enabled and self.gateway_fn is not None:
             # The gateway owns the Bedrock chat/embedding calls in this path.
@@ -252,6 +182,112 @@ class ComputeStack(LambdaStackBase):
     def _load_env_config(self, env_name: str) -> dict[str, Any]:
         """Load environment configuration."""
         return load_env_config(env_name)
+
+    def _grant_gateway_permissions(
+        self,
+        env_name: str,
+        ingestion_functions: dict[str, lambda_.Function],
+    ) -> None:
+        """Grant API and ingestion functions permission to invoke the model gateway.
+
+        The gateway Function URL uses AWS_IAM auth which requires BOTH:
+        - lambda:InvokeFunctionUrl (with FunctionUrlAuthType condition) for the URL request
+        - lambda:InvokeFunction (with InvokedViaFunctionUrl condition) for the underlying invocation
+
+        Identity policy grants alone are insufficient because the FunctionUrlAuthType
+        condition is evaluated on policies attached to the gateway function itself.
+        We add resource-based permissions (Lambda::Permission) to the gateway with
+        both account-root and explicit ingestion role principals.
+        """
+        # Grant API function permission to invoke the gateway
+        self.gateway_fn.grant_invoke(self.api_fn)
+        self.api_fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=['lambda:InvokeFunctionUrl'],
+                resources=[self.gateway_fn.function_arn],
+                conditions={
+                    'StringEquals': {'lambda:FunctionUrlAuthType': 'AWS_IAM'},
+                },
+            )
+        )
+
+        # Ingestion workers call the gateway for embeddings. Their roles are in a
+        # different stack; use a constructed ARN to avoid CloudFormation cycles.
+        gateway_fn_arn = Stack.of(self).format_arn(
+            service='lambda',
+            resource='function',
+            resource_name=f'finsight-{env_name}-gateway',
+        )
+        for ingestion_fn in ingestion_functions.values():
+            ingestion_fn.add_to_role_policy(
+                iam.PolicyStatement(
+                    actions=['lambda:InvokeFunction'],
+                    resources=[gateway_fn_arn, f'{gateway_fn_arn}:*'],
+                )
+            )
+            ingestion_fn.add_to_role_policy(
+                iam.PolicyStatement(
+                    actions=['lambda:InvokeFunctionUrl'],
+                    resources=[gateway_fn_arn],
+                    conditions={
+                        'StringEquals': {'lambda:FunctionUrlAuthType': 'AWS_IAM'},
+                    },
+                )
+            )
+
+        # Resource-based permissions on the gateway function.
+        # Account-root grants provide a baseline; explicit ingestion role grants
+        # are required for SigV4 calls from ingestion Lambdas to succeed (HTTP 403
+        # observed in prod without them). Use role ARN (deploy-time token) to avoid
+        # a CloudFormation cycle from a direct Ref to the ingestion role resource.
+        account_root = f'arn:aws:iam::{Stack.of(self).account}:root'
+        CfnResource(
+            self,
+            f'GatewayUrlInvokePermission{env_name}',
+            type='AWS::Lambda::Permission',
+            properties={
+                'Action': 'lambda:InvokeFunctionUrl',
+                'FunctionName': self.gateway_fn.function_arn,
+                'Principal': account_root,
+                'FunctionUrlAuthType': 'AWS_IAM',
+            },
+        )
+        CfnResource(
+            self,
+            f'GatewayFunctionInvokePermission{env_name}',
+            type='AWS::Lambda::Permission',
+            properties={
+                'Action': 'lambda:InvokeFunction',
+                'FunctionName': self.gateway_fn.function_arn,
+                'Principal': account_root,
+                'InvokedViaFunctionUrl': True,
+            },
+        )
+        # Explicit ingestion role grants (required for SigV4 calls to succeed)
+        for ingestion_fn in ingestion_functions.values():
+            role_arn = ingestion_fn.role.role_arn
+            CfnResource(
+                self,
+                f'GatewayUrlInvokePermissionIngestion{ingestion_fn.node.id}{env_name}',
+                type='AWS::Lambda::Permission',
+                properties={
+                    'Action': 'lambda:InvokeFunctionUrl',
+                    'FunctionName': self.gateway_fn.function_arn,
+                    'Principal': {'AWS': role_arn},
+                    'FunctionUrlAuthType': 'AWS_IAM',
+                },
+            )
+            CfnResource(
+                self,
+                f'GatewayFunctionInvokePermissionIngestion{ingestion_fn.node.id}{env_name}',
+                type='AWS::Lambda::Permission',
+                properties={
+                    'Action': 'lambda:InvokeFunction',
+                    'FunctionName': self.gateway_fn.function_arn,
+                    'Principal': {'AWS': role_arn},
+                    'InvokedViaFunctionUrl': True,
+                },
+            )
 
     def _grant_cognito_permissions(self, role: iam.IRole) -> None:
         """Grant Cognito admin API permissions."""
