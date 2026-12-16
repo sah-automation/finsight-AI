@@ -46,6 +46,7 @@ models:
 
 output_gate:
   number_check_enabled: false
+  pii_detection_enabled: false
 
 llm:
   primary_model:
