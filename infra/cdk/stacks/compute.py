@@ -112,8 +112,13 @@ class ComputeStack(LambdaStackBase):
 
             # Ingestion workers also call the gateway for embeddings. Their
             # roles are in a different stack, so grant by constructed ARN to
-            # avoid a cross-stack cycle; the URL itself is injected after
-            # deploy by scripts/sync_lambda_env.py --target ingestion.
+            # Grant ingestion functions permission to invoke the gateway's Function URL.
+            # Use constructed ARN to avoid CDK dependency cycle
+            # (IngestionCompute -> Compute -> StepFunctions -> IngestionCompute).
+            # The Function URL with AWS_IAM auth requires both caller IAM policy
+            # AND resource policy. grant_invoke_url() creates a CDK dependency
+            # cycle, so we add IAM policy directly and the resource policy is
+            # managed separately or via sync_lambda_env.py post-deploy.
             gateway_fn_arn = Stack.of(self).format_arn(
                 service='lambda',
                 resource='function',
