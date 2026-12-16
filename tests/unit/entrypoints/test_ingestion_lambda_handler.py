@@ -8,7 +8,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from finsight.entrypoints.ingestion._worker_failure import is_permanent_failure
+from finsight.entrypoints.ingestion._worker_failure import (
+    _should_mark_failed,
+    is_permanent_failure,
+    mark_version_failed,
+)
 from finsight.entrypoints.ingestion.worker import (
     _extract_step_name,
     _handle_error,
@@ -112,6 +116,85 @@ class TestHandleError:
 
     def test_does_not_mark_unrelated_typeerror_as_permanent(self) -> None:
         assert is_permanent_failure(TypeError('bad operand type')) is False
+
+
+class TestShouldMarkFailed:
+    """Tests for _should_mark_failed retry logic."""
+
+    def test_permanent_failure_always_marks_failed(self) -> None:
+        """Permanent failures mark failed regardless of retry count."""
+        exc = TypeError('Object of type DocumentTable is not JSON serializable')
+        assert _should_mark_failed(exc, retry_count=0, max_attempts=3) is True
+        assert _should_mark_failed(exc, retry_count=1, max_attempts=3) is True
+        assert _should_mark_failed(exc, retry_count=2, max_attempts=3) is True
+
+    def test_non_permanent_failure_first_retry_does_not_mark(self) -> None:
+        """Non-permanent failure on first retry (retry_count=0) does not mark failed."""
+        exc = RuntimeError('transient network error')
+        assert _should_mark_failed(exc, retry_count=0, max_attempts=3) is False
+
+    def test_non_permanent_failure_middle_retry_does_not_mark(self) -> None:
+        """Non-permanent failure on middle retry (retry_count=1) does not mark failed."""
+        exc = RuntimeError('transient network error')
+        assert _should_mark_failed(exc, retry_count=1, max_attempts=3) is False
+
+    def test_non_permanent_failure_last_retry_marks_failed(self) -> None:
+        """Non-permanent failure on last retry (retry_count=2) marks failed."""
+        exc = RuntimeError('transient network error')
+        assert _should_mark_failed(exc, retry_count=2, max_attempts=3) is True
+
+    def test_non_permanent_failure_no_retry_count_does_not_mark(self) -> None:
+        """Non-permanent failure without retry_count does not mark failed (backward compat)."""
+        exc = RuntimeError('transient network error')
+        assert _should_mark_failed(exc, retry_count=None, max_attempts=3) is False
+
+
+class TestMarkVersionFailedRetry:
+    """Tests for mark_version_failed with retry logic."""
+
+    @pytest.mark.asyncio
+    async def test_non_permanent_first_retry_does_not_update_db(self) -> None:
+        """Non-permanent failure on first retry should not call repository."""
+        container = MagicMock()
+        container.document_repository = MagicMock()
+        container.document_repository.update_document_version_state = AsyncMock()
+
+        exc = RuntimeError('transient network error')
+        event = {'company_id': 'c1', 'version_id': 'v1'}
+
+        await mark_version_failed(container, event, exc, retry_count=0, max_attempts=3)
+
+        container.document_repository.update_document_version_state.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_non_permanent_last_retry_updates_db(self) -> None:
+        """Non-permanent failure on last retry should call repository to mark failed."""
+        repo = MagicMock()
+        repo.update_document_version_state = AsyncMock(return_value=True)
+        container = MagicMock()
+        container.document_repository = repo
+
+        exc = RuntimeError('transient network error')
+        event = {'company_id': 'c1', 'version_id': 'v1'}
+
+        await mark_version_failed(container, event, exc, retry_count=2, max_attempts=3)
+
+        repo.update_document_version_state.assert_awaited_once_with('c1', 'v1', state='failed')
+
+    @pytest.mark.asyncio
+    async def test_permanent_failure_always_updates_db(self) -> None:
+        """Permanent failure should call repository to mark failed on any retry."""
+        repo = MagicMock()
+        repo.update_document_version_state = AsyncMock(return_value=True)
+        container = MagicMock()
+        container.document_repository = repo
+
+        exc = TypeError('Object of type DocumentTable is not JSON serializable')
+        event = {'company_id': 'c1', 'version_id': 'v1'}
+
+        await mark_version_failed(container, event, exc, retry_count=0, max_attempts=3)
+
+        repo.update_document_version_state.assert_awaited_once_with('c1', 'v1', state='failed')
 
 
 class TestHandler:

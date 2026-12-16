@@ -97,25 +97,48 @@ async def _mark_failed(repo: Any, company_id: str, version_id: str) -> bool:
     return False
 
 
-async def mark_version_failed(container: Any, event: dict[str, Any], exc: BaseException) -> None:
-    """Best-effort terminal failure mark so stuck-processing versions are visible."""
-    if not is_permanent_failure(exc):
-        return
+def _should_mark_failed(exc: BaseException, retry_count: int | None, max_attempts: int) -> bool:
+    """Decide whether to mark the version failed for this exception."""
+    is_last_retry = retry_count is not None and retry_count >= max_attempts - 1
+    return is_permanent_failure(exc) or is_last_retry
+
+
+async def _mark_version_failed_impl(container: Any, event: dict[str, Any]) -> None:
+    """Mark version failed using the container's document repository."""
     ids = event_identifiers(event)
     company_id = ids.get('company_id')
     version_id = ids.get('version_id')
     if not company_id or not version_id:
         return
+    repo = getattr(container, 'document_repository', None)
+    if repo is None:
+        return
     try:
-        repo = getattr(container, 'document_repository', None)
-        if repo is not None:
-            await _mark_failed(repo, company_id, version_id)
+        await _mark_failed(repo, company_id, version_id)
     except Exception:
         _LOGGER.warning(
             'Failed to mark version as failed after ingestion error',
             extra={'company_id': company_id, 'version_id': version_id},
             exc_info=True,
         )
+
+
+async def mark_version_failed(
+    container: Any,
+    event: dict[str, Any],
+    exc: BaseException,
+    *,
+    retry_count: int | None = None,
+    max_attempts: int = 3,
+) -> None:
+    """Best-effort terminal failure mark so stuck-processing versions are visible.
+
+    On the last retry attempt (retry_count >= max_attempts - 1), mark the version
+    as failed for ANY exception, not just permanent failures. This prevents
+    versions from staying in 'processing' after retries are exhausted.
+    """
+    if _should_mark_failed(exc, retry_count, max_attempts):
+        await _mark_version_failed_impl(container, event)
 
 
 def handle_error(
@@ -127,7 +150,9 @@ def handle_error(
     if event is not None:
         try:
             container = get_container()
-            asyncio.run(mark_version_failed(container, event, exc))
+            retry_count = event.get('retry_count')
+            retry_count = int(retry_count) if isinstance(retry_count, (int, float)) else None
+            asyncio.run(mark_version_failed(container, event, exc, retry_count=retry_count))
         except RuntimeError:
             # Should not happen in Lambda sync handler; preserve original failure.
             _LOGGER.warning('Could not mark version failed (event loop running)', exc_info=True)
