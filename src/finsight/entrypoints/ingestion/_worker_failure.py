@@ -56,7 +56,10 @@ def is_permanent_failure(exc: BaseException) -> bool:
         return True
     # SQL syntax/schema errors are not transient.
     msg = str(exc).lower()
-    return 'syntax error' in msg or 'undefinedcolumn' in msg.replace('_', '')
+    if 'syntax error' in msg or 'undefinedcolumn' in msg.replace('_', ''):
+        return True
+    # Serialization bugs are deterministic and should fail the version, not leave it stuck.
+    return name == 'TypeError' and 'not json serializable' in msg
 
 
 async def _call_updater(
