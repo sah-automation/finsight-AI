@@ -263,7 +263,9 @@ class ComputeStack(LambdaStackBase):
                 'InvokedViaFunctionUrl': True,
             },
         )
-        # Explicit ingestion role grants (required for SigV4 calls to succeed)
+        # Explicit ingestion role grants (required for SigV4 calls to succeed).
+        # AWS::Lambda::Permission Principal must be the ARN string directly,
+        # not wrapped in {"AWS": ...} (that format is for IAM policy statements).
         for ingestion_fn in ingestion_functions.values():
             role_arn = ingestion_fn.role.role_arn
             CfnResource(
@@ -273,7 +275,7 @@ class ComputeStack(LambdaStackBase):
                 properties={
                     'Action': 'lambda:InvokeFunctionUrl',
                     'FunctionName': self.gateway_fn.function_arn,
-                    'Principal': {'AWS': role_arn},
+                    'Principal': role_arn,
                     'FunctionUrlAuthType': 'AWS_IAM',
                 },
             )
@@ -284,7 +286,7 @@ class ComputeStack(LambdaStackBase):
                 properties={
                     'Action': 'lambda:InvokeFunction',
                     'FunctionName': self.gateway_fn.function_arn,
-                    'Principal': {'AWS': role_arn},
+                    'Principal': role_arn,
                     'InvokedViaFunctionUrl': True,
                 },
             )
