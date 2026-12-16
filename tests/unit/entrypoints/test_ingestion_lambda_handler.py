@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from finsight.entrypoints.ingestion._worker_failure import is_permanent_failure
 from finsight.entrypoints.ingestion.worker import (
     _extract_step_name,
     _handle_error,
@@ -104,6 +105,13 @@ class TestHandleError:
         exc = RuntimeError()
         with pytest.raises(RuntimeError):
             _handle_error(_noop_container, exc, {})
+
+    def test_marks_json_serialization_typeerror_as_permanent(self) -> None:
+        exc = TypeError('Object of type DocumentTable is not JSON serializable')
+        assert is_permanent_failure(exc) is True
+
+    def test_does_not_mark_unrelated_typeerror_as_permanent(self) -> None:
+        assert is_permanent_failure(TypeError('bad operand type')) is False
 
 
 class TestHandler:

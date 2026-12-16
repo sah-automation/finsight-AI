@@ -17,6 +17,7 @@ import dataclasses
 import inspect
 import json
 from collections.abc import Mapping
+from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
 from typing import Any
@@ -92,6 +93,18 @@ async def _call(method: Any, /, **kwargs: Any) -> Any:
     return result
 
 
+def _json_object_default(value: Any) -> Any:
+    to_dict = getattr(value, 'to_dict', None)
+    if callable(to_dict):
+        return to_dict()
+    model_dump = getattr(value, 'model_dump', None)
+    if callable(model_dump):
+        return model_dump()
+    if hasattr(value, '__dict__'):
+        return {k: v for k, v in vars(value).items() if not k.startswith('_')}
+    raise TypeError(f'Object of type {value.__class__.__name__} is not JSON serializable')
+
+
 def _json_default(value: Any) -> Any:
     """Encode domain value objects without importing them into the adapter."""
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
@@ -102,9 +115,9 @@ def _json_default(value: Any) -> Any:
         return bytes(value).decode('utf-8', 'replace')
     if isinstance(value, Enum):
         return value.value
-    if isinstance(value, (Decimal, UUID)):
-        return str(value)
-    raise TypeError(f'Object of type {value.__class__.__name__} is not JSON serializable')
+    if isinstance(value, (Decimal, UUID, datetime, date)):
+        return value.isoformat() if isinstance(value, (datetime, date)) else str(value)
+    return _json_object_default(value)
 
 
 def _is_missing(exc: BaseException) -> bool:

@@ -15,6 +15,8 @@ import pytest
 from finsight.adapters.state_store.in_memory_state_store import InMemoryStateStore
 from finsight.adapters.state_store.s3_state_store import S3StateStore
 from finsight.composition.state_store import build_state_store
+from finsight.core.types import CompanyId
+from finsight.domain.entities.document_table import DocumentTable
 
 if TYPE_CHECKING:
     from finsight.domain.ports.state_store import StateStore
@@ -93,6 +95,26 @@ async def test_state_store_delete_removes_value(implementation: str) -> None:
     await store.delete('version-1')
 
     assert await store.get('version-1') is None
+
+
+async def test_s3_store_serializes_document_table_objects() -> None:
+
+    client = _FakeS3Client()
+    store = _s3_store(client)
+    table = DocumentTable(
+        company_id=CompanyId('company-a'),
+        document_id='doc-1',
+        version_id='ver-1',
+        table_id='table-1',
+        payload={'rows': [['A', 1]]},
+    )
+
+    await store.set('version-1', {'tables': [table]})
+
+    key = ('state-bucket', '_pipeline_state/version-1.json')
+    stored = json.loads(client.objects[key])
+    assert stored['tables'][0]['table_id'] == 'table-1'
+    assert stored['tables'][0]['payload'] == {'rows': [['A', 1]]}
 
 
 async def test_s3_store_writes_json_under_the_documents_prefix() -> None:
