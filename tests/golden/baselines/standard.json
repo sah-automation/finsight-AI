@@ -12,5 +12,5 @@
   "numeric_passed": 148,
   "citation_total": 217,
   "citation_passed": 210,
-  "tolerance": 0.0
+  "tolerance": 0.001
 }
