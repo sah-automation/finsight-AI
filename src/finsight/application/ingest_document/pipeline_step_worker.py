@@ -897,27 +897,45 @@ class PipelineStepWorker:
     async def _fetch_source(self, company_id: Any, key: str) -> tuple[Any, bool]:
         source = None
         failed = False
-        try:
-            source = (
-                self.object_storage.get_object(company_id, key)
-                if self.object_storage is not None
-                else None
-            )
-            if inspect.isawaitable(source):
-                source = await source
-        except Exception as exc:  # noqa: BLE001
-            if _is_missing_object_error(exc):
-                raise SourceObjectNotFoundError(
-                    f'source object for company {company_id!s} key {key} not found in object storage'
-                ) from exc
-            failed = True
-            import logging
+        import asyncio
+        import logging
 
-            logging.getLogger(__name__).warning(
-                'Failed to read source object for company %s key %s: %s', company_id, key, exc
-            )
-            source = None
-        return source, failed
+        max_attempts = int(getattr(self, 'missing_object_retry_attempts', 5) or 5)
+        base_delay = float(getattr(self, 'missing_object_retry_base_delay_seconds', 1.0) or 1.0)
+        max_attempts = max(1, max_attempts)
+        for attempt in range(max_attempts):
+            try:
+                source = (
+                    self.object_storage.get_object(company_id, key)
+                    if self.object_storage is not None
+                    else None
+                )
+                if inspect.isawaitable(source):
+                    source = await source
+                return source, False
+            except Exception as exc:  # noqa: BLE001
+                if _is_missing_object_error(exc):
+                    if attempt < max_attempts - 1:
+                        delay = min(base_delay * (2**attempt), 8.0)
+                        logging.getLogger(__name__).warning(
+                            'Source object not visible yet for company %s key %s (attempt %s/%s), retrying in %ss',
+                            company_id,
+                            key,
+                            attempt + 1,
+                            max_attempts,
+                            delay,
+                        )
+                        await asyncio.sleep(delay)
+                        continue
+                    raise SourceObjectNotFoundError(
+                        f'source object for company {company_id!s} key {key} not found in object storage'
+                    ) from exc
+                failed = True
+                logging.getLogger(__name__).warning(
+                    'Failed to read source object for company %s key %s: %s', company_id, key, exc
+                )
+                return None, failed
+        return None, True
 
     async def _read(self, company_id: Any, version: Any, key: str) -> Any:
         reader = self._reader()

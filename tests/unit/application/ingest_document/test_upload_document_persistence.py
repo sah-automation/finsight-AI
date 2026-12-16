@@ -111,7 +111,7 @@ class TestUploadPersistsDocument:
             str(second.version_id),
         }
 
-    async def test_enqueues_exactly_one_ingestion_job_for_the_new_version(self) -> None:
+    async def test_enqueues_ingestion_for_new_version(self) -> None:
         repository = PostgresDocumentRepository()
         queue = FakeQueue()
         use_case = UploadDocument(

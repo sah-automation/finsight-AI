@@ -553,6 +553,8 @@ class UploadDocument:
             await self._commit_transaction(tx)
 
             # Trigger ingestion for the newly created version.
+            # The client uploads the object after receiving the presigned URL, so
+            # the read step retries missing objects briefly to absorb the race.
             enqueued = False
             queued_job_id = None
             try:

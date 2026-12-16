@@ -101,9 +101,9 @@ class IngestionComputeStack(LambdaStackBase):
         self._grant_observability_permissions(self.execution_role)
 
         # Create SQS event source mapping to trigger Step Functions
-        self._create_sqs_trigger(messaging)
+        self._create_sqs_trigger(messaging, data)
 
-    def _create_sqs_trigger(self, messaging: object) -> None:
+    def _create_sqs_trigger(self, messaging: object, data: object = None) -> None:
         """Create SQS event source mapping that triggers Step Functions execution.
 
         When a message arrives on the ingestion queue, this starter Lambda
