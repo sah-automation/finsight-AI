@@ -213,8 +213,8 @@ def test_gateway_function_url_grants_ingestion_role_explicitly(
     returns HTTP 403. The resource policy must contain permissions with the
     ingestion role ARNs as Principal for both actions.
 
-    The role ARN is imported from the IngestionCompute stack via Fn::ImportValue,
-    so we check for the import pattern rather than a literal string.
+    The role ARN is imported from the IngestionCompute stack via Fn::ImportValue.
+    AWS::Lambda::Permission Principal is a string (the ARN), not an object.
     """
     template = templates('prod')['FinSight-prod-Compute']
     permissions = [
@@ -229,11 +229,9 @@ def test_gateway_function_url_grants_ingestion_role_explicitly(
             for p in permissions
             if p.get('Action') == action
             and isinstance(p.get('Principal'), dict)
-            and 'AWS' in p['Principal']
-            and isinstance(p['Principal']['AWS'], dict)
-            and 'Fn::ImportValue' in p['Principal']['AWS']
+            and 'Fn::ImportValue' in p['Principal']
             and 'IngestionCompute:ExportsOutputFnGetAttLambdaExecutionRole'
-            in json.dumps(p['Principal']['AWS']['Fn::ImportValue'])
+            in json.dumps(p['Principal']['Fn::ImportValue'])
         ]
 
     url = role_scoped('lambda:InvokeFunctionUrl')
