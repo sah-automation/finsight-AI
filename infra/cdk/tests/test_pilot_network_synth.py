@@ -170,6 +170,34 @@ def test_ingestion_role_can_invoke_gateway_function_url(
     )
 
 
+def test_gateway_function_url_grants_ingestion_resource_policy(
+    templates: Callable[[str], TemplateMap],
+) -> None:
+    """The gateway function itself must grant ingestion roles URL invocation.
+
+    ``lambda:FunctionUrlAuthType`` is evaluated on policies attached to the
+    function, so an identity-policy-only grant leaves the gateway with no
+    resource policy and SigV4 calls fail with HTTP 403. Both actions are
+    required: ``InvokeFunctionUrl`` for the URL request and ``InvokeFunction``
+    for the underlying invocation.
+    """
+    template = templates('prod')['FinSight-prod-Compute']
+    permissions = [
+        resource['Properties']
+        for resource in template.get('Resources', {}).values()
+        if isinstance(resource, dict) and resource.get('Type') == 'AWS::Lambda::Permission'
+    ]
+
+    url = [p for p in permissions if p.get('Action') == 'lambda:InvokeFunctionUrl']
+    invoke = [p for p in permissions if p.get('Action') == 'lambda:InvokeFunction']
+    assert url, 'gateway has no InvokeFunctionUrl resource policy'
+    assert invoke, 'gateway has no InvokeFunction resource policy'
+    assert url[0].get('FunctionUrlAuthType') == 'AWS_IAM'
+    assert invoke[0].get('InvokedViaFunctionUrl') is True
+    assert 'IngestionCompute' in json.dumps(url[0].get('Principal'))
+    assert 'IngestionCompute' in json.dumps(invoke[0].get('Principal'))
+
+
 def test_standard_path_keeps_its_vpc(templates: Callable[[str], TemplateMap]) -> None:
     """The undeployed aurora_pgvector option must not silently disappear."""
     network = templates(STANDARD_ENV)['FinSight-staging-Network']
