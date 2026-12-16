@@ -51,6 +51,13 @@ class _OutputGateOperations:
                     security_cfg, 'pii_detection_enabled', self.pii_detection_enabled
                 )
                 self.pii_action = getattr(security_cfg, 'pii_action', self.pii_action)
+            # Also read PII detection from output_gate config if available
+            output_gate_cfg = getattr(cfg, 'output_gate', None)
+            if output_gate_cfg is not None:
+                self.pii_detection_enabled = getattr(
+                    output_gate_cfg, 'pii_detection_enabled', self.pii_detection_enabled
+                )
+                self.pii_action = getattr(output_gate_cfg, 'pii_action', self.pii_action)
 
     def _allowed_numbers(
         self,
