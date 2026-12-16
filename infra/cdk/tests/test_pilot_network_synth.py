@@ -136,6 +136,40 @@ def test_prod_synthesizes_both_api_and_gateway_lambdas(
     )
 
 
+def test_ingestion_role_can_invoke_gateway_function_url(
+    templates: Callable[[str], TemplateMap],
+) -> None:
+    """Embed Lambdas need both IAM actions; only the URL action takes the auth condition.
+
+    A single statement that conditions ``lambda:InvokeFunction`` on
+    ``lambda:FunctionUrlAuthType`` cannot grant plain function invocation, and
+    the gateway rejects the SigV4 call with HTTP 403.
+    """
+    template = templates('prod')['FinSight-prod-IngestionCompute']
+    statements = [
+        statement
+        for resource in template.get('Resources', {}).values()
+        if isinstance(resource, dict) and resource.get('Type') == 'AWS::IAM::Policy'
+        for statement in resource['Properties']['PolicyDocument']['Statement']
+        if isinstance(statement, dict)
+    ]
+
+    def actions(statement: dict[str, object]) -> set[str]:
+        value = statement.get('Action', [])
+        return set([value] if isinstance(value, str) else value)  # type: ignore[arg-type]
+
+    invoke = [s for s in statements if 'lambda:InvokeFunction' in actions(s)]
+    url = [s for s in statements if 'lambda:InvokeFunctionUrl' in actions(s)]
+    assert invoke, 'ingestion role has no lambda:InvokeFunction grant'
+    assert url, 'ingestion role has no lambda:InvokeFunctionUrl grant'
+    assert invoke[0].get('Condition') in (None, {}), invoke[0]
+    assert 'finsight-prod-gateway' in json.dumps(invoke[0].get('Resource'))
+    assert (
+        url[0].get('Condition', {}).get('StringEquals', {}).get('lambda:FunctionUrlAuthType')
+        == 'AWS_IAM'
+    )
+
+
 def test_standard_path_keeps_its_vpc(templates: Callable[[str], TemplateMap]) -> None:
     """The undeployed aurora_pgvector option must not silently disappear."""
     network = templates(STANDARD_ENV)['FinSight-staging-Network']
