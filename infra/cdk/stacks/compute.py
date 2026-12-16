@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from aws_cdk import Duration
+from aws_cdk import Duration, Stack
 from aws_cdk import aws_apigatewayv2 as apigatewayv2
 from aws_cdk import aws_apigatewayv2_authorizers as apigatewayv2_auth
 from aws_cdk import aws_apigatewayv2_integrations as integrations
@@ -113,10 +113,27 @@ class ComputeStack(LambdaStackBase):
             # Ingestion workers also call the gateway for embeddings. Their
             # roles are in a different stack, so grant by constructed ARN to
             # Grant ingestion functions permission to invoke the gateway's Function URL.
-            # This adds permissions to the Function URL's resource policy, which is
-            # required for AWS_IAM auth in addition to the caller's IAM policy.
+            # Use constructed ARN to avoid CDK dependency cycle
+            # (IngestionCompute -> Compute -> StepFunctions -> IngestionCompute).
+            # The Function URL with AWS_IAM auth requires both caller IAM policy
+            # AND resource policy. grant_invoke_url() creates a CDK dependency
+            # cycle, so we add IAM policy directly and the resource policy is
+            # managed separately or via sync_lambda_env.py post-deploy.
+            gateway_fn_arn = Stack.of(self).format_arn(
+                service='lambda',
+                resource='function',
+                resource_name=f'finsight-{env_name}-gateway',
+            )
             for ingestion_fn in (ingestion_functions or {}).values():
-                self.gateway_fn.grant_invoke_url(ingestion_fn)
+                ingestion_fn.add_to_role_policy(
+                    iam.PolicyStatement(
+                        actions=['lambda:InvokeFunction', 'lambda:InvokeFunctionUrl'],
+                        resources=[gateway_fn_arn, f'{gateway_fn_arn}:*'],
+                        conditions={
+                            'StringEquals': {'lambda:FunctionUrlAuthType': 'AWS_IAM'},
+                        },
+                    )
+                )
 
         if bedrock_enabled and self.gateway_fn is not None:
             # The gateway owns the Bedrock chat/embedding calls in this path.
