@@ -1677,29 +1677,24 @@ class PipelineStepWorker:
         dimension = self._configured_embedding_dimension()
         vectors: list[Any] = []
         embedder = self.embedding
-        if embedder is not None and chunk_texts:
-            collected = None
-            try:
-                collected = await _awaitv(embedder.embed(company_id, texts=list(chunk_texts)))
-            except Exception:  # noqa: BLE001
-                collected = None
-            if collected is not None:
-                if isinstance(collected, (list, tuple)):
-                    collected_list = list(collected)
-                else:
-                    collected_list = [collected]
-                if len(collected_list) != len(chunk_texts):
-                    collected = None
-                else:
-                    normalized: list[list[Any]] = []
-                    for vector in collected_list:
-                        vec = list(vector) if isinstance(vector, (list, tuple)) else [vector]
-                        if len(vec) < dimension:
-                            vec = vec + [0.0] * (dimension - len(vec))
-                        elif len(vec) > dimension:
-                            vec = vec[:dimension]
-                        normalized.append(vec)
-                    vectors = normalized
+        embed_method = getattr(embedder, 'embed', None) if embedder is not None else None
+        if callable(embed_method) and chunk_texts:
+            collected = await _awaitv(embed_method(company_id, texts=list(chunk_texts)))
+            collected_list = (
+                list(collected) if isinstance(collected, (list, tuple)) else [collected]
+            )
+            if len(collected_list) != len(chunk_texts):
+                raise RuntimeError(
+                    f'Embedding provider returned {len(collected_list)} vectors '
+                    f'for {len(chunk_texts)} chunks'
+                )
+            for vector in collected_list:
+                vec = list(vector) if isinstance(vector, (list, tuple)) else [vector]
+                if len(vec) != dimension:
+                    raise RuntimeError(
+                        f'Embedding dimension mismatch: expected {dimension}, got {len(vec)}'
+                    )
+                vectors.append([float(value) for value in vec])
         if not vectors and chunk_texts:
             vectors = [[0.0] * dimension for _ in chunk_texts]
 
