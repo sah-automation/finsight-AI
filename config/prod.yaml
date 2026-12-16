@@ -27,7 +27,6 @@ models:
     primary_fallbacks:
       - "bedrock/anthropic.claude-3-7-sonnet-20250219-v1:0"
       - "bedrock/amazon.nova-pro-v1:0"
-      - "bedrock/amazon.nova-lite-v1:0"
       - "self_hosted/open_model_small"
     cheap: "bedrock/amazon.nova-micro-v1:0"
     cheap_fallbacks:
