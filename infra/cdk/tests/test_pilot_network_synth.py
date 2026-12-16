@@ -136,6 +136,73 @@ def test_prod_synthesizes_both_api_and_gateway_lambdas(
     )
 
 
+def test_ingestion_role_can_invoke_gateway_function_url(
+    templates: Callable[[str], TemplateMap],
+) -> None:
+    """Embed Lambdas need both IAM actions; only the URL action takes the auth condition.
+
+    A single statement that conditions ``lambda:InvokeFunction`` on
+    ``lambda:FunctionUrlAuthType`` cannot grant plain function invocation, and
+    the gateway rejects the SigV4 call with HTTP 403.
+    """
+    template = templates('prod')['FinSight-prod-IngestionCompute']
+    statements = [
+        statement
+        for resource in template.get('Resources', {}).values()
+        if isinstance(resource, dict) and resource.get('Type') == 'AWS::IAM::Policy'
+        for statement in resource['Properties']['PolicyDocument']['Statement']
+        if isinstance(statement, dict)
+    ]
+
+    def actions(statement: dict[str, object]) -> set[str]:
+        value = statement.get('Action', [])
+        return set([value] if isinstance(value, str) else value)  # type: ignore[arg-type]
+
+    invoke = [s for s in statements if 'lambda:InvokeFunction' in actions(s)]
+    url = [s for s in statements if 'lambda:InvokeFunctionUrl' in actions(s)]
+    assert invoke, 'ingestion role has no lambda:InvokeFunction grant'
+    assert url, 'ingestion role has no lambda:InvokeFunctionUrl grant'
+    assert invoke[0].get('Condition') in (None, {}), invoke[0]
+    assert 'finsight-prod-gateway' in json.dumps(invoke[0].get('Resource'))
+    assert (
+        url[0].get('Condition', {}).get('StringEquals', {}).get('lambda:FunctionUrlAuthType')
+        == 'AWS_IAM'
+    )
+
+
+def test_gateway_function_url_grants_ingestion_resource_policy(
+    templates: Callable[[str], TemplateMap],
+) -> None:
+    """The gateway function itself must grant ingestion roles URL invocation.
+
+    ``lambda:FunctionUrlAuthType`` is evaluated on policies attached to the
+    function, so an identity-policy-only grant leaves the gateway with no
+    resource policy and SigV4 calls fail with HTTP 403. Both actions are
+    required: ``InvokeFunctionUrl`` for the URL request and ``InvokeFunction``
+    for the underlying invocation.
+    """
+    template = templates('prod')['FinSight-prod-Compute']
+    permissions = [
+        resource['Properties']
+        for resource in template.get('Resources', {}).values()
+        if isinstance(resource, dict) and resource.get('Type') == 'AWS::Lambda::Permission'
+    ]
+
+    def account_scoped(action: str) -> list[dict[str, object]]:
+        return [
+            p
+            for p in permissions
+            if p.get('Action') == action and 'root' in json.dumps(p.get('Principal'))
+        ]
+
+    url = account_scoped('lambda:InvokeFunctionUrl')
+    invoke = account_scoped('lambda:InvokeFunction')
+    assert url, 'gateway has no account-scoped InvokeFunctionUrl resource policy'
+    assert invoke, 'gateway has no account-scoped InvokeFunction resource policy'
+    assert url[0].get('FunctionUrlAuthType') == 'AWS_IAM'
+    assert invoke[0].get('InvokedViaFunctionUrl') is True
+
+
 def test_standard_path_keeps_its_vpc(templates: Callable[[str], TemplateMap]) -> None:
     """The undeployed aurora_pgvector option must not silently disappear."""
     network = templates(STANDARD_ENV)['FinSight-staging-Network']

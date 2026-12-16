@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from aws_cdk import Duration
+from aws_cdk import CfnResource, Duration, Stack
 from aws_cdk import aws_apigatewayv2 as apigatewayv2
 from aws_cdk import aws_apigatewayv2_authorizers as apigatewayv2_auth
 from aws_cdk import aws_apigatewayv2_integrations as integrations
@@ -110,13 +110,63 @@ class ComputeStack(LambdaStackBase):
             )
             self.api_fn.add_environment('MODEL_GATEWAY_URL', gateway_url.url)
 
-            # Ingestion workers also call the gateway for embeddings. Their
-            # roles are in a different stack, so grant by constructed ARN to
-            # Grant ingestion functions permission to invoke the gateway's Function URL.
-            # This adds permissions to the Function URL's resource policy, which is
-            # required for AWS_IAM auth in addition to the caller's IAM policy.
+            # Ingestion workers also call the gateway for embeddings. Their roles
+            # are in a different stack, so use a constructed ARN to avoid the
+            # IngestionCompute -> Compute -> StepFunctions cycle. AWS_IAM Function
+            # URLs require both actions, but only InvokeFunctionUrl accepts the
+            # FunctionUrlAuthType condition; conditioning both actions makes plain
+            # InvokeFunction ineffective and the SigV4 call returns HTTP 403.
+            gateway_fn_arn = Stack.of(self).format_arn(
+                service='lambda',
+                resource='function',
+                resource_name=f'finsight-{env_name}-gateway',
+            )
             for ingestion_fn in (ingestion_functions or {}).values():
-                self.gateway_fn.grant_invoke_url(ingestion_fn)
+                ingestion_fn.add_to_role_policy(
+                    iam.PolicyStatement(
+                        actions=['lambda:InvokeFunction'],
+                        resources=[gateway_fn_arn, f'{gateway_fn_arn}:*'],
+                    )
+                )
+                ingestion_fn.add_to_role_policy(
+                    iam.PolicyStatement(
+                        actions=['lambda:InvokeFunctionUrl'],
+                        resources=[gateway_fn_arn],
+                        conditions={
+                            'StringEquals': {'lambda:FunctionUrlAuthType': 'AWS_IAM'},
+                        },
+                    )
+                )
+            # The FunctionUrlAuthType condition key is evaluated on the policy
+            # attached to the function, so identity grants alone leave the
+            # gateway without a resource policy and SigV4 calls fail with 403.
+            # Scope the resource policy to the account (never public); the
+            # ingestion and API roles' identity policies decide who may invoke.
+            # An account principal also avoids a Compute -> IngestionCompute
+            # CloudFormation cycle from referencing the ingestion roles here.
+            account_root = f'arn:aws:iam::{Stack.of(self).account}:root'
+            CfnResource(
+                self,
+                f'GatewayUrlInvokePermission{env_name}',
+                type='AWS::Lambda::Permission',
+                properties={
+                    'Action': 'lambda:InvokeFunctionUrl',
+                    'FunctionName': self.gateway_fn.function_arn,
+                    'Principal': account_root,
+                    'FunctionUrlAuthType': 'AWS_IAM',
+                },
+            )
+            CfnResource(
+                self,
+                f'GatewayFunctionInvokePermission{env_name}',
+                type='AWS::Lambda::Permission',
+                properties={
+                    'Action': 'lambda:InvokeFunction',
+                    'FunctionName': self.gateway_fn.function_arn,
+                    'Principal': account_root,
+                    'InvokedViaFunctionUrl': True,
+                },
+            )
 
         if bedrock_enabled and self.gateway_fn is not None:
             # The gateway owns the Bedrock chat/embedding calls in this path.
