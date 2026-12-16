@@ -194,8 +194,10 @@ def test_gateway_function_url_grants_ingestion_resource_policy(
     assert invoke, 'gateway has no InvokeFunction resource policy'
     assert url[0].get('FunctionUrlAuthType') == 'AWS_IAM'
     assert invoke[0].get('InvokedViaFunctionUrl') is True
-    assert 'IngestionCompute' in json.dumps(url[0].get('Principal'))
-    assert 'IngestionCompute' in json.dumps(invoke[0].get('Principal'))
+    # Account-root principal avoids a Compute -> IngestionCompute CFN cycle;
+    # the ingestion roles' identity policies still scope who may invoke.
+    assert 'root' in json.dumps(url[0].get('Principal'))
+    assert 'root' in json.dumps(invoke[0].get('Principal'))
 
 
 def test_standard_path_keeps_its_vpc(templates: Callable[[str], TemplateMap]) -> None:
