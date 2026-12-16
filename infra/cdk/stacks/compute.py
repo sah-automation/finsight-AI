@@ -110,15 +110,12 @@ class ComputeStack(LambdaStackBase):
             )
             self.api_fn.add_environment('MODEL_GATEWAY_URL', gateway_url.url)
 
-            # Ingestion workers also call the gateway for embeddings. Their
-            # roles are in a different stack, so grant by constructed ARN to
-            # Grant ingestion functions permission to invoke the gateway's Function URL.
-            # Use constructed ARN to avoid CDK dependency cycle
-            # (IngestionCompute -> Compute -> StepFunctions -> IngestionCompute).
-            # The Function URL with AWS_IAM auth requires both caller IAM policy
-            # AND resource policy. grant_invoke_url() creates a CDK dependency
-            # cycle, so we add IAM policy directly and the resource policy is
-            # managed separately or via sync_lambda_env.py post-deploy.
+            # Ingestion workers also call the gateway for embeddings. Their roles
+            # are in a different stack, so use a constructed ARN to avoid the
+            # IngestionCompute -> Compute -> StepFunctions cycle. AWS_IAM Function
+            # URLs require both actions, but only InvokeFunctionUrl accepts the
+            # FunctionUrlAuthType condition; conditioning both actions makes plain
+            # InvokeFunction ineffective and the SigV4 call returns HTTP 403.
             gateway_fn_arn = Stack.of(self).format_arn(
                 service='lambda',
                 resource='function',
@@ -127,8 +124,14 @@ class ComputeStack(LambdaStackBase):
             for ingestion_fn in (ingestion_functions or {}).values():
                 ingestion_fn.add_to_role_policy(
                     iam.PolicyStatement(
-                        actions=['lambda:InvokeFunction', 'lambda:InvokeFunctionUrl'],
+                        actions=['lambda:InvokeFunction'],
                         resources=[gateway_fn_arn, f'{gateway_fn_arn}:*'],
+                    )
+                )
+                ingestion_fn.add_to_role_policy(
+                    iam.PolicyStatement(
+                        actions=['lambda:InvokeFunctionUrl'],
+                        resources=[gateway_fn_arn],
                         conditions={
                             'StringEquals': {'lambda:FunctionUrlAuthType': 'AWS_IAM'},
                         },
