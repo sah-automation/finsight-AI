@@ -42,12 +42,21 @@ def is_permanent_failure(exc: BaseException) -> bool:
     if retryable is True:
         return False
     name = type(exc).__name__
-    return name in {
+    if name in {
         'SourceObjectNotFoundError',
         'DocumentVersionNotFoundError',
         'ValidationError',
         'InvalidStateTransitionError',
-    }
+        'ProgrammingError',
+        'DataError',
+        'IntegrityError',
+        'NotSupportedError',
+        'StatementError',
+    }:
+        return True
+    # SQL syntax/schema errors are not transient.
+    msg = str(exc).lower()
+    return 'syntax error' in msg or 'undefinedcolumn' in msg.replace('_', '')
 
 
 async def _call_updater(

@@ -48,7 +48,7 @@ _UPSERT_TABLE_SQL = (
     '(id, company_id, document_id, version_id, page_number, positional_index, '
     'table_id, payload, html, needs_review, is_active) '
     'VALUES (:id, :company_id, :document_id, :version_id, :page_number, '
-    ':positional_index, :table_id, :payload::jsonb, :html, :needs_review, :is_active) '
+    ':positional_index, :table_id, CAST(:payload AS jsonb), :html, :needs_review, :is_active) '
     'ON CONFLICT (company_id, version_id, table_id) DO UPDATE SET '
     'document_id = EXCLUDED.document_id, '
     'page_number = EXCLUDED.page_number, '
