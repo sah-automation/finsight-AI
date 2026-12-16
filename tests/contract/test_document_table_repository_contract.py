@@ -7,6 +7,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from finsight.adapters.repositories._postgres_document_table_repository__upsert_many import (
+    _UPSERT_TABLE_SQL,
+)
 from finsight.adapters.repositories.postgres_document_table_repository import (
     PostgresDocumentTableRepository,
 )
@@ -17,6 +20,13 @@ if TYPE_CHECKING:
     from finsight.domain.ports import DocumentTableRepository
 
 pytestmark = pytest.mark.contract
+
+
+def test_upsert_sql_uses_cast_for_jsonb_bind() -> None:
+    # Regression: asyncpg + SQLAlchemy text() binds conflict with PostgreSQL's :: cast syntax.
+    assert ':payload::jsonb' not in _UPSERT_TABLE_SQL
+    assert 'CAST(:payload AS jsonb)' in _UPSERT_TABLE_SQL
+
 
 COMPANY = CompanyId('company-a')
 OTHER_COMPANY = CompanyId('company-b')
