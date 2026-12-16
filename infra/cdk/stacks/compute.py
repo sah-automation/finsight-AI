@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from aws_cdk import Duration, Stack
+from aws_cdk import CfnResource, Duration, Stack
 from aws_cdk import aws_apigatewayv2 as apigatewayv2
 from aws_cdk import aws_apigatewayv2_authorizers as apigatewayv2_auth
 from aws_cdk import aws_apigatewayv2_integrations as integrations
@@ -137,6 +137,36 @@ class ComputeStack(LambdaStackBase):
                         },
                     )
                 )
+            # The FunctionUrlAuthType condition key is evaluated on the policy
+            # attached to the function, so identity grants alone leave the
+            # gateway without a resource policy and SigV4 calls fail with 403.
+            # Scope the resource policy to the account (never public); the
+            # ingestion and API roles' identity policies decide who may invoke.
+            # An account principal also avoids a Compute -> IngestionCompute
+            # CloudFormation cycle from referencing the ingestion roles here.
+            account_root = f'arn:aws:iam::{Stack.of(self).account}:root'
+            CfnResource(
+                self,
+                f'GatewayUrlInvokePermission{env_name}',
+                type='AWS::Lambda::Permission',
+                properties={
+                    'Action': 'lambda:InvokeFunctionUrl',
+                    'FunctionName': self.gateway_fn.function_arn,
+                    'Principal': account_root,
+                    'FunctionUrlAuthType': 'AWS_IAM',
+                },
+            )
+            CfnResource(
+                self,
+                f'GatewayFunctionInvokePermission{env_name}',
+                type='AWS::Lambda::Permission',
+                properties={
+                    'Action': 'lambda:InvokeFunction',
+                    'FunctionName': self.gateway_fn.function_arn,
+                    'Principal': account_root,
+                    'InvokedViaFunctionUrl': True,
+                },
+            )
 
         if bedrock_enabled and self.gateway_fn is not None:
             # The gateway owns the Bedrock chat/embedding calls in this path.
