@@ -25,7 +25,8 @@ models:
     # Bedrock (us-east-1). Final fallback stays local.
     primary: "bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0"
     primary_fallbacks:
-      - "bedrock/anthropic.claude-3-5-haiku-20241022-v1:0"
+      - "bedrock/anthropic.claude-3-7-sonnet-20250219-v1:0"
+      - "bedrock/amazon.nova-pro-v1:0"
       - "bedrock/amazon.nova-lite-v1:0"
       - "self_hosted/open_model_small"
     cheap: "bedrock/amazon.nova-micro-v1:0"
