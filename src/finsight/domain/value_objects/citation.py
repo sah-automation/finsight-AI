@@ -99,5 +99,39 @@ class Citation:
     def __str__(self) -> str:
         return f'Citation(document_id={self.document_id!r}, version={self.document_version!r})'
 
+    def to_dict(self) -> dict[str, object]:
+        return {
+            f: getattr(self, f)
+            for f in (
+                'document_id',
+                'document_version',
+                'document_version_id',
+                'version',
+                'version_id',
+                'document_title',
+                'title',
+                'chunk_id',
+                'chunk',
+                'table_id',
+                'table',
+                'page_number',
+                'start_char',
+                'end_char',
+                'char_start',
+                'char_end',
+                'location',
+                'citation_locator',
+                'locator',
+                'citation_id',
+                'citation_token',
+                'citation_locator_token',
+                'signed_locator',
+                'signed_citation_locator',
+                'token',
+                'locator_token',
+                'citation_locator_id',
+            )
+        }
+
 
 __all__ = ['Citation']

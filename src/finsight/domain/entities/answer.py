@@ -149,5 +149,33 @@ class Answer:
     def __repr__(self) -> str:
         return f'Answer(answer_id={self.answer_id!r}, citations={self.citations!r})'
 
+    def to_dict(self) -> dict[str, object]:
+        """Return a JSON-serializable dict representation of the Answer."""
+        return {
+            'answer_id': str(self.answer_id),
+            'company_id': str(self.company_id) if self.company_id else None,
+            'question': self.question,
+            'answer': self.answer,
+            'answer_text': self.answer_text,
+            'text': self.text,
+            'content': self.content,
+            'response': self.response,
+            'citations': [
+                c.to_dict() if hasattr(c, 'to_dict') else str(c) for c in (self.citations or [])
+            ],
+            'user_id': str(self.user_id) if self.user_id else None,
+            'model_id': self.model_id,
+            'model': self.model,
+            'model_name': self.model_name,
+            'created_at': self.created_at.isoformat()
+            if hasattr(self.created_at, 'isoformat')
+            else str(self.created_at),
+            'updated_at': self.updated_at.isoformat()
+            if hasattr(self.updated_at, 'isoformat')
+            else str(self.updated_at),
+            'metadata': self.metadata,
+            'extras': self.extras,
+        }
+
 
 __all__ = ['Answer']
