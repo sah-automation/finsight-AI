@@ -23,14 +23,14 @@ models:
   region: "${AWS_REGION}"
   answer:
     # Bedrock (us-east-1). Final fallback stays local.
-    primary: "bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0"
+    primary: "bedrock/us.anthropic.claude-sonnet-5-5"
     primary_fallbacks:
-      - "bedrock/anthropic.claude-3-7-sonnet-20250219-v1:0"
+      - "bedrock/us.anthropic.claude-sonnet-4-6"
       - "bedrock/amazon.nova-pro-v1:0"
       - "self_hosted/open_model_small"
     cheap: "bedrock/amazon.nova-micro-v1:0"
     cheap_fallbacks:
-      - "bedrock/anthropic.claude-3-haiku-20240307-v1:0"
+      - "bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0"
       - "bedrock/amazon.nova-lite-v1:0"
       - "self_hosted/open_model_small"
   embedding:
