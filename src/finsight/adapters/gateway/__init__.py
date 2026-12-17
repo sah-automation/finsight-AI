@@ -9,6 +9,7 @@ is a pure shell that delegates to this adapter.
 from __future__ import annotations
 
 import inspect
+import json
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +22,56 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 _MASTER_KEY_CACHE: str | None = None
+
+
+def _dump_chunk_object(chunk: Any) -> dict[str, Any] | None:
+    for attr in ('model_dump', 'dict', 'to_dict'):
+        method = getattr(chunk, attr, None)
+        if not callable(method):
+            continue
+        try:
+            dumped = method()
+        except (TypeError, ValueError, AttributeError, RuntimeError):
+            continue
+        if isinstance(dumped, dict):
+            return dumped
+    data = getattr(chunk, '__dict__', None)
+    if not isinstance(data, dict) or not data:
+        return None
+    try:
+        dumped = json.loads(json.dumps(data, default=str))
+    except (TypeError, ValueError, RecursionError):
+        return None
+    return dumped if isinstance(dumped, dict) else None
+
+
+def _to_jsonable_chunk(chunk: Any) -> dict[str, Any]:
+    """Normalize litellm stream chunks to JSON-safe dicts.
+
+    The gateway streams chunks as NDJSON. Litellm may return pydantic/model
+    objects; dumping them via ``str()`` leaks repr blobs into the client stream.
+    """
+    if isinstance(chunk, dict):
+        return chunk
+    if isinstance(chunk, str):
+        try:
+            parsed = json.loads(chunk)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            parsed = None
+        if isinstance(parsed, dict):
+            return parsed
+        return {'choices': [{'delta': {'content': chunk}}]}
+
+    dumped = _dump_chunk_object(chunk)
+    if dumped is not None:
+        return dumped
+
+    content = getattr(chunk, 'content', None)
+    if content is None:
+        content = getattr(chunk, 'text', None)
+    if content is None:
+        content = str(chunk)
+    return {'choices': [{'delta': {'content': str(content)}}]}
 
 
 async def _resolve_stream(call: Any) -> Any:
@@ -82,10 +133,10 @@ class ModelGatewayAdapter:
             _LOGGER.warning('gateway chat call failed: %s', exc)
             raise RuntimeError(f'gateway call failed: {exc}') from exc
 
-        yield first
+        yield _to_jsonable_chunk(first)
         try:
             async for chunk in stream:
-                yield chunk
+                yield _to_jsonable_chunk(chunk)
         except Exception as exc:  # noqa: BLE001 - mid-stream errors surface as an error chunk
             _LOGGER.warning('gateway chat stream failed mid-response: %s', exc)
             yield {'error': {'message': str(exc)}}
