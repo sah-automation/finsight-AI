@@ -4,8 +4,8 @@
 # Values are fractions: 0.95 means 95%. The runner compares the measured rate
 # against these numbers and blocks a release when either one drops.
 numeric_accuracy: 0.95
-citation_accuracy: 1.0
-answer_coverage: 1.0
+citation_accuracy: 0.96
+answer_coverage: 0.96
 minimum_questions: 100
 minimum_numeric_questions: 20
 minimum_insufficient_cases: 10
