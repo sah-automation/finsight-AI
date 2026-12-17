@@ -160,6 +160,33 @@ def test_embed_degradation_warns_with_exception(
     assert getattr(result, 'answer', None) == 'Margins fell because costs rose.'
 
 
+def test_build_messages_uses_clean_context_and_citation_instructions() -> None:
+    orchestrator = _build_orchestrator(_LLM())
+    messages = orchestrator._build_messages(
+        'What was total revenue?',
+        candidates=[
+            {
+                'document_id': 'doc1',
+                'document_version': 'v1',
+                'chunk_id': 'c1',
+                'page_number': 2,
+                'content': 'Total revenue was $100 million.',
+                'citation_locator': 'signed-token',
+            }
+        ],
+    )
+
+    system = messages[0]['content']
+    context = messages[1]['content']
+    assert 'Answer only from provided data. Cite sources.' in system
+    assert 'Do not include URLs' in system
+    assert '[1]' in system
+    assert '[1] (page 2)' in context
+    assert 'Total revenue was $100 million.' in context
+    assert 'signed-token' not in context
+    assert "{'document_id'" not in context
+
+
 @pytest.mark.parametrize(
     ('question', 'expected_chain'),
     [
