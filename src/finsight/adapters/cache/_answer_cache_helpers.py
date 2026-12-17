@@ -116,6 +116,12 @@ async def _maybe_await(value: Any, *args: Any, **kwargs: Any) -> Any:
 def _encode_value(value: object) -> tuple[str, str]:
     if value is None or isinstance(value, (str, int, float, bool)):
         return json.dumps(value), 'json'
+    # Prefer to_dict() for domain entities that implement it
+    if hasattr(value, 'to_dict') and callable(getattr(value, 'to_dict', None)):
+        try:
+            return json.dumps(value.to_dict(), sort_keys=True), 'json'
+        except (TypeError, ValueError):
+            pass
     try:
         return json.dumps(value, sort_keys=True, default=str), 'json'
     except (TypeError, ValueError):

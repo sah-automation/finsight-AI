@@ -664,15 +664,32 @@ class AskQuestion:
     def _build_messages(
         self, question: str, *, candidates: list[Any] | None = None
     ) -> list[dict[str, str]]:
-        chunks = [str(item) for item in (candidates or [])[:10]]
+        context_lines: list[str] = []
+        for index, item in enumerate((candidates or [])[:10], start=1):
+            text = self._chunk_text(item).strip()
+            if not text:
+                continue
+            page = _first(item, 'page_number', 'page', default=None)
+            label = f'[{index}]'
+            if page is not None and str(page).strip():
+                label = f'{label} (page {page})'
+            context_lines.append(f'{label}\n{text}')
+
         messages: list[dict[str, str]] = [
             {
                 'role': 'system',
-                'content': 'Answer only from provided data. Cite sources. Never compute numbers; repeat computed results.',
+                'content': (
+                    'Answer only from provided data. Cite sources. '
+                    'Do not include citation markers like [1], URLs, document IDs, or a sources list; '
+                    'the UI renders sources separately. '
+                    'Never compute numbers; repeat computed results exactly as given.'
+                ),
             },
         ]
-        if chunks:
-            messages.append({'role': 'user', 'content': 'Context:\n' + '\n'.join(chunks)})
+        if context_lines:
+            messages.append(
+                {'role': 'user', 'content': 'Context excerpts:\n\n' + '\n\n'.join(context_lines)}
+            )
         messages.append({'role': 'user', 'content': question})
         return messages
 

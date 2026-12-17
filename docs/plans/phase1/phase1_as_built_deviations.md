@@ -308,3 +308,20 @@ Live feedback: a deactivated user could still sign in, and a role change did not
    between steps and no longer looks for document text in handoff results
    (`src/finsight/application/ingest_document/ingestion_pipeline.py:10-25`,
    `:55-91`).
+
+## Ask source viewer is now citation-driven (PR #555)
+
+1. The Ask panel is no longer the static prototype placeholder. Its tablist is
+   built from the citations streamed by `/ask`, and selecting a chip or tab
+   fetches that citation via `GET /documents/{document_id}/citations/{citation_id}/source`
+   (`web/src/app/(app)/ask/ask-screen.tsx`). Active chip/tab state stays in sync
+   and `J`/`K` move between citations while the viewer is open.
+2. Text/table rendering is shared with the standalone `SourceViewer` through
+   `web/src/components/ui/source-viewer-content.tsx`; the Ask panel adds
+   loading, unavailable, error/retry and no-content states. The standalone
+   `web/src/components/ui/source-viewer.tsx` still uses the documented `1 / N`
+   + Prev/Next footer rather than the prototype tablist, so that specific
+   divergence in §6.2 remains.
+3. Panel children no longer get a forced 480px minimum width
+   (`web/src/app/globals.css`), which previously caused overflow at the
+   901-1180px floating-panel width and with long source tables.

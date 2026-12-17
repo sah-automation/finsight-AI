@@ -2,7 +2,7 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 import { AskScreen } from './ask-screen';
-import { streamAskQuestion } from '@/lib/api/events';
+import { fetchSourceViewer, streamAskQuestion } from '@/lib/api/events';
 
 import type { CurrentUser } from '@/lib/auth/current-user';
 
@@ -17,9 +17,11 @@ const PERMISSIONS = ['read', 'dashboard_view', 'kpi_view'];
 
 vi.mock('@/lib/api/events', () => ({
   streamAskQuestion: vi.fn(),
+  fetchSourceViewer: vi.fn(),
 }));
 
 const MOCKED_STREAM = vi.mocked(streamAskQuestion);
+const MOCKED_SOURCE = vi.mocked(fetchSourceViewer);
 
 const SENTENCE_1 =
   'Gross margin fell from 41.2% in Q2 to 37.8% in Q3 2026, a drop of 3.4 points.';
@@ -95,6 +97,15 @@ describe('AskScreen', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     mockDemoStream();
+    MOCKED_SOURCE.mockImplementation(async (citation) => ({
+      status: 'available',
+      document_id: citation.document_id,
+      document_title: citation.document_title ?? 'Document',
+      document_version: citation.document_version,
+      page_number: citation.page_number,
+      content_type: 'text',
+      text: `Verified text for ${citation.document_id}`,
+    }));
   });
 
   afterEach(() => {
@@ -309,6 +320,89 @@ describe('AskScreen', () => {
     ).toHaveLength(1);
   });
 
+  it('opens the selected citation with one tab per citation and API-backed content', async () => {
+    renderAsk();
+    sendQuestion();
+    await act(async () => {
+      vi.advanceTimersByTime(1600);
+    });
+
+    const chips = screen.getAllByRole('button', { name: /^Source \d:/ });
+    await act(async () => {
+      fireEvent.click(chips[1]!);
+    });
+
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs).toHaveLength(2);
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'false');
+    expect(tabs[1]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: 'Q3 Cost Breakdown' })).toBeInTheDocument();
+    expect(screen.getByText('Verified text for doc-2')).toBeInTheDocument();
+    expect(screen.queryByText('4,820.5')).toBeNull();
+    expect(MOCKED_SOURCE).toHaveBeenCalledWith(
+      expect.objectContaining({ citation_id: 'c2' }),
+      expect.anything(),
+    );
+  });
+
+  it('loads the source for the tab clicked in the source viewer', async () => {
+    renderAsk();
+    sendQuestion();
+    await act(async () => {
+      vi.advanceTimersByTime(1600);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Source 1: Q3 Management Report, page 12' })[0]!);
+    });
+
+    MOCKED_SOURCE.mockClear();
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('tab')[1]!);
+    });
+
+    expect(MOCKED_SOURCE).toHaveBeenCalledWith(
+      expect.objectContaining({ citation_id: 'c2' }),
+      expect.anything(),
+    );
+    expect(screen.getByRole('heading', { name: 'Q3 Cost Breakdown' })).toBeInTheDocument();
+  });
+
+  it('moves between citations with J and K while the viewer is open', async () => {
+    renderAsk();
+    sendQuestion();
+    await act(async () => {
+      vi.advanceTimersByTime(1600);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Source 1: Q3 Management Report, page 12' })[0]!);
+    });
+
+    await act(async () => {
+      fireEvent.keyDown(document, { key: 'j' });
+    });
+    expect(screen.getAllByRole('tab')[1]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: 'Q3 Cost Breakdown' })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.keyDown(document, { key: 'k' });
+    });
+    expect(screen.getAllByRole('tab')[0]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: 'Q3 Management Report' })).toBeInTheDocument();
+  });
+
+  it('shows a non-leaking unavailable state for a citation without API content', async () => {
+    MOCKED_SOURCE.mockResolvedValueOnce({ status: 'not_available' });
+    renderAsk();
+    sendQuestion();
+    await act(async () => {
+      vi.advanceTimersByTime(1600);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: /^Source \d:/ })[0]!);
+    });
+    expect(screen.getByText('This source is not available.')).toBeInTheDocument();
+  });
+
   it('does not render fabricated figures for an API-driven answer', async () => {
     renderAsk();
     sendQuestion();
@@ -465,5 +559,27 @@ describe('AskScreen', () => {
     });
     act(() => { vi.advanceTimersByTime(1); });
     expect(screen.getByText("I don’t have enough data to answer this.")).toBeInTheDocument();
+  });
+
+  it('strips inline citation markers from answer text', () => {
+    MOCKED_STREAM.mockImplementation(async (_input, options) => {
+      setTimeout(() => options.onEvent?.({ type: 'delta', text: 'Revenue was $416,161 million [1][2][3].' }), 100);
+      setTimeout(
+        () =>
+          options.onEvent?.({
+            type: 'citation',
+            citation: { document_id: 'doc-1', citation_id: 'c1', document_title: 'FY2025 10-K', page_number: 1 },
+          }),
+        110,
+      );
+      setTimeout(() => options.onEvent?.({ type: 'complete' }), 150);
+    });
+    renderAsk();
+    sendQuestion();
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(screen.getByText('Revenue was $416,161 million.')).toBeInTheDocument();
+    expect(screen.queryByText('Revenue was $416,161 million [1][2][3].')).toBeNull();
   });
 });
