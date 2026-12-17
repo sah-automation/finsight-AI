@@ -680,8 +680,8 @@ class AskQuestion:
                 'role': 'system',
                 'content': (
                     'Answer only from provided data. Cite sources. '
-                    'Use inline citation markers like [1], [2] that refer to the numbered context excerpts. '
-                    'Do not include URLs, document IDs, or a sources list; the UI renders sources separately. '
+                    'Do not include citation markers like [1], URLs, document IDs, or a sources list; '
+                    'the UI renders sources separately. '
                     'Never compute numbers; repeat computed results exactly as given.'
                 ),
             },
