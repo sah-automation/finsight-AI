@@ -704,14 +704,14 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
         data-open={sourcePanel.open ? 'true' : 'false'}
         ref={panelRef}
       >
-        <div className="ph flex items-start gap-3 border-b border-line p-4">
+        <div className="ph">
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-base font-semibold text-primary">{sourceTitle}</h2>
             <div className="m mt-1 flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-xs leading-4 text-muted">
               {sourceCategory ? <span className="min-w-0 truncate">{sourceCategory}</span> : null}
               {sourcePeriod ? <span className="min-w-0 truncate">{sourcePeriod}</span> : null}
               {sourceVersion ? (
-                <span className="whitespace-nowrap">{messages.actions.version} {sourceVersion}</span>
+                <span className="whitespace-nowrap">{messages.actions.version} {String(sourceVersion)}</span>
               ) : null}
               {statusLabel ? (
                 <span className="badge inline-flex h-5.5 items-center gap-1 whitespace-nowrap rounded-sm bg-subtle px-2 text-xs font-medium text-secondary">{statusLabel}</span>
@@ -722,7 +722,7 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
             <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
           </button>
         </div>
-        <div className="tabs flex min-w-0 items-center gap-2 overflow-x-auto border-b border-line p-3" role="tablist" aria-label={messages.sourceViewer.citation}>
+        <div className="tabs flex min-w-0 items-center gap-2 overflow-x-auto" role="tablist" aria-label={messages.sourceViewer.citation}>
           {citations.map((c) => (
             <button
               key={c.citationId}
@@ -746,7 +746,7 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
             </span>
           ) : null}
         </div>
-        <div className="pb min-w-0 flex-1 overflow-y-auto p-5" ref={sourceBodyRef}>
+        <div className="pb min-w-0 flex-1 overflow-y-auto" ref={sourceBodyRef}>
           {sourceLoading ? (
             <div className="space-y-4" aria-busy="true" aria-live="polite">
               <p className="text-sm text-secondary">{messages.sourceViewer.loading}</p>
@@ -776,7 +776,7 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
             </div>
           )}
         </div>
-        <div className="pf flex flex-wrap gap-2 border-t border-line p-3">
+        <div className="pf flex flex-wrap gap-2 border-t">
           <button className="btn inline-flex min-h-9 items-center justify-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-primary hover:bg-subtle">{messages.actions.copyCitation}</button>
           <button className="btn inline-flex min-h-9 items-center justify-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-primary hover:bg-subtle">{messages.actions.reportWrongSource}</button>
         </div>
