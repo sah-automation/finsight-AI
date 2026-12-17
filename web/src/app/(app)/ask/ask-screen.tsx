@@ -2,10 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { SourceViewerContent } from '@/components/ui/source-viewer-content';
 import type { CurrentUser } from '@/lib/auth/current-user';
 import { messages } from '@/lib/messages';
 
-import { streamAskQuestion, type AskEvent } from '@/lib/api/events';
+import {
+  fetchSourceViewer,
+  streamAskQuestion,
+  type AskEvent,
+  type SourceViewerCitation,
+  type SourceViewerResponse,
+} from '@/lib/api/events';
 
 export interface AskScreenProps {
   user: CurrentUser;
@@ -76,6 +83,17 @@ function tableIdFallback(record: Record<string, unknown>): unknown {
   return record.table;
 }
 
+function citationForSource(chip: CitationChip): SourceViewerCitation {
+  return {
+    document_id: chip.documentId,
+    citation_id: chip.citationId,
+    document_title: chip.title,
+    document_version: chip.version,
+    page_number: chip.page,
+    table_id: chip.tableId,
+  };
+}
+
 function errorNoticeFor(code: string): string {
   if (code === 'busy') return messages.results.busy;
   if (code === 'permission_denied') return messages.permission.denied;
@@ -113,11 +131,56 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
     open: false,
     src: null,
   });
+  const [sourceLoading, setSourceLoading] = useState(false);
+  const [sourceData, setSourceData] = useState<SourceViewerResponse | null>(null);
+  const [sourceError, setSourceError] = useState(false);
+  const [sourceRetry, setSourceRetry] = useState(0);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const sourceTriggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
+  const sourceBodyRef = useRef<HTMLDivElement | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settledRef = useRef(false);
+
+  useEffect(() => {
+    if (!sourcePanel.open || sourcePanel.src === null) return;
+    const chip = citations.find((item) => item.n === sourcePanel.src);
+    if (!chip) return;
+
+    const controller = new AbortController();
+    let cancelled = false;
+    /* eslint-disable react-hooks/set-state-in-effect -- Reset the viewer when the selected citation changes. */
+    setSourceLoading(true);
+    setSourceError(false);
+    setSourceData(null);
+    /* eslint-enable react-hooks/set-state-in-effect */
+
+    void fetchSourceViewer(citationForSource(chip), { signal: controller.signal })
+      .then((response) => {
+        if (cancelled) return;
+        setSourceData(response);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSourceError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setSourceLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [sourcePanel.open, sourcePanel.src, citations, sourceRetry]);
+
+  useEffect(() => {
+    if (!sourcePanel.open || sourceLoading || !sourceData?.highlight) return;
+    const mark = sourceBodyRef.current?.querySelector('mark');
+    if (mark && typeof mark.scrollIntoView === 'function') {
+      mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [sourcePanel.open, sourceLoading, sourceData]);
 
   const closeSourcePanel = useCallback(() => {
     setSourcePanel({ open: false, src: null });
@@ -166,6 +229,24 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
     return () => document.removeEventListener('keydown', onKey);
   }, [sourcePanel.open, closeSourcePanel]);
 
+  useEffect(() => {
+    if (!sourcePanel.open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'j' && e.key !== 'k') return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      e.preventDefault();
+      setSourcePanel((prev) => {
+        const current = citations.findIndex((item) => item.n === prev.src);
+        const step = e.key === 'j' ? 1 : -1;
+        const next = citations[Math.min(Math.max(current + step, 0), citations.length - 1)];
+        return next ? { ...prev, src: next.n } : prev;
+      });
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [sourcePanel.open, citations]);
+
   const clearTimers = useCallback(() => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
@@ -194,6 +275,8 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
       setQuestion(v);
       setSentences([]);
       setCitations([]);
+      setSourcePanel({ open: false, src: null });
+      setSourceData(null);
       setRelated([]);
       setErrorNotice(null);
       setWorkingStatus(messages.working.search);
@@ -309,6 +392,29 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
   );
 
   const isStreaming = state === 'stream';
+  const selectedCitation = citations.find((item) => item.n === sourcePanel.src) ?? null;
+  const sourceTitle =
+    str(sourceData?.document_title) ??
+    str(sourceData?.title) ??
+    selectedCitation?.title ??
+    messages.ask.source;
+  const sourceVersion =
+    str(sourceData?.document_version) ??
+    str(sourceData?.version) ??
+    selectedCitation?.version;
+  const sourcePage =
+    num(sourceData?.page_number) ??
+    num(sourceData?.page) ??
+    selectedCitation?.page;
+  const sourceCategory = str(sourceData?.category);
+  const sourcePeriod = str(sourceData?.period);
+  const sourceStatus = str(sourceData?.document_status) ?? str(sourceData?.status);
+  const statusLabel =
+    sourceStatus === 'committed'
+      ? messages.documents.final
+      : sourceStatus === 'draft'
+        ? messages.documents.draft
+        : sourceStatus;
 
   if (!allowed) {
     return (
@@ -479,6 +585,7 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
                                   : `${messages.ask.source} ${c.n}: ${c.title}`
                               }
                               ref={sourceTriggerRef}
+                              aria-pressed={sourcePanel.open && sourcePanel.src === c.n}
                               onClick={(e) => {
                                 sourceTriggerRef.current = e.currentTarget;
                                 setSourcePanel({ open: true, src: c.n });
@@ -598,63 +705,78 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
         ref={panelRef}
       >
         <div className="ph flex items-start gap-3 border-b border-line p-4">
-          <div className="flex-1">
-            <h2 className="text-lg font-semibold text-primary">Q3 Management Report</h2>
-            <div className="m flex flex-wrap gap-2 mt-1 text-xs text-muted leading-4">
-              <span>Page 12 of 48</span>
-              <span className="badge inline-flex items-center gap-1 h-5.5 rounded-sm bg-subtle px-2 text-xs font-medium text-secondary whitespace-nowrap">Final</span>
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-base font-semibold text-primary">{sourceTitle}</h2>
+            <div className="m mt-1 flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-xs leading-4 text-muted">
+              {sourceCategory ? <span className="min-w-0 truncate">{sourceCategory}</span> : null}
+              {sourcePeriod ? <span className="min-w-0 truncate">{sourcePeriod}</span> : null}
+              {sourceVersion ? (
+                <span className="whitespace-nowrap">{messages.actions.version} {sourceVersion}</span>
+              ) : null}
+              {statusLabel ? (
+                <span className="badge inline-flex h-5.5 items-center gap-1 whitespace-nowrap rounded-sm bg-subtle px-2 text-xs font-medium text-secondary">{statusLabel}</span>
+              ) : null}
             </div>
           </div>
-          <button className="ib size-8 rounded-md text-secondary hover:bg-subtle hover:text-primary" onClick={closeSourcePanel} aria-label={messages.actions.close}>
+          <button className="ib size-8 shrink-0 rounded-md text-secondary hover:bg-subtle hover:text-primary" onClick={closeSourcePanel} aria-label={messages.actions.close}>
             <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
           </button>
         </div>
-        <div className="tabs flex items-center gap-2 p-3 border-b border-line" role="tablist">
-          <button role="tab" aria-selected="true" className="h-8 w-8 rounded-md border border-line font-medium bg-inverse text-white border-inverse">1</button>
-          <button role="tab" aria-selected="false" className="h-8 w-8 rounded-md border border-line font-medium text-secondary hover:bg-subtle">2</button>
-          <span className="sp ml-auto text-xs text-muted">Page 12 of 48</span>
+        <div className="tabs flex min-w-0 items-center gap-2 overflow-x-auto border-b border-line p-3" role="tablist" aria-label={messages.sourceViewer.citation}>
+          {citations.map((c) => (
+            <button
+              key={c.citationId}
+              role="tab"
+              data-tab={String(c.n)}
+              aria-selected={sourcePanel.src === c.n}
+              aria-label={`${messages.sourceViewer.citation} ${c.n}: ${c.title}`}
+              onClick={() => setSourcePanel((prev) => ({ ...prev, src: c.n }))}
+              className={`size-8 shrink-0 rounded-md border font-medium ${
+                sourcePanel.src === c.n
+                  ? 'border-inverse bg-inverse text-white'
+                  : 'border-line text-secondary hover:bg-subtle'
+              }`}
+            >
+              {c.n}
+            </button>
+          ))}
+          {sourcePage !== undefined ? (
+            <span className="sp ml-auto shrink-0 whitespace-nowrap text-xs text-muted">
+              {messages.actions.page} {sourcePage}
+            </span>
+          ) : null}
         </div>
-        <div className="pb flex-1 overflow-y-auto p-5">
-          <div className="src">
-            <p className="ctx text-sm leading-5 text-secondary mb-3">Gross profit improved in absolute terms, but margin pressure continued through the quarter.</p>
-            <h3 className="text-sm font-semibold text-primary">Table 4: Gross margin by quarter</h3>
-            <p className="u text-xs text-muted mb-3">Percent of revenue, USD thousands for revenue</p>
-            <div className="fig overflow-x-auto border border-line rounded-md bg-surface">
-              <table className="border-collapse w-full text-sm">
-                <thead>
-                  <tr>
-                    <th className="r px-3 py-2 text-left border-b border-line bg-subtle font-medium text-secondary text-xs">Quarter</th>
-                    <th className="r px-3 py-2 text-right border-b border-line bg-subtle font-medium text-secondary text-xs">Revenue</th>
-                    <th className="r px-3 py-2 text-right border-b border-line bg-subtle font-medium text-secondary text-xs">Margin %</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td className="r px-3 py-2 border-b border-line">Q4 2025</td>
-                    <td className="r px-3 py-2 border-b border-line tabular-nums">4,310.7</td>
-                    <td className="r px-3 py-2 border-b border-line tabular-nums">39.8</td>
-                  </tr>
-                  <tr>
-                    <td className="r px-3 py-2 border-b border-line">Q1 2026</td>
-                    <td className="r px-3 py-2 border-b border-line tabular-nums">4,402.3</td>
-                    <td className="r px-3 py-2 border-b border-line tabular-nums">40.6</td>
-                  </tr>
-                  <tr>
-                    <td className="r px-3 py-2 border-b border-line">Q2 2026</td>
-                    <td className="r px-3 py-2 border-b border-line tabular-nums">4,608.0</td>
-                    <td className="r px-3 py-2 border-b border-line tabular-nums">41.2</td>
-                  </tr>
-                  <tr className="hl">
-                    <td className="r px-3 py-2 border-b border-line font-medium">Q3 2026</td>
-                    <td className="r px-3 py-2 border-b border-line tabular-nums font-medium">4,820.5</td>
-                    <td className="r px-3 py-2 border-b border-line tabular-nums font-medium bg-highlight">37.8</td>
-                  </tr>
-                </tbody>
-              </table>
+        <div className="pb min-w-0 flex-1 overflow-y-auto p-5" ref={sourceBodyRef}>
+          {sourceLoading ? (
+            <div className="space-y-4" aria-busy="true" aria-live="polite">
+              <p className="text-sm text-secondary">{messages.sourceViewer.loading}</p>
+              <div className="h-20 animate-pulse rounded-md bg-subtle" />
+              <div className="h-20 animate-pulse rounded-md bg-subtle" />
             </div>
-          </div>
+          ) : sourceError ? (
+            <div className="py-8 text-center">
+              <p className="text-sm text-secondary">{messages.sourceViewer.error}</p>
+              <button
+                type="button"
+                className="btn mt-3 inline-flex min-h-9 items-center justify-center rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-primary hover:bg-subtle"
+                onClick={() => setSourceRetry((n) => n + 1)}
+              >
+                {messages.actions.tryAgain}
+              </button>
+            </div>
+          ) : sourceData?.status === 'not_available' ? (
+            <div className="py-8 text-center text-sm text-secondary">
+              {messages.sourceViewer.notAvailable}
+            </div>
+          ) : sourceData ? (
+            <SourceViewerContent data={sourceData} />
+          ) : (
+            <div className="py-8 text-center text-sm text-secondary">
+              {messages.sourceViewer.noContent}
+            </div>
+          )}
         </div>
-        <div className="pf flex gap-2 p-3 border-t border-line">
+        <div className="pf flex flex-wrap gap-2 border-t border-line p-3">
           <button className="btn inline-flex min-h-9 items-center justify-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-primary hover:bg-subtle">{messages.actions.copyCitation}</button>
           <button className="btn inline-flex min-h-9 items-center justify-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-primary hover:bg-subtle">{messages.actions.reportWrongSource}</button>
         </div>
