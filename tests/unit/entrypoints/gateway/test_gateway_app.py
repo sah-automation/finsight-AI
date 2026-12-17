@@ -100,6 +100,42 @@ class TestChatCompletionsBridge:
 
         assert [json.loads(line) for line in lines] == CHAT_CHUNKS
 
+    def test_streams_model_dump_objects_as_json_objects_not_repr_strings(
+        self, client: TestClient, no_master_key: None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class Chunk:
+            def __init__(self, payload: dict[str, Any]) -> None:
+                self._payload = payload
+
+            def model_dump(self) -> dict[str, Any]:
+                return self._payload
+
+            def __str__(self) -> str:
+                return f'ModelResponseStream({self._payload!r})'
+
+        async def fake_acompletion(**kwargs: Any) -> Any:
+            async def _gen() -> Any:
+                for chunk in CHAT_CHUNKS:
+                    yield Chunk(chunk)
+
+            return _gen()
+
+        monkeypatch.setattr(gateway_adapter_module.litellm, 'acompletion', fake_acompletion)
+        monkeypatch.setattr(
+            gateway_app,
+            '_adapter_factory',
+            gateway_adapter_module.ModelGatewayAdapter,
+        )
+
+        with client.stream('POST', '/v1/chat/completions', json=CHAT_BODY) as response:
+            assert response.status_code == 200
+            lines = [line for line in response.iter_lines() if line.strip()]
+
+        parsed = [json.loads(line) for line in lines]
+        assert parsed == CHAT_CHUNKS
+        assert all(isinstance(item, dict) for item in parsed)
+        assert not any('ModelResponseStream(' in line for line in lines)
+
     def test_provider_failure_is_loud(
         self, client: TestClient, no_master_key: None, monkeypatch: pytest.MonkeyPatch
     ) -> None:
