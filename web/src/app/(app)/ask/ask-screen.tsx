@@ -105,6 +105,21 @@ function isCodeLike(value: string): boolean {
   return /^[a-z0-9_ ]+$/.test(value);
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Version ids are UUIDs internally; the panel shows a readable version number. */
+function readableVersion(value: unknown): string | undefined {
+  const text = typeof value === 'number' && Number.isFinite(value) ? String(value) : str(value);
+  if (!text || UUID_PATTERN.test(text)) return undefined;
+  if (isCodeLike(text) && !/^\d+$/.test(text)) return undefined;
+  return text;
+}
+
+function versionLabel(value: unknown): string | undefined {
+  const readable = readableVersion(value);
+  return readable ? `${messages.actions.version} ${readable}` : undefined;
+}
+
 function stripCitationMarkers(text: string): string {
   return text
     .replace(/\s*\[\d+\]/g, '')
@@ -399,9 +414,9 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
     selectedCitation?.title ??
     messages.ask.source;
   const sourceVersion =
-    str(sourceData?.document_version) ??
-    str(sourceData?.version) ??
-    selectedCitation?.version;
+    readableVersion(sourceData?.version_number) ??
+    readableVersion(sourceData?.version) ??
+    readableVersion(selectedCitation?.version);
   const sourcePage =
     num(sourceData?.page_number) ??
     num(sourceData?.page) ??
@@ -597,7 +612,7 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
                               <b>{c.title}</b>
                               <small>
                                 {[
-                                  c.version ? `Version ${c.version}` : null,
+                                  versionLabel(c.version),
                                   c.page !== undefined ? `page ${c.page}` : null,
                                   c.tableId ? `table ${c.tableId}` : null,
                                 ]
