@@ -316,6 +316,11 @@ OVERSIZED_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
         'owner': 'adapters',
         'removal_condition': 'Split span configuration object in port.',
     },
+    'domain/value_objects/citation.py::to_dict': {
+        'reason': 'Serialization helper for cache; flat dict comprehension over many fields.',
+        'owner': 'domain',
+        'removal_condition': 'Extract to a shared serialization utility if reused.',
+    },
     'composition/container.py::build_session': {
         'reason': 'Composition root builds an async DB session from config.',
         'owner': 'composition',
