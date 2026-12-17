@@ -466,4 +466,26 @@ describe('AskScreen', () => {
     act(() => { vi.advanceTimersByTime(1); });
     expect(screen.getByText("I don’t have enough data to answer this.")).toBeInTheDocument();
   });
+
+  it('strips inline citation markers from answer text', () => {
+    MOCKED_STREAM.mockImplementation(async (_input, options) => {
+      setTimeout(() => options.onEvent?.({ type: 'delta', text: 'Revenue was $416,161 million [1][2][3].' }), 100);
+      setTimeout(
+        () =>
+          options.onEvent?.({
+            type: 'citation',
+            citation: { document_id: 'doc-1', citation_id: 'c1', document_title: 'FY2025 10-K', page_number: 1 },
+          }),
+        110,
+      );
+      setTimeout(() => options.onEvent?.({ type: 'complete' }), 150);
+    });
+    renderAsk();
+    sendQuestion();
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(screen.getByText('Revenue was $416,161 million.')).toBeInTheDocument();
+    expect(screen.queryByText('Revenue was $416,161 million [1][2][3].')).toBeNull();
+  });
 });

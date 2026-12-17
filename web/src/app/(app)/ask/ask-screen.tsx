@@ -87,6 +87,14 @@ function isCodeLike(value: string): boolean {
   return /^[a-z0-9_ ]+$/.test(value);
 }
 
+function stripCitationMarkers(text: string): string {
+  return text
+    .replace(/\s*\[\d+\]/g, '')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function AskScreen({ user, permissions }: AskScreenProps) {
   const allowed = permissions.includes('read');
   const uploadAllowed = permissions.includes('upload');
@@ -211,7 +219,10 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
               return;
             }
             if (event.type === 'delta') {
-              setSentences((prev) => [...prev, event.text]);
+              const text = stripCitationMarkers(event.text);
+              if (text) {
+                setSentences((prev) => [...prev, text]);
+              }
               setWorkingStatus('');
               clearTimers();
               return;
