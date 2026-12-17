@@ -13,6 +13,7 @@ class SourceViewerResult:
     document_version: Any = None
     version: Any = None
     version_id: Any = None
+    version_number: Any = None
     page_number: Any = None
     page: Any = None
     content_type: str = 'text'
@@ -46,6 +47,8 @@ class SourceViewerResult:
             self.document_version = self.version
         if self.version_id is None:
             self.version_id = self.document_version
+        if self.version_number is None and isinstance(self.version, int):
+            self.version_number = self.version
         if self.page is None:
             self.page = self.page_number
         if self.page_number is None:
@@ -82,8 +85,9 @@ class SourceViewerResult:
             'document_title': self.document_title,
             'title': self.document_title,
             'document_version': self.document_version,
-            'version': self.document_version,
+            'version': self.version,
             'version_id': self.document_version,
+            'version_number': self.version_number,
             'page_number': self.page_number,
             'page': self.page_number,
             'content_type': self.content_type,
