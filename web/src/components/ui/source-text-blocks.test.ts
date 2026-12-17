@@ -53,7 +53,7 @@ describe('parseSourceText', () => {
       title: 'Key ratios',
       headers: ['Ratio', 'FY2025', 'FY2024', 'FY2023'],
     });
-    expect(found[0].rows).toEqual([
+    expect(found[0]!.rows).toEqual([
       ['Gross margin (%)', '46.9%', '46.2%', '44.1%'],
       ['Operating margin (%)', '32.0%', '31.5%', '29.8%'],
       ['Net margin (%)', '26.9%', '24.0%', '25.3%'],
@@ -77,8 +77,8 @@ describe('parseSourceText', () => {
     const blocks = parseSourceText('Line item | Q1 2026 | Q2 2026\nRevenue | 1,200,000 | 1,350,000\nNet income | 127,500 | 185,250');
     const found = tables(blocks);
     expect(found).toHaveLength(1);
-    expect(found[0].headers).toEqual(['Line item', 'Q1 2026', 'Q2 2026']);
-    expect(found[0].rows).toEqual([
+    expect(found[0]!.headers).toEqual(['Line item', 'Q1 2026', 'Q2 2026']);
+    expect(found[0]!.rows).toEqual([
       ['Revenue', '1,200,000', '1,350,000'],
       ['Net income', '127,500', '185,250'],
     ]);
