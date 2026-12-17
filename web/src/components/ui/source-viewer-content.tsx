@@ -20,13 +20,13 @@ export function formatSourceTable(table: SourceViewerTable): ReactNode {
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div className="fig">
       <table className="min-w-full border-collapse text-sm">
         {headers.length > 0 && (
-          <thead className="bg-subtle border-b border-line">
+          <thead>
             <tr>
               {headers.map((header, i) => (
-                <th key={i} className="px-3 py-2 text-left text-xs font-medium uppercase text-secondary">
+                <th key={i} className="h-[40px] px-3 text-left text-[12px] font-medium bg-subtle border-b border-line whitespace-nowrap">
                   {header}
                 </th>
               ))}
@@ -35,15 +35,15 @@ export function formatSourceTable(table: SourceViewerTable): ReactNode {
         )}
         <tbody>
           {rows.map((row, rowIndex) => (
-            <tr key={rowIndex} className="border-t border-line">
+            <tr key={rowIndex}>
               {Array.isArray(row)
                 ? row.map((cell, cellIndex) => (
-                    <td key={cellIndex} className="px-3 py-2 text-primary">
+                    <td key={cellIndex} className="h-[40px] px-3 text-left border-b border-line whitespace-nowrap text-primary">
                       {String(cell)}
                     </td>
                   ))
                 : Object.entries(row).map(([key, value]) => (
-                    <td key={key} className="px-3 py-2 text-primary">
+                    <td key={key} className="h-[40px] px-3 text-left border-b border-line whitespace-nowrap text-primary">
                       {String(value)}
                     </td>
                   ))}
@@ -83,49 +83,69 @@ export function sourceHighlightStart(highlight: SourceViewerHighlight | null | u
   return highlight.start_char ?? highlight.char_start ?? highlight.start ?? highlight.s ?? null;
 }
 
+function getTableContext(table: SourceViewerTable): string | undefined {
+  return (table.context ?? table.ctx ?? table.context_text) as string | undefined;
+}
+
+function getTableCaption(table: SourceViewerTable): string | undefined {
+  return (table.caption ?? table.unit ?? table.u ?? table.caption_text) as string | undefined;
+}
+
+function getTableTitle(table: SourceViewerTable, index: number): string {
+  const tableId = table.table_id ?? table.id;
+  return tableId ? `Table ${tableId}` : `Table ${index + 1}`;
+}
+
 export function SourceViewerContent({ data }: { data: SourceViewerResponse }) {
   const contentType = data.content_type ?? 'text';
 
+  // For table content type, render tables with prototype structure
+  if (contentType === 'table' && (data.table || (data.tables && data.tables.length > 0))) {
+    const tables = data.tables && data.tables.length > 0 ? data.tables : [data.table!].filter(Boolean);
+
+    return (
+      <div className="space-y-4">
+        {tables.map((table, index) => (
+          <div key={table.table_id ?? table.id ?? index} className="space-y-2">
+            {/* Context text before table (prototype .ctx) */}
+            {getTableContext(table) && (
+              <p className="ctx text-[13px] leading-[20px] text-secondary mb-3">
+                {getTableContext(table)}
+              </p>
+            )}
+            {/* Table title (prototype h3) */}
+            <h3 className="text-[14px] leading-[20px] font-semibold text-primary">
+              {getTableTitle(table, index)}
+            </h3>
+            {/* Caption/unit text (prototype .u) */}
+            {getTableCaption(table) && (
+              <p className="u text-[12px] leading-[16px] text-muted mb-3">
+                {getTableCaption(table)}
+              </p>
+            )}
+            {/* Table wrapped in .fig (prototype) */}
+            {formatSourceTable(table)}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  // For text content type, render text with optional tables in details
   return (
     <div className="space-y-4">
-      {contentType === 'table' && data.table ? (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 text-xs font-medium text-secondary">
-            <span className="rounded-full bg-accent-subtle px-2 py-0.5 text-accent">
-              {messages.sourceViewer.tableContent}
-            </span>
-          </div>
-          {data.tables?.length && data.tables.length > 1 ? (
-            <div className="space-y-4">
-              {data.tables.map((table, index) => (
-                <div key={table.table_id ?? table.id ?? index} className="space-y-2">
-                  {data.tables!.length > 1 && (
-                    <p className="text-xs font-medium text-secondary">
-                      Table {index + 1} {table.table_id ? `(${table.table_id})` : ''}
-                    </p>
-                  )}
-                  {formatSourceTable(table)}
-                </div>
-              ))}
-            </div>
-          ) : (
-            formatSourceTable(data.table)
-          )}
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 text-xs font-medium text-secondary">
+          <span className="rounded-full bg-accent-subtle px-2 py-0.5 text-accent">
+            {messages.sourceViewer.textContent}
+          </span>
         </div>
-      ) : (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 text-xs font-medium text-secondary">
-            <span className="rounded-full bg-accent-subtle px-2 py-0.5 text-accent">
-              {messages.sourceViewer.textContent}
-            </span>
-          </div>
-          <div className="prose prose-sm max-w-none text-primary whitespace-pre-wrap leading-relaxed text-sm leading-relaxed">
-            {highlightSourceText(data.text ?? '', data.highlight ?? null)}
-          </div>
+        <div className="prose prose-sm max-w-none text-primary whitespace-pre-wrap leading-relaxed text-sm leading-relaxed">
+          {highlightSourceText(data.text ?? '', data.highlight ?? null)}
         </div>
-      )}
+      </div>
 
-      {data.tables?.length && data.tables.length > 0 && contentType !== 'table' && (
+      {data.tables?.length && data.tables.length > 0 && (
         <details className="group border-t border-line pt-4">
           <summary className="flex items-center gap-2 cursor-pointer text-sm font-medium text-primary">
             <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-secondary">
@@ -138,11 +158,23 @@ export function SourceViewerContent({ data }: { data: SourceViewerResponse }) {
           <div className="mt-3 space-y-4">
             {data.tables.map((table, index) => (
               <div key={table.table_id ?? table.id ?? index} className="space-y-2">
-                {data.tables!.length > 1 && (
-                  <p className="text-xs font-medium text-secondary">
-                    Table {index + 1} {table.table_id ? `(${table.table_id})` : ''}
+                {/* Context text before table (prototype .ctx) */}
+                {getTableContext(table) && (
+                  <p className="ctx text-[13px] leading-[20px] text-secondary mb-3">
+                    {getTableContext(table)}
                   </p>
                 )}
+                {/* Table title (prototype h3) */}
+                <h3 className="text-[14px] leading-[20px] font-semibold text-primary">
+                  {getTableTitle(table, index)}
+                </h3>
+                {/* Caption/unit text (prototype .u) */}
+                {getTableCaption(table) && (
+                  <p className="u text-[12px] leading-[16px] text-muted mb-3">
+                    {getTableCaption(table)}
+                  </p>
+                )}
+                {/* Table wrapped in .fig (prototype) */}
                 {formatSourceTable(table)}
               </div>
             ))}

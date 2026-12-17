@@ -1847,23 +1847,17 @@ svg.i {
 .notice .btn {
   margin-left: auto;
 }
-/* Settings pane header row — matches prototype .ph: padding-left/right
-   var(--s4) only on phones (@media max-width:900px in prototype/styles.css),
-   none on desktop; no border; h2 18/26; space-between. Only the Users,
-   Audit log and Cost view panes use this class; panels do not. */
+/* Source viewer panel header — matches prototype .ph:
+   padding: var(--s4) var(--s5); border-bottom; h2 16/24; flex-start gap */
 .ph {
-  padding: 0;
+  padding: var(--s4) var(--s5);
   display: flex;
-  justify-content: space-between;
+  gap: var(--s3);
   align-items: flex-start;
-  gap: var(--s4);
-  flex-wrap: wrap;
-}
-@media (max-width: 900px) {
-  .ph { padding: 0 var(--s4); }
+  border-bottom: 1px solid var(--border-subtle);
 }
 .ph h2 {
-  font: 600 18px/26px var(--font);
+  font: 600 16px/24px var(--font);
 }
 .ph .d {
   color: var(--text-secondary);
@@ -1892,7 +1886,6 @@ svg.i {
   border-radius: var(--r-md);
   border: 1px solid var(--border-subtle);
   font-weight: 500;
-  border: 0;
   background: transparent;
   cursor: pointer;
 }
