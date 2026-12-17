@@ -270,6 +270,34 @@ describe('AskScreen', () => {
     expect(screen.getByRole('heading', { name: 'Q3 Management Report' })).toBeInTheDocument();
   });
 
+  it('shows a readable version number instead of a UUID in the source panel', async () => {
+    const uuid = 'bcb284f1-986b-4ed8-a79a-89aa2485c7a4';
+    MOCKED_SOURCE.mockImplementationOnce(async (citation) => ({
+      status: 'available',
+      document_id: citation.document_id,
+      document_title: citation.document_title ?? 'Document',
+      document_version: uuid,
+      version: uuid,
+      version_number: 1,
+      page_number: citation.page_number,
+      content_type: 'text',
+      text: 'Verified text',
+    }));
+
+    renderAsk();
+    sendQuestion();
+    await act(async () => {
+      vi.advanceTimersByTime(1600);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Source 1: Q3 Management Report, page 12' })[0]!);
+    });
+
+    const panel = screen.getByRole('complementary', { name: 'Source viewer' });
+    expect(within(panel).getByText('Version 1')).toBeInTheDocument();
+    expect(panel.textContent).not.toContain(uuid);
+  });
+
   it('closes the source viewer panel on Escape and returns focus to the chip', async () => {
     renderAsk();
     sendQuestion();

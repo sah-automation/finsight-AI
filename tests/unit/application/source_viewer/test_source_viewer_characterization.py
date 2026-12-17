@@ -273,6 +273,21 @@ def test_tables_attached_to_page_aggregate() -> None:
     asyncio.run(run())
 
 
+def test_result_exposes_readable_version_number() -> None:
+    async def run() -> None:
+        v1 = _committed_version()
+        viewer = _viewer(doc_repo=_DocRepo({'v1': v1}), audit=_Audit())
+        res = await viewer.run(company_id='c1', document_version='v1', page=1)
+
+        payload = res.to_dict()
+        assert payload['version_number'] == 1
+        assert payload['version'] == 1
+        assert payload['document_version'] == 'v1'
+        assert payload['version_id'] == 'v1'
+
+    asyncio.run(run())
+
+
 def test_page_filtered_aggregate_chunk_text_and_single_chunk() -> None:
     async def run() -> None:
         cid = 'c1'

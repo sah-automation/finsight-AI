@@ -21,12 +21,21 @@ def _cited_version_id(context: SourceViewerContext) -> Any:
         return None
 
 
+def _version_number(context: SourceViewerContext) -> Any:
+    """Human-readable version number, kept separate from the UUID version id."""
+    version_obj = context.version_obj
+    if version_obj is None:
+        return None
+    return _get_attr(version_obj, 'version', 'version_number', 'revision')
+
+
 def _available_result(context: SourceViewerContext, initial: dict[str, Any]) -> SourceViewerResult:
     tables = context.tables if isinstance(context.tables, list) else list(context.tables or [])
     table_payload = context.table_payload
     if table_payload is None and tables:
         table_payload = tables[0]
     cited_id = _cited_version_id(context)
+    readable_version = _version_number(context)
     locator = context.locator_token
     return SourceViewerResult(
         status='available',
@@ -34,8 +43,9 @@ def _available_result(context: SourceViewerContext, initial: dict[str, Any]) -> 
         document_title=context.document_title,
         title=context.document_title,
         document_version=_coalesce(initial['version_id'], cited_id),
-        version=_coalesce(initial['version_id'], cited_id),
+        version=_coalesce(readable_version, initial['version_id'], cited_id),
         version_id=_coalesce(initial['version_id'], cited_id),
+        version_number=readable_version,
         page_number=_coalesce(context.page, initial['page']),
         page=_coalesce(context.page, initial['page']),
         content_type=_coalesce(context.content_type, 'text'),

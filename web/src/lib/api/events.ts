@@ -31,6 +31,7 @@ export interface SourceViewerResponse {
   title?: string | null;
   document_version?: string | number | null;
   version?: string | number | null;
+  version_number?: string | number | null;
   version_id?: string | null;
   page_number?: number | string | null;
   page?: number | string | null;
