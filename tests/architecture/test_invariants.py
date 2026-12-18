@@ -1225,6 +1225,7 @@ class TestFileClassNaming:
             'kpis_response.py',  # KPI response models (Phase 2)
             'mfa_reset_response.py',  # MFA reset response model (Phase 2.6)
             'notifications_response.py',  # Notifications response models (Phase 2.6)
+            'source_viewer_response.py',  # Source viewer response models (Phase 2)
             'user_list_response.py',  # User list response models (Phase 2.6)
             'user_request.py',  # User request models (Phase 2.6)
             'user_response.py',  # User response model (Phase 2.6)

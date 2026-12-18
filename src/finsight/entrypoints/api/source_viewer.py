@@ -34,7 +34,8 @@ from typing import Any, TYPE_CHECKING
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
-from .action_permission import AuthenticatedPrincipal
+from .action_permission import ActionPermission, AuthenticatedPrincipal
+from .source_viewer_response import SourceViewerOriginalResponse, SourceViewerResponse
 from finsight.application.source_viewer import SourceViewerResult
 
 if TYPE_CHECKING:
@@ -46,6 +47,8 @@ from finsight.composition.providers import get_source_viewer_use_case
 from finsight.entrypoints.api.documents import _Response
 
 router = APIRouter(prefix='/documents', tags=['source_viewer'])
+
+source_view_dependency = ActionPermission('kpi_view')
 
 
 _CONTEXT_KEYS = (
@@ -769,45 +772,56 @@ def _source_viewer_context(principal: ApiPrincipal) -> dict[str, Any]:
 @router.get(
     '/{document_id}/citations/{citation_id}/source',
     operation_id='get_source_viewer',
+    response_model=SourceViewerResponse,
 )
 async def get_source_viewer(
     document_id: str,
     citation_id: str,
-    principal: ApiPrincipal = Depends(AuthenticatedPrincipal()),
-) -> Any:
+    principal: ApiPrincipal = Depends(source_view_dependency),
+) -> SourceViewerResponse:
     """Return the cited source content for a document version.
 
     Enforces company scope and the role's access_scope on the document
     category through the source-viewer pipeline. Unavailable or unauthorized
     citations collapse to a single non-leaking ``not_available`` response.
+
+    Requires ``kpi_view`` role action (for KPI-backed sources); document
+    content access is further filtered by the pipeline's AuthorizeStep
+    against the cited document's category and the role's access_scope.
     """
-    return await http_source(
+    result = await http_source(
         document_id,
         citation_id,
         context=_source_viewer_context(principal),
     )
+    return SourceViewerResponse.model_validate(result)
 
 
 @router.get(
     '/{document_id}/citations/{citation_id}/source/original',
     operation_id='get_source_viewer_original',
+    response_model=SourceViewerOriginalResponse,
 )
 async def get_source_viewer_original(
     document_id: str,
     citation_id: str,
     principal: ApiPrincipal = Depends(AuthenticatedPrincipal()),
-) -> Any:
+) -> SourceViewerOriginalResponse:
     """Return a signed link to open the full original document.
 
     Only available when the API grants ``view_original`` for the cited
     document's category (``original_available``); otherwise the same
     non-leaking ``not_available`` screen is returned.
+
+    The ``view_original`` category action is enforced by the pipeline's
+    AuthorizeStep against the cited document's category.
     """
-    return await http_original(
+    result = await http_original(
         document_id,
         citation_id,
         context=_source_viewer_context(principal),
     )
+    return SourceViewerOriginalResponse.model_validate(result)
 
 
 __all__ = [

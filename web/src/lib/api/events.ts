@@ -1,4 +1,5 @@
-import { API_BASE_PATH } from '@/lib/api/client';
+import { api, API_BASE_PATH } from '@/lib/api/client';
+import type { paths } from '@/generated/api';
 
 export interface SourceViewerHighlight {
   start_char?: number;
@@ -324,6 +325,14 @@ export interface AskStreamOptions {
   onEvent: (event: AskEvent) => void;
 }
 
+// Type for the ask request body from generated types
+type AskQuestionRequest = NonNullable<paths['/ask']['post']['requestBody']>['content']['application/json'];
+
+/**
+ * Stream a question to the /ask endpoint using SSE.
+ * Uses fetch directly for SSE streaming since openapi-fetch doesn't support streaming responses.
+ * The request body is typed from the generated OpenAPI schema.
+ */
 export async function streamAskQuestion(
   input: AskQuestionInput,
   options: AskStreamOptions,
@@ -346,7 +355,7 @@ export async function streamAskQuestion(
         const scope = input.accessScope ?? input.allowedCategories ?? null;
         return scope !== undefined && scope !== null ? { access_scope: scope } : {};
       })(),
-    }),
+    } satisfies AskQuestionRequest),
     signal: options.signal,
   });
 
@@ -363,18 +372,56 @@ export async function streamAskQuestion(
 
 const CITATION_UNAVAILABLE_STATUSES = new Set([403, 404, 410]);
 
+/**
+ * Fetch source viewer content using the generated API client.
+ * Returns typed response from the OpenAPI schema.
+ * Supports optional fetchImpl for testing (uses direct fetch when provided).
+ */
 export async function fetchSourceViewer(
   citation: SourceViewerCitation,
   options?: { signal?: AbortSignal; fetchImpl?: typeof fetch },
 ): Promise<SourceViewerResponse> {
-  const fetchImpl = options?.fetchImpl ?? fetch;
-  const response = await fetchImpl(
-    `${API_BASE_PATH}/documents/${encodeURIComponent(citation.document_id)}/citations/${encodeURIComponent(citation.citation_id)}/source`,
+  // If fetchImpl is provided (for testing), use direct fetch
+  if (options?.fetchImpl) {
+    const fetchImpl = options.fetchImpl;
+    const response = await fetchImpl(
+      `${API_BASE_PATH}/documents/${encodeURIComponent(citation.document_id)}/citations/${encodeURIComponent(citation.citation_id)}/source`,
+      {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+        signal: options?.signal,
+      },
+    );
+
+    if (response.status === 401) {
+      throw new ApiSessionExpiredError();
+    }
+    if (!response.ok) {
+      if (CITATION_UNAVAILABLE_STATUSES.has(response.status)) {
+        return { status: 'not_available' } as SourceViewerResponse;
+      }
+      const errorBody = await response.json().catch(() => ({}));
+      if (errorBody?.status === 'not_available') {
+        return { status: 'not_available' } as SourceViewerResponse;
+      }
+      throw new ApiUnavailableError();
+    }
+
+    return response.json() as Promise<SourceViewerResponse>;
+  }
+
+  // Otherwise use the generated API client
+  const { data, error, response } = await api.GET(
+    '/documents/{document_id}/citations/{citation_id}/source',
     {
-      method: 'GET',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
+      params: {
+        path: {
+          document_id: citation.document_id,
+          citation_id: citation.citation_id,
+        },
+      },
       signal: options?.signal,
     },
   );
@@ -382,34 +429,64 @@ export async function fetchSourceViewer(
   if (response.status === 401) {
     throw new ApiSessionExpiredError();
   }
-  if (!response.ok) {
+  if (error || !response.ok) {
     // Cross-company, unauthorized, and unavailable citations must never expose
     // another company's content; surface them as not available instead.
     if (CITATION_UNAVAILABLE_STATUSES.has(response.status)) {
       return { status: 'not_available' } as SourceViewerResponse;
     }
-    const errorBody = await response.json().catch(() => ({}));
-    if (errorBody?.status === 'not_available') {
+    if (error && typeof error === 'object' && 'status' in error && error.status === 'not_available') {
       return { status: 'not_available' } as SourceViewerResponse;
     }
     throw new ApiUnavailableError();
   }
 
-  return response.json() as Promise<SourceViewerResponse>;
+  return data as SourceViewerResponse;
 }
 
+/**
+ * Fetch original document link using the generated API client.
+ * Returns typed response from the OpenAPI schema.
+ * Supports optional fetchImpl for testing (uses direct fetch when provided).
+ */
 export async function fetchOriginalDocument(
   citation: SourceViewerCitation,
   options?: { signal?: AbortSignal; fetchImpl?: typeof fetch },
 ): Promise<SourceViewerOriginalResponse> {
-  const fetchImpl = options?.fetchImpl ?? fetch;
-  const response = await fetchImpl(
-    `${API_BASE_PATH}/documents/${encodeURIComponent(citation.document_id)}/citations/${encodeURIComponent(citation.citation_id)}/source/original`,
+  // If fetchImpl is provided (for testing), use direct fetch
+  if (options?.fetchImpl) {
+    const fetchImpl = options.fetchImpl;
+    const response = await fetchImpl(
+      `${API_BASE_PATH}/documents/${encodeURIComponent(citation.document_id)}/citations/${encodeURIComponent(citation.citation_id)}/source/original`,
+      {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+        signal: options?.signal,
+      },
+    );
+
+    if (response.status === 401) {
+      throw new ApiSessionExpiredError();
+    }
+    if (!response.ok) {
+      throw new ApiUnavailableError();
+    }
+
+    return response.json() as Promise<SourceViewerOriginalResponse>;
+  }
+
+  // Otherwise use the generated API client
+  const { data, error, response } = await api.GET(
+    '/documents/{document_id}/citations/{citation_id}/source/original',
     {
-      method: 'GET',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
+      params: {
+        path: {
+          document_id: citation.document_id,
+          citation_id: citation.citation_id,
+        },
+      },
       signal: options?.signal,
     },
   );
@@ -417,11 +494,11 @@ export async function fetchOriginalDocument(
   if (response.status === 401) {
     throw new ApiSessionExpiredError();
   }
-  if (!response.ok) {
+  if (error || !response.ok) {
     throw new ApiUnavailableError();
   }
 
-  return response.json() as Promise<SourceViewerOriginalResponse>;
+  return data as SourceViewerOriginalResponse;
 }
 
 export async function reportWrongSource(
