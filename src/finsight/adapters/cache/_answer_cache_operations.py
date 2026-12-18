@@ -7,6 +7,7 @@ from typing import Any
 
 from finsight.domain.services.cache_key import build_answer_cache_key
 
+from ._answer_cache_deserialize import _deserialize_answer
 from ._answer_cache_helpers import (
     _LIFECYCLE_CLEAR_EVENTS,
     _LOGGER,
@@ -84,6 +85,9 @@ class _AnswerCacheOperations:
     # Port implementation
     # ------------------------------------------------------------------
 
+    # Format version for structured answer cache entries
+    CACHE_FORMAT_VERSION = 2
+
     async def get(
         self,
         company_id: object,
@@ -109,7 +113,14 @@ class _AnswerCacheOperations:
         item = await self._fetch(_text(company_id), cache_key)
         if item is None or self._expired(item):
             return None
-        return _decode_value(item.get('value'), item.get('encoding'))
+        return self._decode_item(item)
+
+    def _decode_item(self, item: dict[str, Any]) -> object:
+        """Decode a fresh entry; a format-version mismatch is a cache miss."""
+        if item.get('format_version', 1) != self.CACHE_FORMAT_VERSION:
+            return None
+        decoded = _decode_value(item.get('value'), item.get('encoding'))
+        return _deserialize_answer(decoded)
 
     async def set(self, *args: Any, **kwargs: Any) -> Any:
         return await self._set_impl(*args, **kwargs)
@@ -164,6 +175,7 @@ class _AnswerCacheOperations:
                 _text(getattr(entry, 'value', entry)) for entry in _as_sequence(access_scope)
             ],
             'question': question or '',
+            'format_version': self.CACHE_FORMAT_VERSION,
         }
         if ttl > 0:
             item['ttl'] = int(now.timestamp()) + ttl

@@ -5,6 +5,7 @@ from typing import Any
 
 from finsight.domain.services.input_gate import detect_pii
 
+from ._output_gate_blocks import check_blocks as _check_blocks
 from ._output_gate_math import (
     _collect_citations,
     _extract_numbers,
@@ -248,3 +249,20 @@ class _OutputGateOperations:
 
     def __call__(self, *args: Any, **kwargs: Any) -> OutputVerificationResult:
         return self.check(*args, **kwargs)  # type: ignore[no-any-return]
+
+    def check_blocks(
+        self,
+        blocks: list[Any],
+        *,
+        calculated_results: object = None,
+        cited_chunk_numbers: object = None,
+        extra_numbers: object = None,
+    ) -> OutputVerificationResult:
+        """Validate all structured blocks (delegated to the block validator)."""
+        return _check_blocks(
+            self,
+            blocks,
+            calculated_results=calculated_results,
+            cited_chunk_numbers=cited_chunk_numbers,
+            extra_numbers=extra_numbers,
+        )

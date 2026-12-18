@@ -363,6 +363,7 @@ question_flow:
   first_word_timeout_seconds: 2.0
   max_wait_seconds: 30
   evidence_threshold: 0.7
+  structured_blocks_enabled: false
 
 output_gate:
   per_sentence_citation_check: true

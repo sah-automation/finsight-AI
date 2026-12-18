@@ -87,6 +87,11 @@ def _apply_switch_values(config: Any) -> None:
         values = dict(switches)
     else:
         values = {}
+    question_flow = getattr(config, 'question_flow', None)
+    if question_flow is not None:
+        values['structured_blocks_enabled'] = bool(
+            getattr(question_flow, 'structured_blocks_enabled', False)
+        )
     set_switch_values(values)
     logging.getLogger(__name__).info('Active switch values: %s', values, extra={'switches': values})
 

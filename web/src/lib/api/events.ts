@@ -99,6 +99,71 @@ export interface AskInsufficientDataEvent {
   reason: string;
 }
 
+export interface AnswerTextBlock {
+  block_type: 'text';
+  text: string;
+  citations?: Record<string, unknown>[];
+}
+
+export interface AnswerTableBlock {
+  block_type: 'table';
+  title: string;
+  headers: string[];
+  rows: string[][];
+  units?: string | null;
+  currency?: string | null;
+  period?: string | null;
+  highlighted_row?: number | null;
+  citations?: Record<string, unknown>[];
+  source_table_id?: string | null;
+}
+
+export interface ChartPayload {
+  chart_id: string;
+  spec: {
+    chart_id?: string;
+    chart_type?: string;
+    kpi_codes?: string[];
+    [key: string]: unknown;
+  };
+  series: Array<{
+    label?: string;
+    data?: Array<number | null>;
+    points?: Array<{
+      value?: number | null;
+      period?: string;
+      computation_status?: string;
+      [key: string]: unknown;
+    }>;
+    [key: string]: unknown;
+  }>;
+  variance_rows?: Array<Record<string, unknown>>;
+  export_metadata?: Record<string, unknown> | null;
+  citations?: Record<string, unknown>[];
+}
+
+export interface AnswerChartBlock extends ChartPayload {
+  block_type: 'chart';
+}
+
+export type AnswerBlock = AnswerTextBlock | AnswerTableBlock | AnswerChartBlock;
+
+export interface AskTextBlockEvent {
+  type: 'block:text';
+  text: string;
+  citations?: Record<string, unknown>[];
+}
+
+export interface AskTableBlockEvent {
+  type: 'block:table';
+  block: AnswerTableBlock;
+}
+
+export interface AskChartBlockEvent {
+  type: 'block:chart';
+  block: AnswerChartBlock;
+}
+
 export interface AskCompleteEvent {
   type: 'complete';
   threadId?: string;
@@ -107,6 +172,10 @@ export interface AskCompleteEvent {
   insufficientData?: boolean;
   relatedQuestions?: string[];
   related?: string[];
+  blocks_summary?: {
+    count: number;
+    types: string[];
+  };
 }
 
 export type AskErrorCode =
@@ -124,6 +193,9 @@ export type AskEvent =
   | AskStatusEvent
   | AskDeltaEvent
   | AskCitationEvent
+  | AskTextBlockEvent
+  | AskTableBlockEvent
+  | AskChartBlockEvent
   | AskInsufficientDataEvent
   | AskCompleteEvent
   | AskErrorEvent;
@@ -194,12 +266,42 @@ function normalizeEvent(name: string, data: unknown): AskEvent | null {
       const citation = isRecord(record.citation) ? record.citation : record;
       return Object.keys(citation).length > 0 ? { type: 'citation', citation } : null;
     }
+    case 'block:text': {
+      const value = text(record, 'text');
+      return value
+        ? {
+            type: 'block:text',
+            text: value,
+            citations: Array.isArray(record.citations)
+              ? (record.citations as Record<string, unknown>[])
+              : [],
+          }
+        : null;
+    }
+    case 'block:table': {
+      if (record.block_type !== 'table') return null;
+      return { type: 'block:table', block: record as unknown as AnswerTableBlock };
+    }
+    case 'block:chart': {
+      if (record.block_type !== 'chart') return null;
+      return { type: 'block:chart', block: record as unknown as AnswerChartBlock };
+    }
     case 'insufficient_data':
       return {
         type: 'insufficient_data',
         reason: text(record, 'reason', 'message') ?? '',
       };
-    case 'complete':
+    case 'complete': {
+      const summary = record.blocks_summary;
+      const blocksSummary =
+        isRecord(summary) &&
+        typeof summary.count === 'number' &&
+        Array.isArray(summary.types)
+          ? {
+              count: summary.count,
+              types: summary.types.filter((item): item is string => typeof item === 'string'),
+            }
+          : undefined;
       return {
         type: 'complete',
         threadId: text(record, 'thread_id', 'threadId'),
@@ -216,7 +318,9 @@ function normalizeEvent(name: string, data: unknown): AskEvent | null {
           Array.isArray(record.related)
             ? record.related.filter((item): item is string => typeof item === 'string')
             : undefined,
+        ...(blocksSummary ? { blocks_summary: blocksSummary } : {}),
       };
+    }
     case 'error':
       return { type: 'error', code: errorCode(record.code) };
     case 'busy':

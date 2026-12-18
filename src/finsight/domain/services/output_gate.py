@@ -37,6 +37,27 @@ def verify_output(*args: Any, **kwargs: Any) -> OutputVerificationResult:
     return OutputGate(**checker_kwargs).check(*args, **data)  # type: ignore[no-any-return]
 
 
+def verify_blocks(*args: Any, **kwargs: Any) -> OutputVerificationResult:
+    """Validate structured answer blocks (TextBlock, TableBlock, ChartBlock)."""
+    checker_kwargs: dict[str, object] = {}
+    data = dict(kwargs)
+    for key in (
+        'mode',
+        'pii_action',
+        'pii_detection_enabled',
+        'number_check_enabled',
+        'config',
+        'settings',
+        'output_gate_config',
+        'output_check_mode',
+        'timing',
+        'timing_mode',
+    ):
+        if key in data:
+            checker_kwargs[key] = data.pop(key)
+    return OutputGate(**checker_kwargs).check_blocks(*args, **data)
+
+
 OutputVerifier = OutputGate
 OutputVerification = OutputGate
 OutputValidator = OutputGate
@@ -47,5 +68,6 @@ __all__ = [
     'OutputVerificationResult',
     'OutputVerifier',
     'extract_numbers',
+    'verify_blocks',
     'verify_output',
 ]
