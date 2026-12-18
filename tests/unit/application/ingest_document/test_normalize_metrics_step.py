@@ -6,8 +6,8 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
-from finsight.application.ingest_document.normalize_metrics_step import NormalizeMetricsStep
 
+from finsight.application.ingest_document.normalize_metrics_step import NormalizeMetricsStep
 from finsight.domain.entities.metric import Metric
 from finsight.domain.value_objects.reader_result import ReaderResult
 

@@ -329,7 +329,17 @@ OVERSIZED_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
     'composition/container.py::build_async_engine': {
         'reason': 'Async engine construction helper for composition wiring.',
         'owner': 'composition',
-        'removal_condition': 'Fold into build_session once engine reuse is standardized.',
+        'removal_condition': 'Extract engine construction into a smaller helper module.',
+    },
+    'application/ingest_document/metric_normalizer.py::normalize': {
+        'reason': 'Orchestrates extraction, validation, and construction of Metric entities.',
+        'owner': 'application',
+        'removal_condition': 'Split into separate pipeline stages if reused independently.',
+    },
+    'application/ingest_document/_metric_evidence_extraction.py::extract_evidence_metrics': {
+        'reason': 'Single-pass classification of mixed input into entities and candidates.',
+        'owner': 'application',
+        'removal_condition': 'Extract candidate classification into a separate helper if reused.',
     },
     'application/ingest_document/ingestion_pipeline.py::run_pipeline': {
         'reason': 'Pipeline orchestrator derives a terminal status from per-step outcomes.',

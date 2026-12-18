@@ -231,6 +231,9 @@ ingestion:
   llm_context_categories: []
   required_metadata: [company, period, category, currency, units, page, table_id]
 
+metric_normalization:
+  enabled: true
+
 documents:
   reader: pdfplumber
   scan_reader: tesseract

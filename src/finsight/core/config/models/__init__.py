@@ -37,6 +37,7 @@ from .lambda_config import LambdaConfig
 from .llm_config import LlmConfig
 from .log_format import LogFormat
 from .metering_config import MeteringConfig
+from .metric_normalization_config import MetricNormalizationConfig
 from .model_config import ModelConfig
 from .models_answer_config import ModelsAnswerConfig
 from .models_config import ModelsConfig
@@ -118,6 +119,7 @@ __all__ = [
     'LlmConfig',
     'LogFormat',
     'MeteringConfig',
+    'MetricNormalizationConfig',
     'ModelConfig',
     'ModelsAnswerConfig',
     'ModelsConfig',

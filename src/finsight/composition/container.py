@@ -3238,6 +3238,8 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
             vector_store=vector_store,
             vector_write=vector_write,
             metric_repository=metric_repository,
+            kpi_repository=kpi_repository,
+            kpi_computation_service=kpi_computation_service,
             reader=reader,
             page_router=page_router,
             embedding=embedding,

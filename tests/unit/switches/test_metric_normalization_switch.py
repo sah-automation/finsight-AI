@@ -5,8 +5,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from finsight.application.ingest_document.normalize_metrics_step import NormalizeMetricsStep
 
+from finsight.application.ingest_document.normalize_metrics_step import NormalizeMetricsStep
 from finsight.core.config.models import MetricNormalizationConfig
 from finsight.domain.value_objects.reader_result import ReaderResult
 

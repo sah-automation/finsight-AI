@@ -1967,7 +1967,16 @@ class PipelineStepWorker:
                             break
                         except TypeError:
                             continue
-            # persist metrics
+            # normalize extracted figures into KPI-ready Metrics, then persist
+            metrics = self._normalize_metrics(
+                company_id=company_id,
+                version_id=version_id,
+                document_id=document_id,
+                metrics=metrics,
+                reader_result=reader_result,
+                version=version,
+            )
+            reader_data['metrics'] = metrics
             await self._persist_metrics(company_id, version_id, metrics)
             # materialise KPI rows in the same transaction as metrics/stamp
             kpi_result = await self._materialise_kpis(
@@ -2404,6 +2413,37 @@ class PipelineStepWorker:
         )
         return int(changed or 0)
 
+    def _normalize_metrics(
+        self,
+        *,
+        company_id: Any,
+        version_id: Any,
+        document_id: Any,
+        metrics: list[Any],
+        reader_result: Any = None,
+        version: Any = None,
+    ) -> list[Any]:
+        """Bridge extracted figures to canonical Metrics before persistence.
+
+        Normalization runs inside the save transaction so it cannot drift from
+        persistence or KPI materialization. A failure is intentionally not
+        swallowed: it aborts the save step (and rolls back the transaction).
+        """
+        from .normalize_metrics_step import NormalizeMetricsStep
+
+        step = NormalizeMetricsStep.from_config(self.config)
+        return step.run(
+            reader_result=reader_result,
+            company_id=str(company_id),
+            document_id=str(document_id) if document_id is not None else None,
+            version_id=str(version_id) if version_id is not None else None,
+            period=_get(version, 'period', 'reporting_period', default=None),
+            currency=_get(version, 'currency', default=None),
+            units=_get(version, 'units', default=None),
+            category=_get(version, 'category', 'document_category', default=None),
+            metrics=metrics,
+        )
+
     async def _persist_metrics(
         self, company_id: Any, version_id: Any, metrics: list[dict[str, Any]]
     ) -> bool:
@@ -2443,13 +2483,14 @@ class PipelineStepWorker:
                     lambda m=method: m(company_id=company_id, metrics=metrics),
                 ]
                 for attempt in attempts:
+                    # Only a signature mismatch is retried with the next call shape.
+                    # Any other failure (e.g. a repository write error) propagates
+                    # and fails the save step rather than being silently swallowed.
                     try:
                         await _awaitv(attempt())  # type: ignore[no-untyped-call]
                         persisted = True
                         break
                     except TypeError:
-                        continue
-                    except Exception:
                         continue
                 if persisted:
                     break
