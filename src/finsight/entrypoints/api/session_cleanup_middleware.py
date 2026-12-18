@@ -2,29 +2,22 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
-
-from starlette.middleware.base import BaseHTTPMiddleware
-
-if TYPE_CHECKING:
-    from starlette.requests import Request
-    from starlette.responses import Response
+from typing import Any
 
 
-class SessionCleanupMiddleware(BaseHTTPMiddleware):
+class SessionCleanupMiddleware:
     """Remove the current task's DB session after the downstream app returns."""
 
     def __init__(self, app: Any, session: Any) -> None:
         """Wrap the downstream ASGI app and the scoped session to release."""
-        super().__init__(app)
+        self.app = app
         self.session = session
 
-    async def dispatch(self, request: Request, call_next: Any) -> Response:
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         """Run the downstream app, then remove the task's session."""
         try:
-            response = await call_next(request)
+            await self.app(scope, receive, send)
         finally:
             remove = getattr(self.session, 'remove', None)
             if remove is not None:
                 await remove()
-        return cast('Response', response)
