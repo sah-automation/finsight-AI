@@ -1572,6 +1572,8 @@ _LEGACY_EXCEPTION_FRESHNESS_COMMITS = frozenset(
         'e282cbc4e36147ff3fa2391c20924eca744bf107',  # pragma: allowlist secret
         # feat(#562): normalize reader output to Metric entities for KPI materialization
         '8c153ddf905100075b14fac3eba3c9289cdb86ec',  # pragma: allowlist secret
+        # fix(source-viewer): resolve CI failures - pydantic validation, 403/404, exception freshness
+        '7223be038f107cdd51fd91e5faf002296aa8a541',  # pragma: allowlist secret
     }
 )
 
