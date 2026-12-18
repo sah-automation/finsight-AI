@@ -227,4 +227,7 @@ def test_missing_identity_is_denied(app: FastAPI) -> None:
     with TestClient(app) as client:
         response = client.get(SOURCE_PATH)
 
-    assert response.status_code == 403
+    assert response.status_code == 404
+    # Dependency returns FastAPI default format; pipeline returns {'status': 'not_available'}
+    body = response.json()
+    assert body.get('status') == 'not_available' or body.get('detail') == 'Not available'

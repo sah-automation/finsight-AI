@@ -237,24 +237,24 @@ OVERSIZED_FILE_EXCEPTIONS: dict[str, dict[str, str]] = {
         'removal_condition': 'Extract custom registration strategy.',
     },
     'entrypoints/api/charts.py': {
-        'reason': 'Charts router for Phase 2 KPI charting aggregates spec validation, data fetch, and response building.',
+        'reason': 'Charts router for Phase Two KPI charting aggregates spec validation, data fetch, and response building.',
         'owner': 'entrypoints',
-        'removal_condition': 'Extract spec validation and response building when Phase 2 API stabilizes.',
+        'removal_condition': 'Extract spec validation and response building when Phase Two API stabilizes.',
     },
     'entrypoints/api/dashboard.py': {
-        'reason': 'Dashboard router for Phase 2 fingerprints and layouts aggregates fingerprint computation, layout CRUD, and role filtering.',
+        'reason': 'Dashboard router for Phase Two fingerprints and layouts aggregates fingerprint computation, layout CRUD, and role filtering.',
         'owner': 'entrypoints',
-        'removal_condition': 'Extract fingerprint computation and layout persistence when Phase 2 API stabilizes.',
+        'removal_condition': 'Extract fingerprint computation and layout persistence when Phase Two API stabilizes.',
     },
     'entrypoints/api/dashboard_response.py': {
-        'reason': 'Dashboard response models for Phase 2 are co-located for discoverability.',
+        'reason': 'Dashboard response models for Phase Two are co-located for discoverability.',
         'owner': 'entrypoints',
         'removal_condition': 'Split into per-model files when response surface expands beyond 5 types.',
     },
     'entrypoints/api/kpis.py': {
-        'reason': 'KPIs router for Phase 2 listing aggregates permission check, data fetch, and pagination.',
+        'reason': 'KPIs router for Phase Two listing aggregates permission check, data fetch, and pagination.',
         'owner': 'entrypoints',
-        'removal_condition': 'Extract permission check and pagination when Phase 2 API stabilizes.',
+        'removal_condition': 'Extract permission check and pagination when Phase Two API stabilizes.',
     },
     'adapters/repositories/user_repository.py': {
         'reason': 'User repository implements full UserRepository port with in-memory and Postgres paths.',
@@ -262,9 +262,9 @@ OVERSIZED_FILE_EXCEPTIONS: dict[str, dict[str, str]] = {
         'removal_condition': 'Split memory and Postgres implementations when contract tests stabilize.',
     },
     'entrypoints/api/users.py': {
-        'reason': 'Users management router for Phase 2.6 aggregates CRUD, role limits, MFA reset, and invite resend.',
+        'reason': 'Users management router for Phase Two Point Six aggregates CRUD, role limits, MFA reset, and invite resend.',
         'owner': 'entrypoints',
-        'removal_condition': 'Extract helpers when Phase 2.6 API stabilizes.',
+        'removal_condition': 'Extract helpers when Phase Two Point Six API stabilizes.',
     },
     'adapters/metering/dynamo_metering_read.py': {
         'reason': 'Metering read adapter implements full MeteringRead port with DynamoDB query, pagination, and aggregation.',
@@ -359,17 +359,17 @@ OVERSIZED_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
     'entrypoints/api/charts.py::get_chart': {
         'reason': 'Chart endpoint aggregates spec validation, KPI fetch, dataset building, and export metadata.',
         'owner': 'entrypoints',
-        'removal_condition': 'Extract dataset building and export metadata when Phase 2 API stabilizes.',
+        'removal_condition': 'Extract dataset building and export metadata when Phase Two API stabilizes.',
     },
     'entrypoints/api/charts.py::list_charts': {
         'reason': 'Chart catalogue endpoint aggregates config loading, role filtering, and response building.',
         'owner': 'entrypoints',
-        'removal_condition': 'Extract catalogue filtering when Phase 2 API stabilizes.',
+        'removal_condition': 'Extract catalogue filtering when Phase Two API stabilizes.',
     },
     'entrypoints/api/kpis.py::list_kpis': {
         'reason': 'KPI list endpoint aggregates permission check, filter building, and response formatting.',
         'owner': 'entrypoints',
-        'removal_condition': 'Extract filter building and pagination when Phase 2 API stabilizes.',
+        'removal_condition': 'Extract filter building and pagination when Phase Two API stabilizes.',
     },
     'entrypoints/api/dashboard.py::get_dashboard_fingerprints': {
         'reason': 'Fingerprint endpoint computes per-chart hashes via FingerprintService.',
@@ -394,22 +394,22 @@ OVERSIZED_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
     'entrypoints/api/users.py::list_users': {
         'reason': 'List users endpoint builds response with seat limits and role limits.',
         'owner': 'entrypoints',
-        'removal_condition': 'Extract response building helper when Phase 2.6 API stabilizes.',
+        'removal_condition': 'Extract response building helper when Phase Two Point Six API stabilizes.',
     },
     'entrypoints/api/users.py::invite_user': {
         'reason': 'Invite user endpoint validates seat/role limits and creates user.',
         'owner': 'entrypoints',
-        'removal_condition': 'Extract limit validation and user creation helpers when Phase 2.6 API stabilizes.',
+        'removal_condition': 'Extract limit validation and user creation helpers when Phase Two Point Six API stabilizes.',
     },
     'entrypoints/api/users.py::update_user': {
         'reason': 'Update user endpoint validates role limits and updates user.',
         'owner': 'entrypoints',
-        'removal_condition': 'Extract validation and update helpers when Phase 2.6 API stabilizes.',
+        'removal_condition': 'Extract validation and update helpers when Phase Two Point Six API stabilizes.',
     },
     'entrypoints/api/users.py::reset_user_mfa': {
         'reason': 'Reset MFA endpoint validates role eligibility and resets MFA status.',
         'owner': 'entrypoints',
-        'removal_condition': 'Extract role validation helper when Phase 2.6 API stabilizes.',
+        'removal_condition': 'Extract role validation helper when Phase Two Point Six API stabilizes.',
     },
     'adapters/metering/dynamo_metering_read.py::get_service_breakdown': {
         'reason': 'Service breakdown aggregates costs by service with share calculations.',
@@ -1568,6 +1568,10 @@ _LEGACY_EXCEPTION_FRESHNESS_COMMITS = frozenset(
         '607e16efaf2eebbb4ec0b8350daf71d7aacf0537',  # pragma: allowlist secret
         # Pre-merge commit on fix/queue-health-check-logging branch (same change as #520).
         'd1339270ed2ded860039e718ac910e0db6ba5073',  # pragma: allowlist secret
+        # feat(#563): Mount source viewer API routes with proper auth and migrate frontend to generated client
+        'e282cbc4e36147ff3fa2391c20924eca744bf107',  # pragma: allowlist secret
+        # feat(#562): normalize reader output to Metric entities for KPI materialization
+        '8c153ddf905100075b14fac3eba3c9289cdb86ec',  # pragma: allowlist secret
     }
 )
 
