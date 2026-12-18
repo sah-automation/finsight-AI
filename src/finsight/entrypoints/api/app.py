@@ -92,6 +92,9 @@ def _apply_switch_values(config: Any) -> None:
         values['structured_blocks_enabled'] = bool(
             getattr(question_flow, 'structured_blocks_enabled', False)
         )
+    metric_norm = getattr(config, 'metric_normalization', None)
+    if metric_norm is not None:
+        values['metric_normalization_enabled'] = bool(getattr(metric_norm, 'enabled', True))
     set_switch_values(values)
     logging.getLogger(__name__).info('Active switch values: %s', values, extra={'switches': values})
 
