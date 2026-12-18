@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { AnswerBlockRenderer } from '@/components/ui/answer-block-renderer';
 import { SourceViewerContent } from '@/components/ui/source-viewer-content';
 import type { CurrentUser } from '@/lib/auth/current-user';
 import { messages } from '@/lib/messages';
@@ -9,7 +10,9 @@ import { messages } from '@/lib/messages';
 import {
   fetchSourceViewer,
   streamAskQuestion,
+  type AnswerTableBlock,
   type AskEvent,
+  type ChartPayload,
   type SourceViewerCitation,
   type SourceViewerResponse,
 } from '@/lib/api/events';
@@ -135,6 +138,8 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
   const [state, setState] = useState<'answer' | 'empty' | 'stream' | 'insufficient'>('empty');
   const [question, setQuestion] = useState('');
   const [sentences, setSentences] = useState<string[]>([]);
+  const [tableBlocks, setTableBlocks] = useState<AnswerTableBlock[]>([]);
+  const [chartBlocks, setChartBlocks] = useState<ChartPayload[]>([]);
   const [citations, setCitations] = useState<CitationChip[]>([]);
   const [related, setRelated] = useState<string[]>([]);
   const [workingStatus, setWorkingStatus] = useState<string>('');
@@ -293,6 +298,8 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
       setSourcePanel({ open: false, src: null });
       setSourceData(null);
       setRelated([]);
+      setTableBlocks([]);
+      setChartBlocks([]);
       setErrorNotice(null);
       setWorkingStatus(messages.working.search);
       setStopped(false);
@@ -323,6 +330,19 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
               }
               setWorkingStatus('');
               clearTimers();
+              return;
+            }
+            if (event.type === 'block:table') {
+              setTableBlocks((prev) => [...prev, event.block]);
+              return;
+            }
+            if (event.type === 'block:chart') {
+              setChartBlocks((prev) => [...prev, event.block]);
+              return;
+            }
+            if (event.type === 'block:text') {
+              // The same text is streamed as a legacy `delta`; ignore here to
+              // avoid rendering it twice.
               return;
             }
             if (event.type === 'citation') {
@@ -580,6 +600,9 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
                       </button>
                     </div>
                   </div>
+                )}
+                {(tableBlocks.length > 0 || chartBlocks.length > 0) && (
+                  <AnswerBlockRenderer tableBlocks={tableBlocks} chartBlocks={chartBlocks} />
                 )}
                 {sentences.length > 0 && (
                   <div className="ans flex flex-col gap-3 text-base leading-6">

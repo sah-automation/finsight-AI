@@ -42,6 +42,41 @@ describe('parseSseFrame', () => {
     });
   });
 
+  it('maps structured block events to typed shapes', () => {
+    expect(parseSseFrame('event: block:text\ndata: {"text":"Revenue is up."}')).toEqual({
+      type: 'block:text',
+      text: 'Revenue is up.',
+      citations: [],
+    });
+    expect(
+      parseSseFrame(
+        'event: block:table\ndata: {"block_type":"table","title":"Revenue","headers":["Period"],"rows":[["FY25"]]}',
+      ),
+    ).toMatchObject({
+      type: 'block:table',
+      block: { block_type: 'table', title: 'Revenue' },
+    });
+    expect(
+      parseSseFrame(
+        'event: block:chart\ndata: {"block_type":"chart","chart_id":"revenue_trend","series":[]}',
+      ),
+    ).toMatchObject({
+      type: 'block:chart',
+      block: { chart_id: 'revenue_trend' },
+    });
+  });
+
+  it('includes blocks_summary on complete when present', () => {
+    expect(
+      parseSseFrame(
+        'event: complete\ndata: {"done":true,"blocks_summary":{"count":2,"types":["table","chart"]}}',
+      ),
+    ).toMatchObject({
+      type: 'complete',
+      blocks_summary: { count: 2, types: ['table', 'chart'] },
+    });
+  });
+
   it('maps backend error classes to approved client codes', () => {
     expect(parseSseFrame('event: error\ndata: {"code":"BusyError","message":"raw"}')).toEqual({
       type: 'error',

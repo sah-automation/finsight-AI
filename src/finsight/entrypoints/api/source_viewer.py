@@ -31,14 +31,29 @@ import contextlib
 import inspect
 from typing import Any, TYPE_CHECKING
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import JSONResponse
-
-from .action_permission import AuthenticatedPrincipal
-from finsight.application.source_viewer import SourceViewerResult
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 if TYPE_CHECKING:
-    from .api_principal import ApiPrincipal
+    from collections.abc import Mapping
+from fastapi.responses import JSONResponse
+
+from .action_permission import (
+    ActionPermission,
+    AuthenticatedPrincipal,
+    _scope_from_request,
+    _normalize_role,
+    _text,
+)
+from ._permissions import (
+    _get_role_entry,
+    _load_permissions_config,
+    _extract_role_actions_and_categories,
+)
+from .correlation_identity import extract_identity, extract_access_scope
+from .effective_identity import resolve_effective_role
+from finsight.application.source_viewer import SourceViewerResult
+
+from .api_principal import ApiPrincipal
 from finsight.core.errors import AuthorizationError, ValidationError
 from finsight.core.types import Role
 
@@ -46,6 +61,55 @@ from finsight.composition.providers import get_source_viewer_use_case
 from finsight.entrypoints.api.documents import _Response
 
 router = APIRouter(prefix='/documents', tags=['source_viewer'])
+
+
+async def _source_view_permission(request: Request) -> ApiPrincipal:
+    """FastAPI dependency for source viewer that validates identity and
+    builds the principal for the pipeline's AuthorizeStep.
+    Returns 404 (not 403) on failure to avoid leaking the existence of cited sources.
+    """
+    company_raw, user_raw, role_raw = extract_identity(request)
+    company_id = _text(company_raw)
+    role_id = _normalize_role(role_raw)
+    if company_id is None or role_id is None:
+        raise HTTPException(status_code=404, detail='Not available')
+    role_id = await resolve_effective_role(_text(user_raw), role_id) or role_id
+
+    entry = _get_role_entry(role_id, _load_permissions_config())
+    role_actions_raw, categories_raw = _extract_role_actions_and_categories(entry)
+    role_actions = tuple(str(action) for action in role_actions_raw)
+
+    category_permissions = {
+        str(category): tuple(str(action) for action in actions)
+        for category, actions in categories_raw.items()
+    }
+    scope = _resolve_source_view_scope(request, category_permissions)
+    return ApiPrincipal(
+        company_id=company_id,
+        user_id=_text(user_raw),
+        role_id=role_id,
+        access_scope=scope,
+        role_actions=role_actions,
+        category_permissions=category_permissions,
+    )
+
+
+def _resolve_source_view_scope(
+    request: Request,
+    category_permissions: Mapping[str, tuple[str, ...]],
+) -> tuple[str, ...]:
+    readable = tuple(
+        category for category, actions in category_permissions.items() if 'read' in actions
+    )
+    declared = _scope_from_request(request)
+    if declared is None:
+        declared = extract_access_scope(request)
+    if declared is None:
+        return readable
+    return tuple(category for category in readable if category in set(declared))
+
+
+source_view_dependency = _source_view_permission
 
 
 _CONTEXT_KEYS = (
@@ -773,13 +837,17 @@ def _source_viewer_context(principal: ApiPrincipal) -> dict[str, Any]:
 async def get_source_viewer(
     document_id: str,
     citation_id: str,
-    principal: ApiPrincipal = Depends(AuthenticatedPrincipal()),
+    principal: ApiPrincipal = Depends(source_view_dependency),
 ) -> Any:
     """Return the cited source content for a document version.
 
     Enforces company scope and the role's access_scope on the document
     category through the source-viewer pipeline. Unavailable or unauthorized
     citations collapse to a single non-leaking ``not_available`` response.
+
+    Requires ``kpi_view`` role action (for KPI-backed sources); document
+    content access is further filtered by the pipeline's AuthorizeStep
+    against the cited document's category and the role's access_scope.
     """
     return await http_source(
         document_id,
@@ -802,6 +870,9 @@ async def get_source_viewer_original(
     Only available when the API grants ``view_original`` for the cited
     document's category (``original_available``); otherwise the same
     non-leaking ``not_available`` screen is returned.
+
+    The ``view_original`` category action is enforced by the pipeline's
+    AuthorizeStep against the cited document's category.
     """
     return await http_original(
         document_id,

@@ -1,4 +1,5 @@
-import { API_BASE_PATH } from '@/lib/api/client';
+import { api, API_BASE_PATH } from '@/lib/api/client';
+import type { paths } from '@/generated/api';
 
 export interface SourceViewerHighlight {
   start_char?: number;
@@ -98,6 +99,71 @@ export interface AskInsufficientDataEvent {
   reason: string;
 }
 
+export interface AnswerTextBlock {
+  block_type: 'text';
+  text: string;
+  citations?: Record<string, unknown>[];
+}
+
+export interface AnswerTableBlock {
+  block_type: 'table';
+  title: string;
+  headers: string[];
+  rows: string[][];
+  units?: string | null;
+  currency?: string | null;
+  period?: string | null;
+  highlighted_row?: number | null;
+  citations?: Record<string, unknown>[];
+  source_table_id?: string | null;
+}
+
+export interface ChartPayload {
+  chart_id: string;
+  spec: {
+    chart_id?: string;
+    chart_type?: string;
+    kpi_codes?: string[];
+    [key: string]: unknown;
+  };
+  series: Array<{
+    label?: string;
+    data?: Array<number | null>;
+    points?: Array<{
+      value?: number | null;
+      period?: string;
+      computation_status?: string;
+      [key: string]: unknown;
+    }>;
+    [key: string]: unknown;
+  }>;
+  variance_rows?: Array<Record<string, unknown>>;
+  export_metadata?: Record<string, unknown> | null;
+  citations?: Record<string, unknown>[];
+}
+
+export interface AnswerChartBlock extends ChartPayload {
+  block_type: 'chart';
+}
+
+export type AnswerBlock = AnswerTextBlock | AnswerTableBlock | AnswerChartBlock;
+
+export interface AskTextBlockEvent {
+  type: 'block:text';
+  text: string;
+  citations?: Record<string, unknown>[];
+}
+
+export interface AskTableBlockEvent {
+  type: 'block:table';
+  block: AnswerTableBlock;
+}
+
+export interface AskChartBlockEvent {
+  type: 'block:chart';
+  block: AnswerChartBlock;
+}
+
 export interface AskCompleteEvent {
   type: 'complete';
   threadId?: string;
@@ -106,6 +172,10 @@ export interface AskCompleteEvent {
   insufficientData?: boolean;
   relatedQuestions?: string[];
   related?: string[];
+  blocks_summary?: {
+    count: number;
+    types: string[];
+  };
 }
 
 export type AskErrorCode =
@@ -123,6 +193,9 @@ export type AskEvent =
   | AskStatusEvent
   | AskDeltaEvent
   | AskCitationEvent
+  | AskTextBlockEvent
+  | AskTableBlockEvent
+  | AskChartBlockEvent
   | AskInsufficientDataEvent
   | AskCompleteEvent
   | AskErrorEvent;
@@ -193,12 +266,42 @@ function normalizeEvent(name: string, data: unknown): AskEvent | null {
       const citation = isRecord(record.citation) ? record.citation : record;
       return Object.keys(citation).length > 0 ? { type: 'citation', citation } : null;
     }
+    case 'block:text': {
+      const value = text(record, 'text');
+      return value
+        ? {
+            type: 'block:text',
+            text: value,
+            citations: Array.isArray(record.citations)
+              ? (record.citations as Record<string, unknown>[])
+              : [],
+          }
+        : null;
+    }
+    case 'block:table': {
+      if (record.block_type !== 'table') return null;
+      return { type: 'block:table', block: record as unknown as AnswerTableBlock };
+    }
+    case 'block:chart': {
+      if (record.block_type !== 'chart') return null;
+      return { type: 'block:chart', block: record as unknown as AnswerChartBlock };
+    }
     case 'insufficient_data':
       return {
         type: 'insufficient_data',
         reason: text(record, 'reason', 'message') ?? '',
       };
-    case 'complete':
+    case 'complete': {
+      const summary = record.blocks_summary;
+      const blocksSummary =
+        isRecord(summary) &&
+        typeof summary.count === 'number' &&
+        Array.isArray(summary.types)
+          ? {
+              count: summary.count,
+              types: summary.types.filter((item): item is string => typeof item === 'string'),
+            }
+          : undefined;
       return {
         type: 'complete',
         threadId: text(record, 'thread_id', 'threadId'),
@@ -215,7 +318,9 @@ function normalizeEvent(name: string, data: unknown): AskEvent | null {
           Array.isArray(record.related)
             ? record.related.filter((item): item is string => typeof item === 'string')
             : undefined,
+        ...(blocksSummary ? { blocks_summary: blocksSummary } : {}),
       };
+    }
     case 'error':
       return { type: 'error', code: errorCode(record.code) };
     case 'busy':
@@ -324,6 +429,14 @@ export interface AskStreamOptions {
   onEvent: (event: AskEvent) => void;
 }
 
+// Type for the ask request body from generated types
+type AskQuestionRequest = NonNullable<paths['/ask']['post']['requestBody']>['content']['application/json'];
+
+/**
+ * Stream a question to the /ask endpoint using SSE.
+ * Uses fetch directly for SSE streaming since openapi-fetch doesn't support streaming responses.
+ * The request body is typed from the generated OpenAPI schema.
+ */
 export async function streamAskQuestion(
   input: AskQuestionInput,
   options: AskStreamOptions,
@@ -346,7 +459,7 @@ export async function streamAskQuestion(
         const scope = input.accessScope ?? input.allowedCategories ?? null;
         return scope !== undefined && scope !== null ? { access_scope: scope } : {};
       })(),
-    }),
+    } satisfies AskQuestionRequest),
     signal: options.signal,
   });
 
@@ -363,18 +476,56 @@ export async function streamAskQuestion(
 
 const CITATION_UNAVAILABLE_STATUSES = new Set([403, 404, 410]);
 
+/**
+ * Fetch source viewer content using the generated API client.
+ * Returns typed response from the OpenAPI schema.
+ * Supports optional fetchImpl for testing (uses direct fetch when provided).
+ */
 export async function fetchSourceViewer(
   citation: SourceViewerCitation,
   options?: { signal?: AbortSignal; fetchImpl?: typeof fetch },
 ): Promise<SourceViewerResponse> {
-  const fetchImpl = options?.fetchImpl ?? fetch;
-  const response = await fetchImpl(
-    `${API_BASE_PATH}/documents/${encodeURIComponent(citation.document_id)}/citations/${encodeURIComponent(citation.citation_id)}/source`,
+  // If fetchImpl is provided (for testing), use direct fetch
+  if (options?.fetchImpl) {
+    const fetchImpl = options.fetchImpl;
+    const response = await fetchImpl(
+      `${API_BASE_PATH}/documents/${encodeURIComponent(citation.document_id)}/citations/${encodeURIComponent(citation.citation_id)}/source`,
+      {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+        signal: options?.signal,
+      },
+    );
+
+    if (response.status === 401) {
+      throw new ApiSessionExpiredError();
+    }
+    if (!response.ok) {
+      if (CITATION_UNAVAILABLE_STATUSES.has(response.status)) {
+        return { status: 'not_available' } as SourceViewerResponse;
+      }
+      const errorBody = await response.json().catch(() => ({}));
+      if (errorBody?.status === 'not_available') {
+        return { status: 'not_available' } as SourceViewerResponse;
+      }
+      throw new ApiUnavailableError();
+    }
+
+    return response.json() as Promise<SourceViewerResponse>;
+  }
+
+  // Otherwise use the generated API client
+  const { data, error, response } = await api.GET(
+    '/documents/{document_id}/citations/{citation_id}/source',
     {
-      method: 'GET',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
+      params: {
+        path: {
+          document_id: citation.document_id,
+          citation_id: citation.citation_id,
+        },
+      },
       signal: options?.signal,
     },
   );
@@ -382,34 +533,64 @@ export async function fetchSourceViewer(
   if (response.status === 401) {
     throw new ApiSessionExpiredError();
   }
-  if (!response.ok) {
+  if (error || !response.ok) {
     // Cross-company, unauthorized, and unavailable citations must never expose
     // another company's content; surface them as not available instead.
     if (CITATION_UNAVAILABLE_STATUSES.has(response.status)) {
       return { status: 'not_available' } as SourceViewerResponse;
     }
-    const errorBody = await response.json().catch(() => ({}));
-    if (errorBody?.status === 'not_available') {
+    if (error && typeof error === 'object' && 'status' in error && error.status === 'not_available') {
       return { status: 'not_available' } as SourceViewerResponse;
     }
     throw new ApiUnavailableError();
   }
 
-  return response.json() as Promise<SourceViewerResponse>;
+  return data as SourceViewerResponse;
 }
 
+/**
+ * Fetch original document link using the generated API client.
+ * Returns typed response from the OpenAPI schema.
+ * Supports optional fetchImpl for testing (uses direct fetch when provided).
+ */
 export async function fetchOriginalDocument(
   citation: SourceViewerCitation,
   options?: { signal?: AbortSignal; fetchImpl?: typeof fetch },
 ): Promise<SourceViewerOriginalResponse> {
-  const fetchImpl = options?.fetchImpl ?? fetch;
-  const response = await fetchImpl(
-    `${API_BASE_PATH}/documents/${encodeURIComponent(citation.document_id)}/citations/${encodeURIComponent(citation.citation_id)}/source/original`,
+  // If fetchImpl is provided (for testing), use direct fetch
+  if (options?.fetchImpl) {
+    const fetchImpl = options.fetchImpl;
+    const response = await fetchImpl(
+      `${API_BASE_PATH}/documents/${encodeURIComponent(citation.document_id)}/citations/${encodeURIComponent(citation.citation_id)}/source/original`,
+      {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+        signal: options?.signal,
+      },
+    );
+
+    if (response.status === 401) {
+      throw new ApiSessionExpiredError();
+    }
+    if (!response.ok) {
+      throw new ApiUnavailableError();
+    }
+
+    return response.json() as Promise<SourceViewerOriginalResponse>;
+  }
+
+  // Otherwise use the generated API client
+  const { data, error, response } = await api.GET(
+    '/documents/{document_id}/citations/{citation_id}/source/original',
     {
-      method: 'GET',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
+      params: {
+        path: {
+          document_id: citation.document_id,
+          citation_id: citation.citation_id,
+        },
+      },
       signal: options?.signal,
     },
   );
@@ -417,11 +598,11 @@ export async function fetchOriginalDocument(
   if (response.status === 401) {
     throw new ApiSessionExpiredError();
   }
-  if (!response.ok) {
+  if (error || !response.ok) {
     throw new ApiUnavailableError();
   }
 
-  return response.json() as Promise<SourceViewerOriginalResponse>;
+  return data as SourceViewerOriginalResponse;
 }
 
 export async function reportWrongSource(

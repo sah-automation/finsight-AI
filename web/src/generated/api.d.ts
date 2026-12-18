@@ -612,6 +612,10 @@ export interface paths {
          *     Enforces company scope and the role's access_scope on the document
          *     category through the source-viewer pipeline. Unavailable or unauthorized
          *     citations collapse to a single non-leaking ``not_available`` response.
+         *
+         *     Requires ``kpi_view`` role action (for KPI-backed sources); document
+         *     content access is further filtered by the pipeline's AuthorizeStep
+         *     against the cited document's category and the role's access_scope.
          */
         get: operations["get_source_viewer"];
         put?: never;
@@ -636,6 +640,9 @@ export interface paths {
          *     Only available when the API grants ``view_original`` for the cited
          *     document's category (``original_available``); otherwise the same
          *     non-leaking ``not_available`` screen is returned.
+         *
+         *     The ``view_original`` category action is enforced by the pipeline's
+         *     AuthorizeStep against the cited document's category.
          */
         get: operations["get_source_viewer_original"];
         put?: never;

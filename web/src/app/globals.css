@@ -2046,6 +2046,89 @@ svg.i {
 
 /* Settings responsive overrides — prototype parity. Placed last so they win
    the cascade over the base .sub/.body/.two/.bar rules defined earlier. */
+/* Structured answer blocks (issue #561) */
+.answer-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  margin: var(--s4) 0;
+}
+.answer-block {
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+  background: var(--bg-surface);
+  padding: var(--s4);
+}
+.answer-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-bottom: var(--s3);
+}
+.answer-block-header h3 {
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.badge-calculated {
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  padding: 0.15rem 0.5rem;
+}
+.answer-block-meta {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  margin-bottom: var(--s2);
+}
+.answer-table-scroll {
+  overflow-x: auto;
+}
+.answer-block table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.answer-block th,
+.answer-block td {
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+}
+.answer-block tr[data-highlighted='true'] td {
+  background: var(--bg-subtle);
+  font-weight: 600;
+}
+.answer-chart-toggle {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+.answer-chart-toggle button {
+  border: 1px solid var(--border-strong);
+  border-radius: 0.4rem;
+  padding: 0.15rem 0.5rem;
+}
+.answer-chart-toggle button[aria-pressed='true'] {
+  background: var(--bg-subtle);
+}
+.answer-chart-series {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.answer-chart-series-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.answer-chart-point {
+  display: inline-block;
+  min-width: 4rem;
+  text-align: right;
+}
+
 @media (max-width: 900px) {
   .bar {
     padding: var(--s3) var(--s4);

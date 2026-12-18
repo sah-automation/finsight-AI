@@ -325,3 +325,58 @@ Live feedback: a deactivated user could still sign in, and a role change did not
 3. Panel children no longer get a forced 480px minimum width
    (`web/src/app/globals.css`), which previously caused overflow at the
    901-1180px floating-panel width and with long source tables.
+
+---
+
+## KPI Ingestion Gap Fix (issue #562)
+
+The Phase 2 KPI backend was not being populated because the ingestion pipeline
+did not normalize extracted figures into `Metric` entities before persistence.
+This fix inserts a normalization step between table extraction and metric
+persistence, ensuring KPI materialization runs in the same transaction.
+
+**Changes:**
+- New config switch `metric_normalization.enabled` (defaults to `true`) in
+  `config/schema.yaml`, `config/test.yaml`, `config/prod.yaml`
+- New step `NormalizeMetricsStep` (`normalize_metrics_step.py`) with
+  `from_config()` constructor
+- New normalizer `MetricNormalizer` (`metric_normalizer.py`) with helper
+  modules: `_metric_fields.py`, `_metric_table_extraction.py`,
+  `_metric_text_extraction.py`, `_metric_evidence_extraction.py`
+- Integration into `PipelineStepWorker._step_save` — normalization runs before
+  `_persist_metrics` and before `_materialise_kpis`, in the same transaction
+- `config/prod.yaml` now includes full `kpi:` section with all 10 codes,
+  estimation methods, and tolerances
+- Switch coverage tests added (`test_metric_normalization_switch.py`)
+- Unit tests for normalization seam (`test_normalize_metrics_step.py`)
+- Save-step tests updated to verify KPI materialization (`test_save_step.py`)
+
+**As-built pipeline order remains:** `read -> delta -> chunk -> embed -> save -> cascade`
+with metric extraction in read and persistence/KPI materialization in save.
+The new normalization runs inside the save transaction.
+
+---
+
+## Structured answer blocks (issue #561)
+
+`/ask` can return pre-computed `TextBlock`, `TableBlock`, and `ChartBlock`
+entities alongside the legacy streaming text. All structured data is prepared
+by the backend before generation; the model writes only explanatory text.
+
+**Config switch:** `question_flow.structured_blocks_enabled` (default `false`)
+in `config/schema.yaml` and `config/test.yaml`. Both paths are implemented and
+tested (`tests/unit/switches/test_structured_blocks_switch.py`). With the switch
+off, the legacy text-only path is used; no structured ports are constructed.
+
+- **Owner:** Ask/Answer team.
+- **Rollback:** set `question_flow.structured_blocks_enabled: false` and deploy.
+  The legacy text path remains the default and is unaffected.
+- **Release sequence:** ship code with the switch off, then enable it in a
+  separate release after golden-set verification (per the Config Switch Guide,
+  section 7).
+- **Visibility:** the switch value is included in startup switch logging and
+  trace tags via `_apply_switch_values`.
+- **Ports:** `KpiPort`, `ChartPort`, `DocumentTablePort` are wired only when the
+  switch is on; adapters resolve all dependencies through the composition root.
+- **Cache:** structured answers use `format_version: 2`; a version mismatch is
+  a cache miss. Cached answers deserialize back into `Answer` entities.

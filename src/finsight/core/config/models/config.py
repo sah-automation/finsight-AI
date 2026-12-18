@@ -28,6 +28,7 @@ from .kpi_tolerance import (
 from .lambda_config import LambdaConfig
 from .llm_config import LlmConfig
 from .metering_config import MeteringConfig
+from .metric_normalization_config import MetricNormalizationConfig
 from .models_config import ModelsConfig
 from .notifications_config import NotificationsConfig
 from .observability_config import ObservabilityConfig
@@ -69,6 +70,7 @@ class Config(StrictBaseModel):
     observability: ObservabilityConfig
     security: SecurityConfig
     ingestion: IngestionConfig | None = None
+    metric_normalization: MetricNormalizationConfig | None = None
     documents: DocumentsConfig | None = None
     retrieval: RetrievalConfig | None = None
     question_flow: QuestionFlowConfig | None = None

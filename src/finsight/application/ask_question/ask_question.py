@@ -9,15 +9,19 @@ import uuid
 from typing import Any
 
 from finsight.application._step_span import run_traced_step
+from finsight.application.ask_question.structured_answer_builder import structure_answer
 from finsight.core.config import Config
 from finsight.core.errors import PolicyBlocked
 from finsight.core.logging import get_trace_id
 from finsight.core.types import CompanyId, DocumentCategory, Role, UserId
-from finsight.domain.entities.answer import Answer
+from finsight.domain.entities.answer import Answer, AnswerBlock
 from finsight.domain.entities.insufficient_data import InsufficientData as InsufficientDataResult
 from finsight.domain.ports.answer_cache import AnswerCache
+from finsight.domain.ports.chart_port import ChartPort
+from finsight.domain.ports.document_table_port import DocumentTablePort
 from finsight.domain.ports.embedding_provider import EmbeddingProvider
 from finsight.domain.ports.hybrid_search import HybridSearch
+from finsight.domain.ports.kpi_port import KpiPort
 from finsight.domain.ports.llm_gateway import LLMGateway
 from finsight.domain.ports.metric_repository import MetricRepository
 from finsight.domain.ports.reranker import Reranker
@@ -30,10 +34,11 @@ from finsight.domain.services.evidence_checker import EvidenceChecker
 from finsight.domain.services.input_gate import InputGate
 from finsight.domain.services.input_gate_result import InputGateResult
 from finsight.domain.services.model_router import ModelRouter
-from finsight.domain.services.output_gate import OutputGate
+from finsight.domain.services.output_gate import OutputGate, verify_blocks
 from finsight.domain.services.output_gate import extract_numbers as _extract_numbers
 from finsight.domain.value_objects.citation import Citation as _CitationVO
 
+from ._structured_prompt import STRUCTURED_SYSTEM_PROMPT, block_summaries, context_messages
 from .models import UnavailableResult
 
 _LOGGER = logging.getLogger(__name__)
@@ -69,11 +74,13 @@ class AskQuestion:
     __slots__ = (
         '_cache',
         '_calculator',
+        '_chart_port',
         '_citation_checker',
         '_config',
         '_embedding',
         '_evidence_checker',
         '_input_gate',
+        '_kpi_port',
         '_llm',
         '_metrics',
         '_model_router',
@@ -81,6 +88,7 @@ class AskQuestion:
         '_reranker',
         '_search',
         '_signing_key',
+        '_table_port',
         '_tracing',
         '_waiting',
         'parallel_steps',
@@ -100,6 +108,9 @@ class AskQuestion:
         tracing: TracingPort,
         signing_key: str,
         input_gate: InputGate | None = None,
+        kpi_port: KpiPort | None = None,
+        chart_port: ChartPort | None = None,
+        table_port: DocumentTablePort | None = None,
     ) -> None:
         if not signing_key:
             raise ValueError('signing_key must be configured')
@@ -113,6 +124,9 @@ class AskQuestion:
         self._waiting = waiting_line
         self._tracing = tracing
         self._signing_key = signing_key
+        self._kpi_port = kpi_port
+        self._chart_port = chart_port
+        self._table_port = table_port
 
         self._input_gate = input_gate or InputGate(config=config)
         self._evidence_checker = EvidenceChecker(config=config)
@@ -429,6 +443,33 @@ class AskQuestion:
                 question=question,
             )
 
+        # Build structured answer blocks if enabled
+        blocks: list[AnswerBlock] = []
+        question_flow = getattr(self._config, 'question_flow', None)
+        structured_enabled = bool(
+            getattr(question_flow, 'structured_blocks_enabled', False) if question_flow else False
+        )
+        if structured_enabled and self._kpi_port and self._chart_port and self._table_port:
+            try:
+                citations_for_blocks = self._build_citations(reranked)
+                blocks = await structure_answer(
+                    config=self._config,
+                    company_id=company_id,
+                    question=question,
+                    understand_result=_understand_result
+                    if isinstance(_understand_result, dict)
+                    else {},
+                    citations=citations_for_blocks,
+                    candidates=reranked,
+                    kpi_port=self._kpi_port,
+                    chart_port=self._chart_port,
+                    table_port=self._table_port,
+                    tracing=self._tracing,
+                )
+            except Exception as exc:
+                _LOGGER.warning('Failed to build structured answer blocks: %s', exc)
+                blocks = []
+
         # Model routing.
         route_input_size = len(question) + sum(len(_text(x)) for x in candidates[:5])
         route = None
@@ -450,7 +491,11 @@ class AskQuestion:
                 model_id = model_id or route.get('model') or route.get('model_id')
 
         async def _model_generation() -> Any:
-            messages = self._build_messages(question, candidates=reranked)
+            # Build messages with block summaries if structured blocks are enabled
+            if blocks:
+                messages = self._build_structured_messages(question, blocks, candidates=reranked)
+            else:
+                messages = self._build_messages(question, candidates=reranked)
             chain = route.tier if route is not None else None
             llm_result = None
             try:
@@ -506,15 +551,27 @@ class AskQuestion:
                 reason='no_citations', company_id=company_id, question=question
             )
 
-        async def _output_gate() -> Any:
-            cited_chunk_numbers = self._extract_cited_chunk_numbers(reranked, citations)
-            verification = self._output_verifier.check(
-                answer=text,
-                citations=citations,
-                calculated_results=calculated_numbers,
-                cited_chunk_numbers=cited_chunk_numbers,
-            )
-            return verification
+        # Output gate validation
+        if blocks:
+            # Validate structured blocks
+            async def _output_gate() -> Any:
+                cited_chunk_numbers = self._extract_cited_chunk_numbers(reranked, citations)
+                return verify_blocks(
+                    blocks=blocks,
+                    calculated_results=calculated_numbers,
+                    cited_chunk_numbers=cited_chunk_numbers,
+                    config=self._config,
+                )
+        else:
+            # Legacy text-only validation
+            async def _output_gate() -> Any:
+                cited_chunk_numbers = self._extract_cited_chunk_numbers(reranked, citations)
+                return self._output_verifier.check(
+                    answer=text,
+                    citations=citations,
+                    calculated_results=calculated_numbers,
+                    cited_chunk_numbers=cited_chunk_numbers,
+                )
 
         verification = await run_traced_step(self._tracing, company_id, 'output_gate', _output_gate)
         if not verification.passed:
@@ -525,6 +582,21 @@ class AskQuestion:
             )
 
         final_model_text = _text(final_model)
+        # Update the first text block with the LLM-generated text
+        if blocks:
+            for block in blocks:
+                if getattr(block, 'block_type', None) == 'text':
+                    # Create a new TextBlock with the LLM text (dataclass is frozen)
+                    from finsight.domain.entities.answer import TextBlock
+
+                    blocks = [
+                        TextBlock(text=text, citations=getattr(block, 'citations', []))
+                        if getattr(b, 'block_type', None) == 'text'
+                        else b
+                        for b in blocks
+                    ]
+                    break
+
         answer = Answer(
             company_id=company_id,
             question=question,
@@ -536,6 +608,7 @@ class AskQuestion:
             model=final_model_text,
             model_name=final_model_text,
             user_id=None if user_id is None else UserId(str(user_id)),
+            blocks=blocks,
         )
         try:
             answer.numbers = list(calculated_numbers)  # type: ignore[attr-defined]
@@ -690,6 +763,23 @@ class AskQuestion:
             messages.append(
                 {'role': 'user', 'content': 'Context excerpts:\n\n' + '\n\n'.join(context_lines)}
             )
+        messages.append({'role': 'user', 'content': question})
+        return messages
+
+    def _build_structured_messages(
+        self, question: str, blocks: list[AnswerBlock], *, candidates: list[Any] | None = None
+    ) -> list[dict[str, str]]:
+        """Build messages for structured answer generation."""
+        messages: list[dict[str, str]] = [{'role': 'system', 'content': STRUCTURED_SYSTEM_PROMPT}]
+        summaries = block_summaries(blocks)
+        if summaries:
+            messages.append(
+                {
+                    'role': 'user',
+                    'content': 'Structured data blocks:\n\n' + '\n\n'.join(summaries),
+                }
+            )
+        messages.extend(context_messages(candidates or [], self._chunk_text))
         messages.append({'role': 'user', 'content': question})
         return messages
 

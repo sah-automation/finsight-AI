@@ -492,6 +492,7 @@ def _events_from_outcome(outcome: Any, data: dict[str, Any]) -> list[tuple[str, 
     citations: list[Any] = []
     model_name = None
     cached = None
+    blocks: list[Any] = []
 
     if isinstance(outcome, dict):
         for key in ('answer', 'text', 'response', 'output', 'result', 'message'):
@@ -508,6 +509,7 @@ def _events_from_outcome(outcome: Any, data: dict[str, Any]) -> list[tuple[str, 
         )
         model_name = outcome.get('model') or outcome.get('model_name') or outcome.get('model_id')
         cached = outcome.get('cached') or outcome.get('cache_hit')
+        blocks = outcome.get('blocks') or []
     elif isinstance(outcome, str):
         answer_text = outcome
     else:
@@ -528,12 +530,54 @@ def _events_from_outcome(outcome: Any, data: dict[str, Any]) -> list[tuple[str, 
             or getattr(outcome, 'model_id', None)
         )
         cached = getattr(outcome, 'cached', None) or getattr(outcome, 'cache_hit', None)
+        blocks = getattr(outcome, 'blocks', []) or []
 
     if citations is None:
         citations = []
 
     events.append(('status', {'status': 'answering'}))
 
+    # Emit structured blocks if present (new SSE event types)
+    for block in blocks:
+        block_type = (
+            block.get('block_type')
+            if isinstance(block, dict)
+            else getattr(block, 'block_type', None)
+        )
+        if block_type == 'text':
+            text_content = (
+                block.get('text') if isinstance(block, dict) else getattr(block, 'text', '')
+            )
+            block_citations = (
+                block.get('citations')
+                if isinstance(block, dict)
+                else getattr(block, 'citations', [])
+            )
+            events.append(('block:text', {'text': text_content, 'citations': block_citations}))
+        elif block_type == 'table':
+            events.append(
+                (
+                    'block:table',
+                    block
+                    if isinstance(block, dict)
+                    else block.to_dict()
+                    if hasattr(block, 'to_dict')
+                    else {},
+                )
+            )
+        elif block_type == 'chart':
+            events.append(
+                (
+                    'block:chart',
+                    block
+                    if isinstance(block, dict)
+                    else block.to_dict()
+                    if hasattr(block, 'to_dict')
+                    else {},
+                )
+            )
+
+    # Legacy delta event for backward compatibility
     if answer_text is not None:
         events.append(('delta', {'delta': answer_text, 'text': answer_text}))
 
@@ -586,8 +630,17 @@ def _events_from_outcome(outcome: Any, data: dict[str, Any]) -> list[tuple[str, 
         complete_payload['model'] = model_name
     if cached is not None:
         complete_payload['cached'] = bool(cached)
-    if answer_text is None and not citations:
+    if answer_text is None and not citations and not blocks:
         complete_payload['insufficient_data'] = True
+    # Add blocks summary for cache key derivation
+    if blocks:
+        complete_payload['blocks_summary'] = {
+            'count': len(blocks),
+            'types': [
+                b.get('block_type') if isinstance(b, dict) else getattr(b, 'block_type', 'unknown')
+                for b in blocks
+            ],
+        }
 
     thread_id = None
     answer_id = None

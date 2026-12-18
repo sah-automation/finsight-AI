@@ -5,17 +5,21 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from finsight.adapters.base import BaseRepository
+from finsight.domain.ports.document_table_port import DocumentTablePort
 from finsight.domain.ports.document_table_repository import (
     DocumentTableRepository as DocumentTableRepositoryPort,
 )
 
 if TYPE_CHECKING:
+    from finsight.core.types import CompanyId
     from finsight.domain.entities.document_table import DocumentTable
 
     _TableList = list[DocumentTable]
 
 
-class PostgresDocumentTableRepository(DocumentTableRepositoryPort, BaseRepository):
+class PostgresDocumentTableRepository(
+    DocumentTableRepositoryPort, DocumentTablePort, BaseRepository
+):
     """Document-table repository with in-memory support for contract tests."""
 
     def __init__(self, session: Any | None = None, **kwargs: Any) -> None:
@@ -78,6 +82,19 @@ class PostgresDocumentTableRepository(DocumentTableRepositoryPort, BaseRepositor
         from ._postgres_document_table_repository_get import _get as helper
 
         return await helper(self, company_id, *args, **kwargs)
+
+    async def list_tables_for_citation(
+        self,
+        company_id: CompanyId,
+        citation_table_ids: list[str],
+    ) -> list[DocumentTable]:
+        """Return document tables for the given table IDs from citations."""
+        tables: list[DocumentTable] = []
+        for table_id in citation_table_ids:
+            table = await self.get(company_id, table_id)
+            if table is not None:
+                tables.append(table)
+        return tables
 
     async def get_document_table(
         self, company_id: Any, *args: Any, **kwargs: Any

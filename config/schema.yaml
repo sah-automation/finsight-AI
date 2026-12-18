@@ -331,6 +331,10 @@ ingestion:
   llm_context_categories: []
   required_metadata: [company, period, category, currency, units, page, table_id]
 
+# Convert reader figures into KPI-ready Metric entities before persistence.
+metric_normalization:
+  enabled: true
+
 documents:
   reader: pdfplumber
   scan_reader: tesseract
@@ -359,6 +363,7 @@ question_flow:
   first_word_timeout_seconds: 2.0
   max_wait_seconds: 30
   evidence_threshold: 0.7
+  structured_blocks_enabled: false
 
 output_gate:
   per_sentence_citation_check: true

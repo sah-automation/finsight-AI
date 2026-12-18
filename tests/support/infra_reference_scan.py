@@ -153,6 +153,7 @@ INFRA_REFERENCE_MODULES = frozenset(
         'finsight.core.config.models.output_gate_config',
         'finsight.core.errors',
         'finsight.core.types',
+        'finsight.domain.services.document_table_normalizer',
         'finsight.entrypoints.api.app',
         'finsight.entrypoints.api.main',
         'finsight.entrypoints.gateway.app',

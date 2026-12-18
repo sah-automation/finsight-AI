@@ -8,7 +8,9 @@ import pytest
 
 from finsight.adapters.cache.answer_cache import AnswerCache
 from finsight.core.types import CompanyId, DocumentCategory, DocumentId, Role
+from finsight.domain.entities.answer import Answer, ChartBlock, TableBlock, TextBlock
 from finsight.domain.value_objects.change_event_type import ChangeEventType
+from finsight.domain.value_objects.citation import Citation
 from finsight.domain.value_objects.document_change_event import DocumentChangeEvent
 
 if TYPE_CHECKING:
@@ -63,6 +65,65 @@ class TestAnswerCacheContract:
             )
             is None
         )
+
+    async def test_structured_answer_round_trip_rebuilds_entity(
+        self, cache: AnswerCachePort
+    ) -> None:
+        citation = Citation(
+            document_id='doc-1',
+            document_version='v1',
+            chunk_id='c1',
+        )
+        answer = Answer(
+            company_id=COMPANY,
+            question='Show revenue',
+            answer='Revenue is up.',
+            citations=[citation],
+            blocks=[
+                TextBlock(text='Revenue is up.', citations=[citation]),
+                TableBlock(
+                    title='Revenue',
+                    headers=['Period', 'Value'],
+                    rows=[['2024-Q1', '100']],
+                    highlighted_row=0,
+                    citations=[citation],
+                    source_table_id='kpi:revenue',
+                ),
+                ChartBlock(
+                    chart_id='revenue_trend',
+                    spec={'chart_type': 'trend_line'},
+                    series=[
+                        {
+                            'label': 'Revenue',
+                            'data': [100],
+                            'points': [{'value': 100, 'computation_status': 'computed'}],
+                        }
+                    ],
+                    citations=[citation],
+                ),
+            ],
+        )
+        await cache.set(
+            COMPANY,
+            answer,
+            question='Show revenue',
+            role=Role.CORPORATE_FINANCE_PLANNERS,
+            access_scope=[DocumentCategory.FINANCIAL_STATEMENT],
+            document_stamp='stamp-1',
+        )
+        result = await cache.get(
+            COMPANY,
+            question='Show revenue',
+            role=Role.CORPORATE_FINANCE_PLANNERS,
+            access_scope=[DocumentCategory.FINANCIAL_STATEMENT],
+            document_stamp='stamp-1',
+        )
+        assert isinstance(result, Answer)
+        assert len(result.blocks) == 3
+        assert isinstance(result.blocks[0], TextBlock)
+        assert isinstance(result.blocks[1], TableBlock)
+        assert result.blocks[1].highlighted_row == 0
+        assert isinstance(result.blocks[2], ChartBlock)
 
     async def test_key_includes_the_document_stamp(self, cache: AnswerCachePort) -> None:
         first = cache.build_key(  # type: ignore[attr-defined]

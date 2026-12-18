@@ -1024,6 +1024,33 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         if input_gate is None:
             input_gate = provided_deps.get('input_gate')
 
+        # Structured answer block ports (switch-gated at use time).
+        kpi_port = _existing(kwargs, 'kpi_port') or provided_deps.get('kpi_port')
+        chart_port = _existing(kwargs, 'chart_port') or provided_deps.get('chart_port')
+        table_port = _existing(kwargs, 'table_port') or provided_deps.get('table_port')
+        if kpi_port is None and getattr(
+            getattr(config, 'question_flow', None), 'structured_blocks_enabled', False
+        ):
+            kpi_repo_cls = _import_adapter(
+                'finsight.adapters.repositories.postgres_kpi_repository',
+                'PostgresKpiRepository',
+            )
+            if kpi_repo_cls is not None:
+                kpi_port = kpi_repo_cls(config=config, inner=kpi_repository)
+        if chart_port is None and getattr(
+            getattr(config, 'question_flow', None), 'structured_blocks_enabled', False
+        ):
+            chart_port = _build_structured_chart_port(
+                config=config,
+                kpi_repository=kpi_repository,
+                metric_repository=metric_repository,
+                document_repository=document_repository,
+            )
+        if table_port is None and getattr(
+            getattr(config, 'question_flow', None), 'structured_blocks_enabled', False
+        ):
+            table_port = document_table_repository
+
         ask_question_use_case = AskQuestion(
             config=config,
             llm_gateway=llm_gateway,
@@ -1036,6 +1063,9 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             tracing=tracing,
             signing_key=signing_key,
             input_gate=input_gate,
+            kpi_port=kpi_port,
+            chart_port=chart_port,
+            table_port=table_port,
         )
 
     source_viewer_use_case = _existing(
@@ -1748,6 +1778,89 @@ def _build_document_repository_impl(*args: Any, **kwargs: Any) -> Any:
         except Exception:  # noqa: S112
             continue
     return None
+
+
+def _make_chart_company_name(document_repository: Any) -> Any:
+    """Build the async company-name lookup injected into the chart adapter."""
+
+    async def _get_company_name(company_id: str) -> str:
+        get_company = getattr(document_repository, 'get_company', None)
+        if callable(get_company):
+            company = await get_company(company_id)
+            if company is not None:
+                for name in ('name', 'company_name', 'display_name'):
+                    value = getattr(company, name, None)
+                    if value:
+                        return str(value)
+        return company_id
+
+    return _get_company_name
+
+
+def _chart_export_metadata(
+    company_name: str,
+    labels: list[str],
+    datasets: list[Any],
+    source_documents: list[dict[str, str]],
+) -> dict[str, Any]:
+    """Build chart export metadata without global config or clock injection."""
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    return {
+        'generated_at': datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'company_name': company_name,
+        'company_slug': str(uuid4()),
+        'period_range': f'{labels[0]} to {labels[-1]}' if labels else 'unknown',
+        'currency': getattr(datasets[0], 'currency', '') if datasets else '',
+        'units': getattr(datasets[0], 'units', '') if datasets else '',
+        'source_document_list': list(source_documents),
+    }
+
+
+def _build_structured_chart_port(
+    *,
+    config: Any,
+    kpi_repository: Any,
+    metric_repository: Any,
+    document_repository: Any,
+) -> Any:
+    """Build the ChartPort adapter used by structured answer blocks.
+
+    All collaborators are injected here in the composition root; the adapter
+    itself never resolves global config or imports entrypoints/application code.
+    """
+    from finsight.application.chart_series_builder import ChartSeriesBuilder
+    from finsight.application.chart_variance_resolver import ChartVarianceResolver
+
+    # Dynamic imports keep the layering contracts intact: the composition root
+    # is the only layer allowed to reach into adapters and entrypoints.
+    ChartAdapterDependencies = _import_adapter(
+        'finsight.adapters.repositories.chart_adapter_dependencies',
+        'ChartAdapterDependencies',
+    )
+    PostgresChartRepository = _import_adapter(
+        'finsight.adapters.repositories.postgres_chart_repository',
+        'PostgresChartRepository',
+    )
+    chart_helpers = importlib.import_module('finsight.entrypoints.api._chart_helpers')
+    _source_documents = chart_helpers._source_documents
+    _version_index = chart_helpers._version_index
+
+    specs = getattr(getattr(config, 'charts', None), 'specs', None)
+    deps = ChartAdapterDependencies(
+        chart_specs=dict(specs) if specs is not None else {},
+        chart_series_builder=ChartSeriesBuilder(),
+        chart_variance_resolver_factory=ChartVarianceResolver,
+        version_index_fn=_version_index,
+        source_documents_fn=_source_documents,
+        get_company_name_fn=_make_chart_company_name(document_repository),
+        build_export_metadata_fn=_chart_export_metadata,
+        kpi_repo=kpi_repository,
+        metric_repo=metric_repository,
+        doc_repo=document_repository,
+    )
+    return PostgresChartRepository(config=config, deps=deps)
 
 
 def build_document_table_repository(*args: Any, **kwargs: Any) -> Any:
@@ -3238,6 +3351,8 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
             vector_store=vector_store,
             vector_write=vector_write,
             metric_repository=metric_repository,
+            kpi_repository=kpi_repository,
+            kpi_computation_service=kpi_computation_service,
             reader=reader,
             page_router=page_router,
             embedding=embedding,
