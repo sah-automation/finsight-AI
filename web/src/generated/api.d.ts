@@ -2981,156 +2981,6 @@ export interface components {
             version: string;
         };
         /**
-         * SourceViewerHighlight
-         * @description Highlight range for source viewer content.
-         */
-        SourceViewerHighlight: {
-            /** Start Char */
-            start_char?: number | null;
-            /** End Char */
-            end_char?: number | null;
-            /** Char Start */
-            char_start?: number | null;
-            /** Char End */
-            char_end?: number | null;
-            /** Start */
-            start?: number | null;
-            /** End */
-            end?: number | null;
-            /** S */
-            s?: number | null;
-            /** E */
-            e?: number | null;
-        } & {
-            [key: string]: unknown;
-        };
-        /**
-         * SourceViewerOriginalResponse
-         * @description Original document link response.
-         */
-        SourceViewerOriginalResponse: {
-            /**
-             * Status
-             * @description Availability status
-             * @default available
-             */
-            status: string;
-            /**
-             * Original Link
-             * @description Signed URL to the original document
-             */
-            original_link: string;
-            /**
-             * Original Available
-             * @description Whether original is available
-             * @default true
-             */
-            original_available: boolean;
-        } & {
-            [key: string]: unknown;
-        };
-        /**
-         * SourceViewerResponse
-         * @description Source viewer content response.
-         */
-        SourceViewerResponse: {
-            /**
-             * Status
-             * @description Availability status: available or not_available
-             */
-            status: string;
-            /** Document Id */
-            document_id?: string | null;
-            /** Document Title */
-            document_title?: string | null;
-            /** Title */
-            title?: string | null;
-            /** Document Version */
-            document_version?: string | number | null;
-            /** Version */
-            version?: string | number | null;
-            /** Version Number */
-            version_number?: string | number | null;
-            /** Version Id */
-            version_id?: string | null;
-            /** Page Number */
-            page_number?: number | string | null;
-            /** Page */
-            page?: number | string | null;
-            /** Content Type */
-            content_type?: string | null;
-            /** Text */
-            text?: string | null;
-            table?: components["schemas"]["SourceViewerTable"] | null;
-            /** Tables */
-            tables?: components["schemas"]["SourceViewerTable"][] | null;
-            highlight?: components["schemas"]["SourceViewerHighlight"] | null;
-            /** Needs Review */
-            needs_review?: boolean | null;
-            /** Newer Version Available */
-            newer_version_available?: boolean | null;
-            /** Newer Version Id */
-            newer_version_id?: string | null;
-            /** Original Available */
-            original_available?: boolean | null;
-            /** Original Link */
-            original_link?: string | null;
-            /** Citation */
-            citation?: string | null;
-            /** Citation Locator */
-            citation_locator?: string | null;
-            /** Locator */
-            locator?: string | null;
-            /** Company Id */
-            company_id?: string | null;
-            /** User Id */
-            user_id?: string | null;
-            /** Role */
-            role?: string | null;
-            /** Trace Id */
-            trace_id?: string | null;
-            /** Outcome */
-            outcome?: string | null;
-            /** Result */
-            result?: string | null;
-            /** Category */
-            category?: string | null;
-            /** Period */
-            period?: string | null;
-            /** Document Status */
-            document_status?: string | null;
-        } & {
-            [key: string]: unknown;
-        };
-        /**
-         * SourceViewerTable
-         * @description Table data for source viewer.
-         */
-        SourceViewerTable: {
-            /** Table Id */
-            table_id?: string | null;
-            /** Id */
-            id?: string | null;
-            /** Page */
-            page?: number | null;
-            /** Page Number */
-            page_number?: number | null;
-            /** Headers */
-            headers?: string[] | null;
-            /** Rows */
-            rows?: (string[] | {
-                [key: string]: unknown;
-            })[] | null;
-            /** Data */
-            data?: unknown | null;
-            /** Text */
-            text?: string | null;
-            /** Needs Review */
-            needs_review?: boolean | null;
-        } & {
-            [key: string]: unknown;
-        };
-        /**
          * UpdateProfileRequest
          * @description Optional profile edits; validation copy is returned by the endpoint.
          */
@@ -4567,7 +4417,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SourceViewerResponse"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -4599,7 +4449,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SourceViewerOriginalResponse"];
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
