@@ -106,7 +106,7 @@ def _install_app_wiring(app: FastAPI, container: Any) -> None:
     # endpoint's task. BaseHTTPMiddleware runs downstream apps in a child task,
     # so a cleanup added later would remove the wrong task's session.
     app.add_middleware(
-        SessionCleanupMiddleware,  # type: ignore[arg-type]
+        SessionCleanupMiddleware,
         session=getattr(container, 'session', None),
     )
     app.add_middleware(
