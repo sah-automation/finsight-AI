@@ -1574,6 +1574,8 @@ _LEGACY_EXCEPTION_FRESHNESS_COMMITS = frozenset(
         '8c153ddf905100075b14fac3eba3c9289cdb86ec',  # pragma: allowlist secret
         # fix(source-viewer): resolve CI failures - pydantic validation, 403/404, exception freshness
         '7223be038f107cdd51fd91e5faf002296aa8a541',  # pragma: allowlist secret
+        # Merge commit for PR #564 (Phase 2 structured answers + KPI ingestion + source viewer API + table backfill)
+        '5127ef04a273d580955332329ceba91a7395e47e',  # pragma: allowlist secret
     }
 )
 
