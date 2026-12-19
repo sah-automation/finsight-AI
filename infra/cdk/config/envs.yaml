@@ -162,7 +162,7 @@ prod:
       memory_mb: 1024
       timeout_seconds: 30
     gateway:
-      memory_mb: 512
+      memory_mb: 2048
       timeout_seconds: 900
     ingestion:
       memory_mb: 1024

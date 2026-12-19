@@ -46,6 +46,19 @@ EXCLUDED_DIRS = {'__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache'}
 EXCLUDED_SUFFIXES = {'.pyc', '.pyo'}
 EXCLUDED_NAMES = {'.DS_Store'}
 
+# Package-specific subpath exclusions (relative to package root, e.g., 'litellm/proxy')
+PACKAGE_SUBPATH_EXCLUSIONS: dict[str, frozenset[str]] = {
+    'gateway': frozenset(
+        {
+            'litellm/proxy',
+            'litellm/experimental',
+            # Keep litellm/llms/huggingface - required for Bedrock Titan embeddings
+            # Keep litellm/rust_bridge - contains native extension required by litellm
+            # Keep litellm/litellm_core_utils/tokenizers - required at runtime by litellm
+        }
+    ),
+}
+
 # Fixed timestamp keeps the archive byte-for-byte reproducible.
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 
@@ -168,10 +181,8 @@ GATEWAY_EXCLUDED_DEPS: frozenset[str] = SHARED_TRIMMED_DEPS | {
     'httptools',
     'watchfiles',
     'websockets',
-    # OpenTelemetry packages not needed by the gateway (it only wraps litellm;
-    # it does not emit traces). Each is a separate top-level package.
-    # Note: package names use hyphens, not underscores (e.g., opentelemetry-instrumentation).
-    'opentelemetry',
+    # OpenTelemetry packages: gateway only needs opentelemetry-api (fastapi dependency).
+    # Exclude instrumentation/exporters which pull in grpc/protobuf and add ~50MB.
     'opentelemetry-instrumentation',
     'opentelemetry-instrumentation-asgi',
     'opentelemetry-instrumentation-fastapi',
@@ -180,14 +191,13 @@ GATEWAY_EXCLUDED_DEPS: frozenset[str] = SHARED_TRIMMED_DEPS | {
     'opentelemetry-semantic-conventions',
     'opentelemetry-util-http',
     'opentelemetry-exporter-http-transport',
-    'opentelemetry-api',
-    'opentelemetry-sdk',
-    'opentelemetry-proto',
     'opentelemetry-exporter-otlp',
     'opentelemetry-exporter-otlp-common',
     'opentelemetry-exporter-otlp-proto-common',
     'opentelemetry-exporter-otlp-proto-grpc',
     'opentelemetry-exporter-otlp-proto-http',
+    'opentelemetry-proto',
+    'opentelemetry-sdk',
     # HuggingFace download/cache stack not used by the gateway (remote providers only).
     # Keep tokenizers (litellm token counting) but drop model download/cache deps.
     'huggingface_hub',
@@ -348,8 +358,11 @@ def _add_file(archive: zipfile.ZipFile, path: Path, archive_name: str) -> None:
     archive.writestr(info, path.read_bytes())
 
 
-def _add_tree(archive: zipfile.ZipFile, root: Path, excluded: frozenset[str] = frozenset()) -> None:
+def _add_tree(
+    archive: zipfile.ZipFile, root: Path, excluded: frozenset[str] = frozenset(), package: str = ''
+) -> None:
     """Add every file under ``root`` flattened at the archive root."""
+    subpath_exclusions = PACKAGE_SUBPATH_EXCLUSIONS.get(package, frozenset())
     for path in sorted(root.rglob('*')):
         if not path.is_file():
             continue
@@ -362,6 +375,15 @@ def _add_tree(archive: zipfile.ZipFile, root: Path, excluded: frozenset[str] = f
         archive_name = path.relative_to(root).as_posix()
         if excluded and _is_excluded(archive_name, excluded):
             continue
+        # Check package-specific subpath exclusions
+        if subpath_exclusions:
+            skip = False
+            for subpath in subpath_exclusions:
+                if archive_name.startswith(subpath + '/') or archive_name == subpath:
+                    skip = True
+                    break
+            if skip:
+                continue
         _add_file(archive, path, archive_name)
 
 
@@ -378,7 +400,7 @@ def _write_package(output_dir: Path, source_root: Path, deps_dir: Path, package:
     excluded = PACKAGE_EXCLUSIONS[package]
     archive_path = output_dir / f'{package}.zip'
     with zipfile.ZipFile(archive_path, 'w', zipfile.ZIP_DEFLATED) as archive:
-        _add_tree(archive, deps_dir, excluded)
+        _add_tree(archive, deps_dir, excluded, package)
         for path, archive_name in _collect_files(source_root):
             _add_file(archive, path, archive_name)
         if package == 'gateway':

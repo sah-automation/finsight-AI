@@ -803,8 +803,15 @@ class ScanWorker:
         if (
             positional
             and isinstance(positional[0], dict)
-            and ('Records' in positional[0] or 'key' in positional[0])
-        ) or (positional and (hasattr(positional[0], 'Records') or hasattr(positional[0], 'key'))):
+            and ('Records' in positional[0] or 'key' in positional[0] or 'step' in positional[0])
+        ) or (
+            positional
+            and (
+                hasattr(positional[0], 'Records')
+                or hasattr(positional[0], 'key')
+                or hasattr(positional[0], 'step')
+            )
+        ):
             event = positional.pop(0)
         elif len(positional) == 1 and isinstance(positional[0], str):
             # maybe key
