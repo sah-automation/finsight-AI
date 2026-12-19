@@ -188,13 +188,18 @@ GATEWAY_EXCLUDED_DEPS: frozenset[str] = SHARED_TRIMMED_DEPS | {
     'opentelemetry-exporter-otlp-proto-common',
     'opentelemetry-exporter-otlp-proto-grpc',
     'opentelemetry-exporter-otlp-proto-http',
-    # HuggingFace/local-tokenizer stack not used by the gateway (remote providers only).
+    # HuggingFace download/cache stack not used by the gateway (remote providers only).
+    # Keep tokenizers (litellm token counting) but drop model download/cache deps.
     'huggingface_hub',
     'hf_xet',
-    'tokenizers',
     'filelock',
     'fsspec',
     'shellingham',
+    # CLI/pretty-print deps pulled by litellm; gateway is a headless API bridge.
+    'rich',
+    'pygments',
+    'markdown_it',
+    'mdurl',
 }
 
 # Startup command for the Lambda Web Adapter (function handler = 'run.sh').
