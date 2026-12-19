@@ -165,6 +165,9 @@ GATEWAY_EXCLUDED_DEPS: frozenset[str] = SHARED_TRIMMED_DEPS | {
     'python_multipart',
     'greenlet',
     'uvloop',
+    'httptools',
+    'watchfiles',
+    'websockets',
     # OpenTelemetry packages not needed by the gateway (it only wraps litellm;
     # it does not emit traces). Each is a separate top-level package.
     # Note: package names use hyphens, not underscores (e.g., opentelemetry-instrumentation).
@@ -185,6 +188,13 @@ GATEWAY_EXCLUDED_DEPS: frozenset[str] = SHARED_TRIMMED_DEPS | {
     'opentelemetry-exporter-otlp-proto-common',
     'opentelemetry-exporter-otlp-proto-grpc',
     'opentelemetry-exporter-otlp-proto-http',
+    # HuggingFace/local-tokenizer stack not used by the gateway (remote providers only).
+    'huggingface_hub',
+    'hf_xet',
+    'tokenizers',
+    'filelock',
+    'fsspec',
+    'shellingham',
 }
 
 # Startup command for the Lambda Web Adapter (function handler = 'run.sh').
