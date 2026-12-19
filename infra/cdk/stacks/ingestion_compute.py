@@ -99,9 +99,23 @@ class IngestionComputeStack(LambdaStackBase):
         self._grant_data_permissions(self.execution_role)
         self._grant_messaging_permissions(self.execution_role)
         self._grant_observability_permissions(self.execution_role)
+        self._grant_textract_permissions()
 
         # Create SQS event source mapping to trigger Step Functions
         self._create_sqs_trigger(messaging, data)
+
+    def _grant_textract_permissions(self) -> None:
+        """Allow the pilot Tesseract reader to fall back to Textract on scans."""
+        self.execution_role.add_to_policy(
+            iam.PolicyStatement(
+                actions=[
+                    'textract:AnalyzeDocument',
+                    'textract:StartDocumentAnalysis',
+                    'textract:GetDocumentAnalysis',
+                ],
+                resources=['*'],
+            )
+        )
 
     def _create_sqs_trigger(self, messaging: object, data: object = None) -> None:
         """Create SQS event source mapping that triggers Step Functions execution.
