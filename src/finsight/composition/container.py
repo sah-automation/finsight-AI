@@ -3139,6 +3139,30 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
             config=config, session=session, reader_registry=reader_registry, **_extra0
         )
 
+    format_routing_enabled = True
+    ingestion_cfg = getattr(config, 'ingestion', None)
+    if ingestion_cfg is not None and hasattr(ingestion_cfg, 'format_routing_enabled'):
+        format_routing_enabled = bool(getattr(ingestion_cfg, 'format_routing_enabled'))
+    if 'format_routing_enabled' in kwargs and kwargs.get('format_routing_enabled') is not None:
+        format_routing_enabled = bool(kwargs.get('format_routing_enabled'))
+
+    routed_reader = page_router
+    if format_routing_enabled:
+        SelectorCls = _import_adapter(
+            'finsight.adapters.readers.format_reader_selector', 'FormatReaderSelector'
+        )
+        if SelectorCls is None:
+            raise RuntimeError('FormatReaderSelector adapter is unavailable')
+        selector_kwargs: dict[str, Any] = {
+            'config': config,
+            'pdf_reader': page_router,
+            'page_router': page_router,
+        }
+        if isinstance(reader_registry, dict):
+            selector_kwargs['reader_registry'] = reader_registry
+        routed_reader = SelectorCls(**selector_kwargs)
+    page_router = routed_reader
+
     document_repository = _existing(kwargs, 'document_repository', 'document_repo', 'documents')
     if document_repository is None:
         document_repository = build_document_repository(config=config, session=session, **_extra0)

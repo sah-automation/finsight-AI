@@ -12,6 +12,7 @@ class IngestionConfig(StrictBaseModel):
     allowed_mime_types: list[str] = Field(default_factory=list)
     virus_scan_enabled: bool = True
     page_router_enabled: bool = True
+    format_routing_enabled: bool = True
     chunk_strategy: Literal['structure_recursive', 'plain_recursive'] = 'structure_recursive'
     child_chunk_tokens: int = Field(ge=200, le=800, default=500)
     parent_mode: Literal['section', 'page'] = 'section'
