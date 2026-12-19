@@ -108,3 +108,16 @@ class TestProductionBedrockModelLifecycle:
     def test_active_models_are_approved_and_priced(self) -> None:
         assert ACTIVE_BEDROCK_MODELS.issubset(_approved_model_ids())
         assert ACTIVE_BEDROCK_MODELS.issubset(_priced_model_ids())
+
+    def test_prod_chains_contain_no_unroutable_placeholder_models(
+        self, prod_answer_models: Iterable[str]
+    ) -> None:
+        """The ``self_hosted/`` placeholder is not a routable litellm model.
+
+        litellm rejects it with ``LLM Provider NOT provided`` (observed in prod
+        gateway logs, Dec 2026), so a chain ending in the placeholder has no
+        working last-resort fallback. Every prod chain model must be routable.
+        """
+        chain = list(prod_answer_models)
+        placeholders = [model for model in chain if model.startswith('self_hosted/')]
+        assert not placeholders, f'unroutable placeholder models in prod chains: {placeholders}'
