@@ -320,7 +320,9 @@ def _top_level_name(archive_name: str) -> str:
 
 
 def _is_excluded(archive_name: str, excluded: frozenset[str]) -> bool:
-    return _top_level_name(archive_name) in excluded
+    name = _top_level_name(archive_name).replace('-', '_')
+    normalized = {entry.replace('-', '_') for entry in excluded}
+    return name in normalized
 
 
 def _add_file(archive: zipfile.ZipFile, path: Path, archive_name: str) -> None:
