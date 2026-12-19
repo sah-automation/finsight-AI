@@ -165,6 +165,41 @@ GATEWAY_EXCLUDED_DEPS: frozenset[str] = SHARED_TRIMMED_DEPS | {
     'python_multipart',
     'greenlet',
     'uvloop',
+    'httptools',
+    'watchfiles',
+    'websockets',
+    # OpenTelemetry packages not needed by the gateway (it only wraps litellm;
+    # it does not emit traces). Each is a separate top-level package.
+    # Note: package names use hyphens, not underscores (e.g., opentelemetry-instrumentation).
+    'opentelemetry',
+    'opentelemetry-instrumentation',
+    'opentelemetry-instrumentation-asgi',
+    'opentelemetry-instrumentation-fastapi',
+    'opentelemetry-instrumentation-httpx',
+    'opentelemetry-instrumentation-sqlalchemy',
+    'opentelemetry-semantic-conventions',
+    'opentelemetry-util-http',
+    'opentelemetry-exporter-http-transport',
+    'opentelemetry-api',
+    'opentelemetry-sdk',
+    'opentelemetry-proto',
+    'opentelemetry-exporter-otlp',
+    'opentelemetry-exporter-otlp-common',
+    'opentelemetry-exporter-otlp-proto-common',
+    'opentelemetry-exporter-otlp-proto-grpc',
+    'opentelemetry-exporter-otlp-proto-http',
+    # HuggingFace download/cache stack not used by the gateway (remote providers only).
+    # Keep tokenizers (litellm token counting) but drop model download/cache deps.
+    'huggingface_hub',
+    'hf_xet',
+    'filelock',
+    'fsspec',
+    'shellingham',
+    # CLI/pretty-print deps pulled by litellm; gateway is a headless API bridge.
+    'rich',
+    'pygments',
+    'markdown_it',
+    'mdurl',
 }
 
 # Startup command for the Lambda Web Adapter (function handler = 'run.sh').
@@ -300,7 +335,9 @@ def _top_level_name(archive_name: str) -> str:
 
 
 def _is_excluded(archive_name: str, excluded: frozenset[str]) -> bool:
-    return _top_level_name(archive_name) in excluded
+    name = _top_level_name(archive_name).replace('-', '_')
+    normalized = {entry.replace('-', '_') for entry in excluded}
+    return name in normalized
 
 
 def _add_file(archive: zipfile.ZipFile, path: Path, archive_name: str) -> None:
