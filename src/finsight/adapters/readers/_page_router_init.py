@@ -53,7 +53,10 @@ def _init__(self: Any, *args: Any, **kwargs: Any) -> Any:
 
     readers = kwargs.pop('readers', None)
     if isinstance(readers, dict):
+        self._readers = readers
         self._apply_readers_dict(readers)
+    elif isinstance(kwargs.get('reader_registry'), dict):
+        self._readers = kwargs['reader_registry']
 
     # Named reader aliases.
     self.reader = self._coalesce_reader(
@@ -82,6 +85,7 @@ def _init__(self: Any, *args: Any, **kwargs: Any) -> Any:
     # Config / settings like objects.
     for key in ('config', 'settings', 'configuration', 'app_config', 'ctx'):
         if key in kwargs and kwargs[key] is not None:
+            self._config = kwargs[key]
             self._apply_config_like(kwargs.pop(key))
 
     # Keep convenience aliases in sync with canonical readers.

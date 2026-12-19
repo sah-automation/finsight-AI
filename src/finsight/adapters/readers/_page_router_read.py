@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
+
+_LOGGER = logging.getLogger(__name__)
 
 _CONTROL_KEYS = {
     'page_router_enabled',
@@ -24,6 +27,52 @@ _CONTROL_KEYS = {
     'content_type',
     'content',
 }
+
+_FALLBACK_READER_KEYS = ('textract', 'aws_textract', 'ocr_fallback', 'fallback')
+
+
+def _switch_value(obj: Any, key: str) -> Any:
+    if isinstance(obj, dict):
+        return obj.get(key)
+    return getattr(obj, key, None)
+
+
+def _ocr_fallback_enabled(self: Any, kwargs: dict[str, Any]) -> bool:
+    for key in ('ocr_fallback_enabled',):
+        if key in kwargs and kwargs[key] is not None:
+            return bool(kwargs[key])
+    config = getattr(self, '_config', None)
+    containers = (
+        config,
+        _switch_value(config, 'switches'),
+        _switch_value(config, 'readers'),
+        _switch_value(config, 'ingestion'),
+    )
+    for container in containers:
+        value = _switch_value(container, 'ocr_fallback_enabled')
+        if value is not None:
+            return bool(value)
+    return False
+
+
+def _ocr_fallback_reader(self: Any, kwargs: dict[str, Any], failed_reader: Any) -> Any:
+    if not _ocr_fallback_enabled(self, kwargs):
+        return None
+    registries = (
+        getattr(self, '_readers', None),
+        getattr(self, 'reader_registry', None),
+        getattr(self, '_reader_registry', None),
+    )
+    for registry in registries:
+        if not isinstance(registry, dict):
+            continue
+        for key in _FALLBACK_READER_KEYS:
+            reader = registry.get(key)
+            if reader is None or reader is failed_reader:
+                continue
+            if hasattr(reader, 'read') and callable(reader.read):
+                return reader
+    return None
 
 
 async def _read(
@@ -75,7 +124,14 @@ async def _read(
 
     kinds = [self._classify_page(info) for info in infos]
     if any(k == 'ocr' for k in kinds):
-        return await self._call_reader(self.scan_reader, company_id, source, kwargs)
+        try:
+            return await self._call_reader(self.scan_reader, company_id, source, kwargs)
+        except Exception as exc:
+            fallback = _ocr_fallback_reader(self, kwargs, self.scan_reader)
+            if fallback is None:
+                raise
+            _LOGGER.warning('OCR reader failed; using fallback: %s', exc)
+            return await self._call_reader(fallback, company_id, source, kwargs)
     if any(k == 'table' for k in kinds):
         return await self._call_reader(self.table_reader, company_id, source, kwargs)
     return await self._call_reader(self.reader, company_id, source, kwargs)

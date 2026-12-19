@@ -151,6 +151,28 @@ def test_ingestion_task_lambda_handler_uses_python_module_dot_notation() -> None
         ), name
 
 
+def test_ingestion_lambdas_can_call_textract_for_ocr_fallback() -> None:
+    """The configured Tesseract reader may fall back to Textract (issue #570)."""
+    _, ingestion = _stacks()
+
+    actions: set[str] = set()
+    for policy in ingestion.find_resources('AWS::IAM::Policy').values():
+        statements = policy['Properties']['PolicyDocument']['Statement']
+        if isinstance(statements, dict):
+            statements = [statements]
+        for statement in statements:
+            statement_actions = statement.get('Action', [])
+            if isinstance(statement_actions, str):
+                statement_actions = [statement_actions]
+            actions.update(statement_actions)
+
+    assert {
+        'textract:AnalyzeDocument',
+        'textract:StartDocumentAnalysis',
+        'textract:GetDocumentAnalysis',
+    } <= actions
+
+
 def test_ingestion_lambdas_receive_cognito_config_for_loader() -> None:
     """The config loader resolves Cognito placeholders in every worker."""
     _, ingestion = _stacks()

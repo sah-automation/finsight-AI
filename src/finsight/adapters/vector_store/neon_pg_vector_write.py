@@ -99,6 +99,48 @@ def _rowcount(result: object, fallback: int = 0) -> int:
         return fallback
 
 
+_UPSERT_CHUNK_SQL = (
+    f'INSERT INTO {_TABLE} '
+    '(company_id, chunk_id, document_id, version_id, chunk_index, content, context_header, '
+    'content_hash, embedding_model_version, embedding, token_count, is_active, updated_at) '
+    'VALUES (:company_id, :chunk_id, :document_id, :version_id, :chunk_index, :content, '
+    ':context_header, :content_hash, :embedding_model_version, CAST(:embedding AS vector), '
+    ':token_count, FALSE, now()) '
+    'ON CONFLICT (company_id, chunk_id) DO UPDATE SET '
+    'document_id = EXCLUDED.document_id, version_id = EXCLUDED.version_id, '
+    'chunk_index = EXCLUDED.chunk_index, content = EXCLUDED.content, '
+    'context_header = EXCLUDED.context_header, content_hash = EXCLUDED.content_hash, '
+    'embedding_model_version = EXCLUDED.embedding_model_version, '
+    'embedding = EXCLUDED.embedding, token_count = EXCLUDED.token_count, '
+    'is_active = FALSE, updated_at = now()'
+)
+
+_COMMIT_VERSION_SQL = (
+    'WITH target AS ('
+    f'SELECT DISTINCT document_id FROM {_TABLE} '
+    'WHERE company_id = :company_id AND version_id = :version_id), '
+    'deactivated AS ('
+    f'UPDATE {_TABLE} SET is_active = FALSE, updated_at = now() '
+    'WHERE company_id = :company_id AND is_active = TRUE '
+    'AND document_id IN (SELECT document_id FROM target) '
+    'AND version_id <> :version_id RETURNING 1) '
+    f'UPDATE {_TABLE} SET is_active = TRUE, updated_at = now() '
+    'WHERE company_id = :company_id AND version_id = :version_id '
+    'AND embedding IS NOT NULL'
+)
+
+
+def _in_params(values: Sequence[object], prefix: str) -> tuple[str, dict[str, object]]:
+    """Build named placeholders for an IN list without driver expansion."""
+    names: list[str] = []
+    params: dict[str, object] = {}
+    for index, value in enumerate(values):
+        name = f'{prefix}_{index}'
+        names.append(f':{name}')
+        params[name] = value
+    return ', '.join(names), params
+
+
 class NeonPgVectorWrite(VectorWritePort, BaseVectorStore):
     """Version-safe pgvector writes over the company's chunk partition.
 
@@ -167,23 +209,13 @@ class NeonPgVectorWrite(VectorWritePort, BaseVectorStore):
         exclude_chunk_ids: Sequence[Any] = (),
         **kwargs: object,
     ) -> int:
-        company = _text(company_id)
-        version = _text(version_id)
-        exclude = {_text(c) for c in exclude_chunk_ids}
-        if self._session is not None:
-            await self._set_rls_context(company)
-        if not self._memory.get(company):
-            return 0
-        count = 0
-        for chunk_id, record in self._memory[company].items():
-            if (
-                chunk_id not in exclude
-                and record.get('version_id') == version
-                and record.get('is_active')
-            ):
-                record['is_active'] = False
-                count += 1
-        return count
+        from ._neon_pg_vector_write_mark_version_inactive import (
+            _mark_version_inactive as _adapter_method,
+        )
+
+        return await _adapter_method(
+            self, company_id, version_id, exclude_chunk_ids=exclude_chunk_ids, **kwargs
+        )
 
     async def commit_version(
         self,
@@ -195,6 +227,21 @@ class NeonPgVectorWrite(VectorWritePort, BaseVectorStore):
         version = _text(version_id)
         if self._session is not None:
             await self._set_rls_context(company)
+            result = await self._execute(
+                _COMMIT_VERSION_SQL, {'company_id': company, 'version_id': version}
+            )
+            records = self._memory.get(company, {})
+            documents = {
+                record.get('document_id')
+                for record in records.values()
+                if record.get('version_id') == version
+            }
+            for record in records.values():
+                if record.get('document_id') in documents and record.get('version_id') != version:
+                    record['is_active'] = False
+                if record.get('version_id') == version and record.get('has_embedding'):
+                    record['is_active'] = True
+            return _rowcount(result)
         records = self._memory.get(company, {})
         # Find document_ids for the target version
         documents = {
@@ -224,18 +271,9 @@ class NeonPgVectorWrite(VectorWritePort, BaseVectorStore):
         chunk_ids: Sequence[Any],
         **kwargs: object,
     ) -> int:
-        company = _text(company_id)
-        if self._session is not None:
-            await self._set_rls_context(company)
-        if not self._memory.get(company):
-            return 0
-        count = 0
-        for chunk_id in chunk_ids:
-            key = _text(chunk_id)
-            if key in self._memory[company]:
-                del self._memory[company][key]
-                count += 1
-        return count
+        from ._neon_pg_vector_write_delete_chunks import _delete_chunks as _adapter_method
+
+        return await _adapter_method(self, company_id, chunk_ids, **kwargs)
 
     async def delete_version(
         self,
@@ -247,6 +285,18 @@ class NeonPgVectorWrite(VectorWritePort, BaseVectorStore):
         version = _text(version_id)
         if self._session is not None:
             await self._set_rls_context(company)
+            result = await self._execute(
+                f'DELETE FROM {_TABLE} WHERE company_id = :company_id AND version_id = :version_id',
+                {'company_id': company, 'version_id': version},
+            )
+            to_delete = [
+                key
+                for key, record in self._memory.get(company, {}).items()
+                if record.get('version_id') == version
+            ]
+            for key in to_delete:
+                del self._memory[company][key]
+            return _rowcount(result)
         if not self._memory.get(company):
             return 0
         to_delete = [k for k, v in self._memory[company].items() if v.get('version_id') == version]
@@ -339,19 +389,30 @@ class NeonPgVectorWrite(VectorWritePort, BaseVectorStore):
             if chunk_ids is None:
                 return dict(self._memory[company].items())
             return {k: v for k, v in self._memory[company].items() if k in chunk_ids}
-        await self._set_rls_context(company)
-        # Database implementation would go here when session is available
-        if not self._memory.get(company):
+        if not chunk_ids:
             return {}
-        if chunk_ids is None:
-            return dict(self._memory[company].items())
-        return {k: v for k, v in self._memory[company].items() if k in chunk_ids}
+        await self._set_rls_context(company)
+        placeholders, params = _in_params(chunk_ids, 'chunk_id')
+        params['company_id'] = company
+        result = await self._execute(
+            f'SELECT {_RETURNING_COLUMNS} FROM {_TABLE} '
+            f'WHERE company_id = :company_id AND chunk_id IN ({placeholders})',
+            params,
+        )
+        return _rows_by_id(await self._fetchall(result))
 
     async def _touch(
         self, company: str, version: str, chunk: Chunk, current: dict[str, object] | None
     ) -> None:
         """Relink an unchanged vector to the new version without re-embedding."""
         key = _text(chunk.chunk_id)
+        if self._session is not None:
+            await self._execute(
+                f'UPDATE {_TABLE} SET version_id = :version_id, is_active = FALSE, '
+                'updated_at = now() '
+                'WHERE company_id = :company_id AND chunk_id = :chunk_id',
+                {'company_id': company, 'chunk_id': key, 'version_id': version},
+            )
         if key in self._memory.get(company, {}):
             record = self._memory[company][key]
             if record.get('version_id') != version:
@@ -362,13 +423,34 @@ class NeonPgVectorWrite(VectorWritePort, BaseVectorStore):
         self, company: str, version: str, chunk: Chunk, vector: object, model: str
     ) -> None:
         key = _text(chunk.chunk_id)
+        if self._session is not None:
+            await self._execute(
+                _UPSERT_CHUNK_SQL,
+                {
+                    'company_id': company,
+                    'chunk_id': key,
+                    'document_id': _text(chunk.document_id),
+                    'version_id': version,
+                    'chunk_index': chunk.ordinal,
+                    'content': chunk.text,
+                    'context_header': chunk.context_header,
+                    'content_hash': chunk.content_hash,
+                    'embedding_model_version': model,
+                    'embedding': _vector_literal(vector),
+                    'token_count': 0 if chunk.token_count is None else chunk.token_count,
+                },
+            )
         self._memory.setdefault(company, {})[key] = {
+            'chunk_id': key,
+            'document_id': _text(chunk.document_id),
             'version_id': version,
+            'content': chunk.text,
+            'context_header': chunk.context_header,
             'content_hash': chunk.content_hash,
             'embedding_model_version': model,
+            'embedding': vector,
             'has_embedding': True,
             'is_active': False,
-            'document_id': _text(chunk.document_id),
         }
 
 
