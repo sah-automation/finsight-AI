@@ -165,15 +165,10 @@ GATEWAY_EXCLUDED_DEPS: frozenset[str] = SHARED_TRIMMED_DEPS | {
     'python_multipart',
     'greenlet',
     'uvloop',
-    # OpenTelemetry instrumentation packages not needed by the gateway
-    'opentelemetry_instrumentation',
-    'opentelemetry_instrumentation_asgi',
-    'opentelemetry_instrumentation_fastapi',
-    'opentelemetry_instrumentation_httpx',
-    'opentelemetry_instrumentation_sqlalchemy',
-    'opentelemetry_semantic_conventions',
-    'opentelemetry_util_http',
-    'opentelemetry_exporter_http_transport',
+    # OpenTelemetry packages not needed by the gateway (it only wraps litellm;
+    # it does not emit traces). Exclude the entire namespace since the
+    # instrumentation packages are namespace packages under 'opentelemetry/'.
+    'opentelemetry',
 }
 
 # Startup command for the Lambda Web Adapter (function handler = 'run.sh').
