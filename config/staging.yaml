@@ -200,3 +200,6 @@ golden_set:
 audit_log:
   page_size_default: 50
   page_size_max: 100
+
+ingestion:
+  format_routing_enabled: true

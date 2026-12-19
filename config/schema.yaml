@@ -324,6 +324,7 @@ ingestion:
   allowed_mime_types: ["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/csv", "image/png", "image/jpeg", "image/tiff"]
   virus_scan_enabled: true
   page_router_enabled: true
+  format_routing_enabled: true
   chunk_strategy: structure_recursive
   child_chunk_tokens: 500
   parent_mode: section

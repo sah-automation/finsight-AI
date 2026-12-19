@@ -951,9 +951,15 @@ class PipelineStepWorker:
         source, storage_failed = await self._fetch_source(company_id, key)
         if storage_failed:
             return ReaderResult(text='', tables=[], page_numbers=[], confidence=None)
-        kwargs = {'page_router_enabled': self.page_router_enabled}
+        kwargs: dict[str, Any] = {'page_router_enabled': self.page_router_enabled}
         if self.config is not None:
             kwargs['config'] = self.config
+        # Provide source identity so format routing can select by extension/content type.
+        if isinstance(key, str) and key:
+            kwargs.setdefault('key', key)
+            kwargs.setdefault('file_path', key)
+            kwargs.setdefault('filename', key.rsplit('/', 1)[-1])
+            kwargs.setdefault('file_name', kwargs['filename'])
         for name in ('read', 'read_document', 'extract', 'parse', 'extract_text'):
             method = getattr(reader, name, None)
             if callable(method):
@@ -979,7 +985,14 @@ class PipelineStepWorker:
                         )
                     except TypeError:
                         continue
-                    except Exception:
+                    except Exception as exc:
+                        # Unsupported format must fail loudly (issue #566), not silently produce empty output.
+                        if exc.__class__.__name__ in {
+                            'UnsupportedFormatError',
+                            'UnknownFormatError',
+                            'UnsupportedReaderFormatError',
+                        }:
+                            raise
                         continue
         return ReaderResult(text='', tables=[], page_numbers=[], confidence=None)
 
