@@ -9,6 +9,7 @@ import uuid
 from typing import Any
 
 from finsight.application._step_span import run_traced_step
+from finsight.application.ask_question.citation_relevance_floor import CitationRelevanceFloor
 from finsight.application.ask_question.structured_answer_builder import structure_answer
 from finsight.core.config import Config
 from finsight.core.errors import PolicyBlocked
@@ -76,6 +77,7 @@ class AskQuestion:
         '_calculator',
         '_chart_port',
         '_citation_checker',
+        '_citation_floor',
         '_config',
         '_embedding',
         '_evidence_checker',
@@ -133,6 +135,7 @@ class AskQuestion:
         self._model_router = ModelRouter(config=config)
         self._calculator = Calculator()
         self._citation_checker = CitationChecker(require_version=True)
+        self._citation_floor = CitationRelevanceFloor(config=config)
         self._output_verifier = OutputGate(config=config)
 
         self.parallel_steps = bool(config.switches.parallel_steps)
@@ -443,6 +446,19 @@ class AskQuestion:
                 question=question,
             )
 
+        async def _citation_floor() -> tuple[list[Any], int]:
+            return self._citation_floor.apply(reranked, reranker_available=reranker_available)
+
+        filtered_candidates, _ = await run_traced_step(
+            self._tracing,
+            company_id,
+            'citation_relevance_floor',
+            _citation_floor,
+            attributes=lambda result: {
+                'candidates_dropped_below_floor': result[1],
+            },
+        )
+
         # Build structured answer blocks if enabled
         blocks: list[AnswerBlock] = []
         question_flow = getattr(self._config, 'question_flow', None)
@@ -451,7 +467,7 @@ class AskQuestion:
         )
         if structured_enabled and self._kpi_port and self._chart_port and self._table_port:
             try:
-                citations_for_blocks = self._build_citations(reranked)
+                citations_for_blocks = self._build_citations(filtered_candidates)
                 blocks = await structure_answer(
                     config=self._config,
                     company_id=company_id,
@@ -545,7 +561,7 @@ class AskQuestion:
         if not text:
             return UnavailableResult(company_id=company_id, question=question)
 
-        citations = self._build_citations(reranked)
+        citations = self._build_citations(filtered_candidates)
         if not citations:
             return InsufficientDataResult(
                 reason='no_citations', company_id=company_id, question=question
@@ -555,7 +571,9 @@ class AskQuestion:
         if blocks:
             # Validate structured blocks
             async def _output_gate() -> Any:
-                cited_chunk_numbers = self._extract_cited_chunk_numbers(reranked, citations)
+                cited_chunk_numbers = self._extract_cited_chunk_numbers(
+                    filtered_candidates, citations
+                )
                 return verify_blocks(
                     blocks=blocks,
                     calculated_results=calculated_numbers,
@@ -565,7 +583,9 @@ class AskQuestion:
         else:
             # Legacy text-only validation
             async def _output_gate() -> Any:
-                cited_chunk_numbers = self._extract_cited_chunk_numbers(reranked, citations)
+                cited_chunk_numbers = self._extract_cited_chunk_numbers(
+                    filtered_candidates, citations
+                )
                 return self._output_verifier.check(
                     answer=text,
                     citations=citations,

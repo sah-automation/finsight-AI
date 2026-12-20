@@ -28,8 +28,12 @@ def _score_expressions(
     keyword_expr = '0.0'
     if query and keyword_weight > 0.0:
         params['query'] = query
+        # ts_rank (not ts_rank_cd): cover-density collapses when query lexemes are
+        # scattered across a chunk (e.g. natural-language question + exact invoice id),
+        # which zeroed the keyword half of hybrid search. ts_rank scores term presence
+        # independent of span width; plainto_tsquery keeps AND matching semantics.
         keyword_expr = (
-            "ts_rank_cd(to_tsvector('english', coalesce(c.content, '')), "
+            "ts_rank(to_tsvector('english', coalesce(c.content, '')), "
             "plainto_tsquery('english', :query))"
         )
     return vector_expr, keyword_expr

@@ -107,6 +107,32 @@ class TestHybridSearchContract:
         assert all(result.vector_score is not None for result in vector_heavy)
         assert all(result.keyword_score is not None for result in keyword_heavy)
 
+    async def test_question_style_keyword_query_scores_exact_identifier(
+        self, search: HybridSearch
+    ) -> None:
+        # Regression #576: exact identifiers must not be buried by weak keyword
+        # scoring when question lexemes are spread across a chunk.
+        invoice = _chunk('Invoice INV-2026-0912 total amount due is 12500 USD.')
+        irrelevant = _chunk('Board meeting minutes about quarterly strategy and hiring.')
+        await search.index_chunks(  # type: ignore[attr-defined]
+            COMPANY,
+            [invoice, irrelevant],
+            vectors=[[0.2, 0.8], [0.2, 0.8]],
+            categories=['financial_statement', 'financial_statement'],
+        )
+
+        results = await search.search(
+            COMPANY,
+            query='What is the total on invoice INV-2026-0912?',
+            embedding=[0.2, 0.8],
+            vector_weight=0.0,
+            keyword_weight=1.0,
+        )
+
+        assert results[0].chunk_id == str(invoice.chunk_id)
+        assert results[0].keyword_score >= 0.3
+        assert results[1].keyword_score == 0.0
+
     async def test_hybrid_switch_off_uses_vector_only(self) -> None:
         search = AuroraPgVectorSearch(hybrid_search_enabled=False)
         await _seed(search)
