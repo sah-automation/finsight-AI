@@ -36,22 +36,33 @@ def _score(candidate: Any, *, reranker_available: bool) -> float | None:
     return None
 
 
+def _config_value(source: Any, name: str) -> Any:
+    if source is None:
+        return None
+    if isinstance(source, dict):
+        return source.get(name)
+    return getattr(source, name, None)
+
+
 class CitationRelevanceFloor:
     """Apply the evidence threshold as the floor for shown citations."""
 
     def __init__(self, config: Config) -> None:
         self._config = config
 
+    def _threshold(self, *, reranker_available: bool) -> float:
+        name = 'evidence_min_score' if reranker_available else 'evidence_min_search_score'
+        retrieval = _config_value(self._config, 'retrieval')
+        value = _config_value(retrieval, name)
+        if value is None:
+            value = _config_value(self._config, name)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return float(value)
+        return 0.0
+
     def apply(self, candidates: list[Any], *, reranker_available: bool) -> tuple[list[Any], int]:
         """Return kept candidates and the count dropped below the floor."""
-        retrieval = self._config.retrieval
-        if retrieval is None:
-            raise ValueError('retrieval config is required for the citation relevance floor')
-        threshold = (
-            retrieval.evidence_min_score
-            if reranker_available
-            else retrieval.evidence_min_search_score
-        )
+        threshold = self._threshold(reranker_available=reranker_available)
         kept: list[Any] = []
         dropped = 0
         for candidate in candidates:

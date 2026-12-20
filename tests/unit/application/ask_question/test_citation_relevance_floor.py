@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -301,6 +302,40 @@ def test_cap_and_dedup_run_after_the_floor() -> None:
 
     citations = getattr(result, 'citations', [])
     assert [getattr(c, 'chunk_id', None) for c in citations] == ['c1', 'c2', 'c3', 'c4', 'c5']
+
+
+def test_config_without_retrieval_thresholds_is_legacy_safe() -> None:
+    config = SimpleNamespace(
+        switches=SimpleNamespace(
+            answer_cache_enabled=True,
+            parallel_steps=True,
+            detailed_tracing_enabled=True,
+            usage_metering_enabled=True,
+        )
+    )
+    candidates = [
+        {
+            'document_id': 'scored',
+            'document_version': 'v1',
+            'chunk_id': 'c0',
+            'rerank_score': 0.9,
+        },
+        {
+            'document_id': 'legacy',
+            'document_version': 'v1',
+            'chunk_id': 'c1',
+            'rerank_score': 0.1,
+        },
+    ]
+
+    result = asyncio.run(
+        _orchestrator(candidates, _Reranker(candidates), config=config).run(
+            _context(), 'Why did margins fall?'
+        )
+    )
+
+    citations = getattr(result, 'citations', [])
+    assert [getattr(c, 'chunk_id', None) for c in citations] == ['c0', 'c1']
 
 
 def test_all_below_floor_falls_through_to_no_citations() -> None:
