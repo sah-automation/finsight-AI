@@ -16,11 +16,15 @@ in-region and AWS-managed, not literally self-hosted — is recorded in
 from __future__ import annotations
 
 # Configured placeholder -> routable model actually called. The target is
-# approved and priced (config/prices.yaml), not EOL, and distinct from every
-# other member of both prod chains (verified by
-# test_prod_chain_placeholders_resolve_to_routable_models).
+# approved and priced (config/prices.yaml), active on Bedrock, and distinct
+# within the prod primary chain (verified by
+# test_prod_chain_placeholders_resolve_to_routable_models). The earlier
+# candidate ``bedrock/anthropic.claude-3-5-haiku-20241022-v1:0`` is retired by
+# AWS (prod call: "model version has reached the end of its life", Dec 2026).
+# The cheap chain knowingly aliases to its own fallback 1: no fourth approved
+# active chat model exists (see phase1_as_built_deviations.md).
 SELF_HOSTED_ALIASES: dict[str, str] = {
-    'self_hosted/open_model_small': 'bedrock/anthropic.claude-3-5-haiku-20241022-v1:0',
+    'self_hosted/open_model_small': 'bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0',
 }
 
 

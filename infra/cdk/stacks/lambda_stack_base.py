@@ -317,15 +317,18 @@ class LambdaStackBase(Stack):
         )
 
     def bedrock_model_resources(self) -> list[str]:
-        """Return in-region Bedrock model ARNs for least-privilege grants.
+        """Return Bedrock model ARNs for least-privilege grants.
 
-        On-demand foundation models live in the region's (empty-account) ARN
-        space, while cross-region inference profiles are account-scoped. Both
-        are included so a model swap between the two forms does not fail with
-        an authorization error at runtime.
+        On-demand foundation models live in the (empty-account) ARN space, and
+        cross-region inference profiles route to the optimal region's
+        foundation-model ARN — litellm resolves the profile client-side and
+        the data-plane call carries that resolved ARN (prod denial on
+        ``us-east-2::foundation-model/anthropic.claude-sonnet-5-5``, Dec
+        2026) — so foundation-model grants span every region. Inference
+        profiles stay in-region.
         """
         return [
-            f'arn:{self.partition}:bedrock:{self.region}::foundation-model/*',
+            f'arn:{self.partition}:bedrock:*::foundation-model/*',
             f'arn:{self.partition}:bedrock:{self.region}:{self.account}:inference-profile/*',
         ]
 

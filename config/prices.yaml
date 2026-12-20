@@ -66,9 +66,6 @@ llm_models:
   "bedrock/us.anthropic.claude-sonnet-5-5":
     input: 2.20
     output: 11.00
-  "bedrock/anthropic.claude-3-5-haiku-20241022-v1:0":
-    input: 0.80
-    output: 4.00
   "bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0":
     input: 1.10
     output: 5.50

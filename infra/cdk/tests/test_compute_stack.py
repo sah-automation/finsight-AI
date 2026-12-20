@@ -371,8 +371,12 @@ def test_gateway_role_can_invoke_bedrock_models() -> None:
     """The gateway calls Bedrock from the process environment (no API key).
 
     Chat uses ``InvokeModelWithResponseStream`` and embeddings use
-    ``InvokeModel``. The grant must be scoped to Bedrock model resources in
-    this region, never a global wildcard.
+    ``InvokeModel``. Cross-region inference profiles (the prod answer chain)
+    route to the optimal region's foundation-model ARN — litellm resolves the
+    profile client-side since 1.113 and the data-plane call carries that
+    resolved ARN (prod denial on ``us-east-2::foundation-model/...``, Dec
+    2026) — so foundation-model grants must span every region. Inference
+    profiles stay in-region. Never a global wildcard.
     """
     actions, resources = _role_permissions_for_function(
         _compute_template_with_gateway('prod'), 'GatewayFunction'
@@ -380,7 +384,8 @@ def test_gateway_role_can_invoke_bedrock_models() -> None:
 
     assert {'bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'} <= actions
     rendered = json.dumps(resources)
-    assert 'foundation-model' in rendered
+    assert 'bedrock:*::foundation-model/*' in rendered
+    assert 'inference-profile/*' in rendered
     assert rendered != '["*"]'
 
 

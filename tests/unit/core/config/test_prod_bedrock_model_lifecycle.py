@@ -22,6 +22,9 @@ EOL_BEDROCK_MODELS = frozenset(
         'bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0',
         'bedrock/anthropic.claude-3-7-sonnet-20250219-v1:0',
         'bedrock/anthropic.claude-3-haiku-20240307-v1:0',
+        # Confirmed retired via prod gateway call (Dec 2026):
+        # "This model version has reached the end of its life."
+        'bedrock/anthropic.claude-3-5-haiku-20241022-v1:0',
     }
 )
 
@@ -60,7 +63,7 @@ PROD_ENV_VALUES = {
 
 
 @pytest.fixture
-def prod_answer_models(monkeypatch: pytest.MonkeyPatch) -> Iterable[str]:
+def prod_answer_models(monkeypatch: pytest.MonkeyPatch) -> Iterable[dict[str, list[str]]]:
     """Load the real production config through the validating loader."""
     reset_config()
     for key, value in PROD_ENV_VALUES.items():
@@ -69,12 +72,10 @@ def prod_answer_models(monkeypatch: pytest.MonkeyPatch) -> Iterable[str]:
     try:
         config = load_config(Environment.PRODUCTION)
         answer = config.models.answer
-        yield [
-            answer.primary,
-            *answer.primary_fallbacks,
-            answer.cheap,
-            *answer.cheap_fallbacks,
-        ]
+        yield {
+            'primary': [answer.primary, *answer.primary_fallbacks],
+            'cheap': [answer.cheap, *answer.cheap_fallbacks],
+        }
     finally:
         reset_config()
 
@@ -91,15 +92,15 @@ def _priced_model_ids() -> set[str]:
 
 class TestProductionBedrockModelLifecycle:
     def test_prod_answer_chain_excludes_eol_bedrock_models(
-        self, prod_answer_models: Iterable[str]
+        self, prod_answer_models: Iterable[dict[str, list[str]]]
     ) -> None:
-        chain = list(prod_answer_models)
+        chain = [model for models in prod_answer_models.values() for model in models]
         assert not EOL_BEDROCK_MODELS.intersection(chain)
 
     def test_prod_answer_chain_uses_active_bedrock_profiles(
-        self, prod_answer_models: Iterable[str]
+        self, prod_answer_models: Iterable[dict[str, list[str]]]
     ) -> None:
-        chain = list(prod_answer_models)
+        chain = [model for models in prod_answer_models.values() for model in models]
         assert ACTIVE_BEDROCK_MODELS.issubset(chain)
 
     def test_eol_models_removed_from_approved_and_price_catalogs(self) -> None:
@@ -111,7 +112,7 @@ class TestProductionBedrockModelLifecycle:
         assert ACTIVE_BEDROCK_MODELS.issubset(_priced_model_ids())
 
     def test_prod_chain_placeholders_resolve_to_routable_models(
-        self, prod_answer_models: Iterable[str]
+        self, prod_answer_models: Iterable[dict[str, list[str]]]
     ) -> None:
         """``self_hosted/`` placeholders must map to routable, approved models.
 
@@ -119,19 +120,24 @@ class TestProductionBedrockModelLifecycle:
         no self-hosted server exists in this deployment: litellm rejects the
         placeholder with ``LLM Provider NOT provided`` (prod gateway logs,
         Dec 2026). The LLM adapter aliases the placeholder to a routable
-        in-region model (``_self_hosted_alias.py``); this test keeps every
-        placeholder in the prod chains covered by a working, distinct alias.
+        in-region model (``_self_hosted_alias.py``). The alias target must be
+        distinct within the primary chain; the cheap chain knowingly reuses its
+        fallback 1 (no fourth approved active chat model exists — documented in
+        phase1_as_built_deviations.md).
         """
-        chain = list(prod_answer_models)
-        placeholders = [model for model in chain if model.startswith('self_hosted/')]
-        assert placeholders, 'prod chains no longer use the self-hosted placeholder'
         approved = _approved_model_ids()
         priced = _priced_model_ids()
-        for placeholder in placeholders:
-            target = SELF_HOSTED_ALIASES.get(placeholder)
-            assert target, f'no routable alias for placeholder {placeholder}'
-            assert target in approved, f'alias target {target} is not approved'
-            assert target in priced, f'alias target {target} is not priced'
-            assert target not in EOL_BEDROCK_MODELS, f'alias target {target} is EOL'
-            others = [model for model in chain if model != placeholder]
-            assert target not in others, f'alias target {target} collides with a chain model'
+        for chain_name, chain in prod_answer_models.items():
+            placeholders = [model for model in chain if model.startswith('self_hosted/')]
+            assert placeholders, f'{chain_name} chain no longer uses the self-hosted placeholder'
+            for placeholder in placeholders:
+                target = SELF_HOSTED_ALIASES.get(placeholder)
+                assert target, f'no routable alias for placeholder {placeholder}'
+                assert target in approved, f'alias target {target} is not approved'
+                assert target in priced, f'alias target {target} is not priced'
+                assert target not in EOL_BEDROCK_MODELS, f'alias target {target} is EOL'
+                if chain_name == 'primary':
+                    others = [model for model in chain if model != placeholder]
+                    assert target not in others, (
+                        f'alias target {target} collides with a primary chain model'
+                    )
