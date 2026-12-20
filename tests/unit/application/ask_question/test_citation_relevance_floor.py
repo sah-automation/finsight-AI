@@ -48,6 +48,11 @@ class _Reranker:
         return self.candidates
 
 
+class _FailingReranker:
+    async def rerank(self, *args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError('reranker unavailable')
+
+
 class _Embedding:
     async def embed(self, *args: Any, **kwargs: Any) -> Any:
         return [0.1, 0.2]
@@ -125,6 +130,33 @@ def test_reranker_up_shows_only_citations_at_or_above_evidence_floor() -> None:
 
     result = asyncio.run(
         _orchestrator(candidates, _Reranker(candidates)).run(_context(), 'Why did margins fall?')
+    )
+
+    assert getattr(result, 'answer', None) == _ANSWER
+    citations = getattr(result, 'citations', [])
+    assert [getattr(c, 'chunk_id', None) for c in citations] == ['c1']
+
+
+def test_reranker_down_shows_only_citations_at_or_above_search_score_floor() -> None:
+    candidates = [
+        {
+            'document_id': 'relevant',
+            'document_version': 'v1',
+            'chunk_id': 'c1',
+            'page_number': 4,
+            'search_score': 0.50,
+        },
+        {
+            'document_id': 'noise',
+            'document_version': 'v1',
+            'chunk_id': 'c2',
+            'page_number': 9,
+            'search_score': 0.49,
+        },
+    ]
+
+    result = asyncio.run(
+        _orchestrator(candidates, _FailingReranker()).run(_context(), 'Why did margins fall?')
     )
 
     assert getattr(result, 'answer', None) == _ANSWER
