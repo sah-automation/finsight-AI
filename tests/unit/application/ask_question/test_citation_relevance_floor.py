@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from finsight.adapters.tracing.disabled_tracer import DisabledTracer
 from finsight.application.ask_question import AskQuestion
 from finsight.core.config.loader import load_config
 from finsight.core.types import CompanyId, RequestContext, Role, TraceId, UserId
@@ -84,7 +85,12 @@ class _Waiting:
         return None
 
 
-def _orchestrator(candidates: list[dict[str, Any]], reranker: _Reranker) -> AskQuestion:
+def _orchestrator(
+    candidates: list[dict[str, Any]],
+    reranker: Any,
+    *,
+    tracing: Any = None,
+) -> AskQuestion:
     return AskQuestion(
         config=load_config('test'),
         llm_gateway=_LLM(),
@@ -94,7 +100,7 @@ def _orchestrator(candidates: list[dict[str, Any]], reranker: _Reranker) -> AskQ
         metric_repository=_Metrics(),
         answer_cache=_Cache(),
         waiting_line=_Waiting(),
-        tracing=None,
+        tracing=tracing,
         signing_key='secret-key-1234567890',
     )
 
@@ -135,6 +141,40 @@ def test_reranker_up_shows_only_citations_at_or_above_evidence_floor() -> None:
     assert getattr(result, 'answer', None) == _ANSWER
     citations = getattr(result, 'citations', [])
     assert [getattr(c, 'chunk_id', None) for c in citations] == ['c1']
+
+
+def test_citation_floor_span_records_dropped_candidate_count() -> None:
+    tracer = DisabledTracer()
+    candidates = [
+        {
+            'document_id': 'relevant',
+            'document_version': 'v1',
+            'chunk_id': 'c1',
+            'page_number': 4,
+            'rerank_score': 0.30,
+        },
+        {
+            'document_id': 'noise',
+            'document_version': 'v1',
+            'chunk_id': 'c2',
+            'page_number': 9,
+            'rerank_score': 0.29,
+        },
+    ]
+
+    asyncio.run(
+        _orchestrator(candidates, _Reranker(candidates), tracing=tracer).run(
+            _context(), 'Why did margins fall?'
+        )
+    )
+
+    spans = [
+        span
+        for span in tracer.emitted_spans(CompanyId('co1'))
+        if span.name == 'citation_relevance_floor'
+    ]
+    assert spans
+    assert spans[-1].attributes['candidates_dropped_below_floor'] == 1
 
 
 def test_reranker_down_shows_only_citations_at_or_above_search_score_floor() -> None:
