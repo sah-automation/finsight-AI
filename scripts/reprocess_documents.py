@@ -28,6 +28,13 @@ from finsight.domain.services.document_table_normalizer import normalize_reader_
 
 logger = logging.getLogger('reprocess_documents')
 
+_CONFIG_ENVIRONMENT_ALIASES = {'dev': 'development', 'prod': 'production'}
+
+
+def config_environment(environment: str) -> str:
+    """Map CLI environment aliases to the names accepted by the config loader."""
+    return _CONFIG_ENVIRONMENT_ALIASES.get(environment, environment)
+
 
 def parse_target(raw: str) -> dict[str, str]:
     parts = [part.strip() for part in raw.split(':', 3)]
@@ -169,7 +176,7 @@ async def backfill_one(container: Any, target: dict[str, str]) -> int:
 
 
 async def run_targets(*, environment: str, targets: list[dict[str, str]]) -> int:
-    config = load_config(environment)
+    config = load_config(config_environment(environment))
     container = build_container(config=config)
     failures = 0
     for target in targets:

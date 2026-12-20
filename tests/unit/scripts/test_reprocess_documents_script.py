@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 from pathlib import Path
+from typing import Any
 
 
 def _load_module() -> object:
@@ -38,3 +40,32 @@ def test_parse_target_accepts_company_document_version_filename() -> None:
         'version_id': 'v1',
         'filename': 'report.pdf',
     }
+
+
+def test_run_targets_maps_prod_to_production_config(monkeypatch: Any) -> None:
+    mod = _load_module()
+    loaded: list[str] = []
+
+    def fake_load_config(environment: str) -> object:
+        loaded.append(environment)
+        return object()
+
+    async def fake_backfill_one(container: object, target: dict[str, str]) -> int:
+        return 1
+
+    def fake_build_container(*, config: object) -> object:
+        return config
+
+    monkeypatch.setattr(mod, 'load_config', fake_load_config)
+    monkeypatch.setattr(mod, 'build_container', fake_build_container)
+    monkeypatch.setattr(mod, 'backfill_one', fake_backfill_one)
+
+    result = asyncio.run(
+        mod.run_targets(
+            environment='prod',
+            targets=[mod.parse_target('c1:d1:v1:report.pdf')],
+        )
+    )
+
+    assert result == 0
+    assert loaded == ['production']
