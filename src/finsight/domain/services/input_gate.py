@@ -14,7 +14,10 @@ from .input_gate_result import InputGateResult
 # ---------------------------------------------------------------------------
 
 _EMAIL_RE = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
-_PHONE_RE = re.compile(r'(?<!\d)(?:\+?\d[\s().-]*){7,}\d(?!\d)')
+# A phone number never starts right after a letter or hyphen: digit runs glued
+# to an identifier ("INV-2026-0912", "PO-12345678") are not phone numbers.
+# Masking them destroyed keyword search for exact-match questions (Dec 2026).
+_PHONE_RE = re.compile(r'(?<![\dA-Za-z-])(?:\+?\d[\s().-]*){7,}\d(?!\d)')
 _SSN_RE = re.compile(r'\b\d{3}-\d{2}-\d{4}\b')
 _CARD_RE = re.compile(r'\b(?:\d[ -]?){13,16}\b')
 
