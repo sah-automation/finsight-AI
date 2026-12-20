@@ -446,9 +446,18 @@ class AskQuestion:
                 question=question,
             )
 
-        filtered_candidates = self._citation_floor.apply(
-            reranked, reranker_available=reranker_available
-        )[0]
+        async def _citation_floor() -> tuple[list[Any], int]:
+            return self._citation_floor.apply(reranked, reranker_available=reranker_available)
+
+        filtered_candidates, _ = await run_traced_step(
+            self._tracing,
+            company_id,
+            'citation_relevance_floor',
+            _citation_floor,
+            attributes=lambda result: {
+                'candidates_dropped_below_floor': result[1],
+            },
+        )
 
         # Build structured answer blocks if enabled
         blocks: list[AnswerBlock] = []
