@@ -14,7 +14,7 @@ from finsight.adapters.llm._self_hosted_alias import (
     resolve_model_alias,
 )
 
-TARGET = 'bedrock/anthropic.claude-3-5-haiku-20241022-v1:0'
+TARGET = 'bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0'
 
 
 def test_placeholder_maps_to_routable_bedrock_model() -> None:
