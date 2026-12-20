@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from finsight.adapters.llm._self_hosted_alias import SELF_HOSTED_ALIASES
-from finsight.core.config import Environment, load_config, reset_config
+from finsight.core.config import Config, Environment, load_config, reset_config
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -63,21 +63,25 @@ PROD_ENV_VALUES = {
 
 
 @pytest.fixture
-def prod_answer_models(monkeypatch: pytest.MonkeyPatch) -> Iterable[dict[str, list[str]]]:
+def prod_config(monkeypatch: pytest.MonkeyPatch) -> Iterable[Config]:
     """Load the real production config through the validating loader."""
     reset_config()
     for key, value in PROD_ENV_VALUES.items():
         monkeypatch.setenv(key, value)
     monkeypatch.delenv('ENVIRONMENT', raising=False)
     try:
-        config = load_config(Environment.PRODUCTION)
-        answer = config.models.answer
-        yield {
-            'primary': [answer.primary, *answer.primary_fallbacks],
-            'cheap': [answer.cheap, *answer.cheap_fallbacks],
-        }
+        yield load_config(Environment.PRODUCTION)
     finally:
         reset_config()
+
+
+@pytest.fixture
+def prod_answer_models(prod_config: Config) -> dict[str, list[str]]:
+    answer = prod_config.models.answer
+    return {
+        'primary': [answer.primary, *answer.primary_fallbacks],
+        'cheap': [answer.cheap, *answer.cheap_fallbacks],
+    }
 
 
 def _approved_model_ids() -> set[str]:
@@ -141,3 +145,36 @@ class TestProductionBedrockModelLifecycle:
                     assert target not in others, (
                         f'alias target {target} collides with a primary chain model'
                     )
+
+
+class TestProdEvidenceThresholds:
+    def test_prod_evidence_thresholds_calibrated_for_rerank_fallback(
+        self, prod_config: Config
+    ) -> None:
+        """Prod evidence gate thresholds must be 0.15 while the reranker is down.
+
+        Measured from prod traces (``gen_ai.rerank.candidates``, Dec 2026) with
+        the Cohere reranker unavailable (Marketplace subscription blocked by an
+        account billing issue), so the evidence check runs on the fallback
+        path and compares against ``evidence_min_search_score`` (0.50 by
+        schema default):
+
+        - "What is the total on invoice INV-2026-0912?": best fused score
+          0.2118 (vector 0.3014, keyword 0.0028).
+        - "Why did margins fall in Q3?": best fused score 0.2968
+          (vector 0.4240, keyword 0.0000).
+
+        Both answerable questions sit far below 0.50, so the gate returned
+        "insufficient data" for every question. Lowering both thresholds to
+        0.15 (config validation couples them:
+        ``evidence_min_search_score >= evidence_min_score``) lets them pass
+        while staying well above the ~0.01-0.10 irrelevant-candidate band.
+        Golden-set no-answer questions return zero candidates, so they keep
+        failing with ``no_evidence`` regardless of the threshold.
+
+        Restore the schema defaults (0.30/0.50) once the reranker works again
+        and scores are re-measured (config switch guide section 5.24).
+        """
+        retrieval = prod_config.retrieval
+        assert retrieval.evidence_min_score == 0.15
+        assert retrieval.evidence_min_search_score == 0.15
