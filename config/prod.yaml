@@ -25,6 +25,9 @@ models:
   region: "${AWS_REGION}"
   answer:
     # Bedrock (us-east-1). Final fallback stays local.
+    # NOTE: "self_hosted/open_model_small" is a placeholder — no self-hosted
+    # server exists; the LLM adapter maps it to a routable in-region model
+    # (see phase1_as_built_deviations.md and adapters/llm self-hosted alias).
     primary: "bedrock/us.anthropic.claude-sonnet-5-5"
     primary_fallbacks:
       - "bedrock/us.anthropic.claude-sonnet-4-6"

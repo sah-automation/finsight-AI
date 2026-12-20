@@ -122,7 +122,9 @@ def test_gemini_3_system_instructions_carry_determinism_guidance(model_id: str) 
         ('groq/openai/gpt-oss-20b', 0.0),
         ('nvidia_nim/nvidia/nemotron-3.5-bolt-e4b', 0.0),
         ('nvidia_nim/google/gemma-4-31b-it', 0.0),
-        ('self_hosted/open_model_small', 0.0),
+        # The self_hosted placeholder is aliased to this routable model before
+        # the provider call (test_self_hosted_alias.py covers the mapping).
+        ('bedrock/anthropic.claude-3-5-haiku-20241022-v1:0', 0.0),
     ],
 )
 def test_non_gemini_provider_call_keeps_configured_sampling_params(

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
+from finsight.adapters.llm._self_hosted_alias import SELF_HOSTED_ALIASES
 from finsight.core.config import Environment, load_config, reset_config
 
 if TYPE_CHECKING:
@@ -109,15 +110,28 @@ class TestProductionBedrockModelLifecycle:
         assert ACTIVE_BEDROCK_MODELS.issubset(_approved_model_ids())
         assert ACTIVE_BEDROCK_MODELS.issubset(_priced_model_ids())
 
-    def test_prod_chains_contain_no_unroutable_placeholder_models(
+    def test_prod_chain_placeholders_resolve_to_routable_models(
         self, prod_answer_models: Iterable[str]
     ) -> None:
-        """The ``self_hosted/`` placeholder is not a routable litellm model.
+        """``self_hosted/`` placeholders must map to routable, approved models.
 
-        litellm rejects it with ``LLM Provider NOT provided`` (observed in prod
-        gateway logs, Dec 2026), so a chain ending in the placeholder has no
-        working last-resort fallback. Every prod chain model must be routable.
+        The config-switch guide mandates the self-hosted fallback-3 string, but
+        no self-hosted server exists in this deployment: litellm rejects the
+        placeholder with ``LLM Provider NOT provided`` (prod gateway logs,
+        Dec 2026). The LLM adapter aliases the placeholder to a routable
+        in-region model (``_self_hosted_alias.py``); this test keeps every
+        placeholder in the prod chains covered by a working, distinct alias.
         """
         chain = list(prod_answer_models)
         placeholders = [model for model in chain if model.startswith('self_hosted/')]
-        assert not placeholders, f'unroutable placeholder models in prod chains: {placeholders}'
+        assert placeholders, 'prod chains no longer use the self-hosted placeholder'
+        approved = _approved_model_ids()
+        priced = _priced_model_ids()
+        for placeholder in placeholders:
+            target = SELF_HOSTED_ALIASES.get(placeholder)
+            assert target, f'no routable alias for placeholder {placeholder}'
+            assert target in approved, f'alias target {target} is not approved'
+            assert target in priced, f'alias target {target} is not priced'
+            assert target not in EOL_BEDROCK_MODELS, f'alias target {target} is EOL'
+            others = [model for model in chain if model != placeholder]
+            assert target not in others, f'alias target {target} collides with a chain model'
