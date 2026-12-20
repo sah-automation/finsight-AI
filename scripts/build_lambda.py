@@ -59,6 +59,36 @@ PACKAGE_SUBPATH_EXCLUSIONS: dict[str, frozenset[str]] = {
     ),
 }
 
+# litellm >= 1.113 lazily imports parts of litellm.proxy from its core
+# completion and exception-mapping paths (file-id decoding, guardrail
+# exception mapping, budget timezone utils, MCP cost tracking). Excluding the
+# whole proxy tree broke every gateway chat call with
+# "No module named 'litellm.proxy'" (prod outage, Dec 2026). The full tree is
+# 56MB and does not fit the Lambda quota, so ship exactly the subset the core
+# paths import — verified by driving the real adapter call path — and keep
+# everything else excluded. scripts/verify_gateway_bundle.py re-checks the
+# built zip in CI so a litellm bump that adds a new proxy import fails loudly.
+GATEWAY_PROXY_INCLUDE: frozenset[str] = frozenset(
+    {
+        'litellm/proxy/__init__.py',
+        'litellm/proxy/_types.py',
+        'litellm/proxy/common_utils',
+        'litellm/proxy/auth',
+        'litellm/proxy/db',
+        'litellm/proxy/mcp_server',
+        'litellm/proxy/types_utils',
+        'litellm/proxy/openai_files_endpoints/__init__.py',
+        'litellm/proxy/openai_files_endpoints/common_utils.py',
+        'litellm/proxy/guardrails/__init__.py',
+        'litellm/proxy/guardrails/exception_utils.py',
+    }
+)
+
+
+def _matches_subpath(archive_name: str, subpath: str) -> bool:
+    return archive_name.startswith(subpath + '/') or archive_name == subpath
+
+
 # Fixed timestamp keeps the archive byte-for-byte reproducible.
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 
@@ -375,14 +405,17 @@ def _add_tree(
         archive_name = path.relative_to(root).as_posix()
         if excluded and _is_excluded(archive_name, excluded):
             continue
-        # Check package-specific subpath exclusions
+        # Check package-specific subpath exclusions. For the gateway, the
+        # verified litellm.proxy subset in GATEWAY_PROXY_INCLUDE survives the
+        # whole-tree exclusion (litellm core imports it at runtime).
         if subpath_exclusions:
-            skip = False
-            for subpath in subpath_exclusions:
-                if archive_name.startswith(subpath + '/') or archive_name == subpath:
-                    skip = True
-                    break
-            if skip:
+            excluded_subpath = any(
+                _matches_subpath(archive_name, sub) for sub in subpath_exclusions
+            )
+            kept = package == 'gateway' and any(
+                _matches_subpath(archive_name, keep) for keep in GATEWAY_PROXY_INCLUDE
+            )
+            if excluded_subpath and not kept:
                 continue
         _add_file(archive, path, archive_name)
 
