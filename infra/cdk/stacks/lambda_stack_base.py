@@ -347,14 +347,24 @@ class LambdaStackBase(Stack):
     def grant_bedrock_rerank(self, role: iam.IRole) -> None:
         """Allow a Lambda role to call the Bedrock rerank API.
 
-        The Rerank API requires two grants (AWS "Permissions for reranking in
-        Amazon Bedrock"): ``bedrock:Rerank`` on ``*`` — the action does not
-        accept foundation-model ARN scoping (prod AccessDenied on
-        ``bedrock:Rerank`` despite an ARN-scoped allow, Dec 2026) — and
-        ``bedrock:InvokeModel``, because the service invokes the reranker
-        model on the caller's behalf. The invoke grant uses the same model
-        resources as :meth:`grant_bedrock_invoke` (the API role makes no other
-        Bedrock calls; the docs permit the wildcard).
+        The Rerank API requires these grants (AWS "Permissions for reranking in
+        Amazon Bedrock"):
+
+        * ``bedrock:Rerank`` on ``*`` — the action does not accept
+          foundation-model ARN scoping (prod AccessDenied on ``bedrock:Rerank``
+          despite an ARN-scoped allow, Dec 2026).
+        * ``bedrock:InvokeModel`` — the service invokes the reranker model on
+          the caller's behalf; the grant uses the same model resources as
+          :meth:`grant_bedrock_invoke` (the API role makes no other Bedrock
+          calls; the docs permit the wildcard).
+        * ``aws-marketplace:Subscribe`` / ``ViewSubscriptions`` on ``*`` — the
+          configured reranker (Cohere Rerank) is an AWS Marketplace model.
+          Bedrock creates the subscription automatically on first invoke, but
+          only if the calling role can perform these actions (prod
+          ValidationException "Model access is denied due to ...
+          aws-marketplace:ViewSubscriptions, aws-marketplace:Subscribe", Dec
+          2026; AWS re:Post "Resolve AWS Marketplace permission errors in
+          Bedrock"). Marketplace actions do not accept resource-level scoping.
         """
         role.add_to_policy(
             iam.PolicyStatement(
@@ -366,6 +376,15 @@ class LambdaStackBase(Stack):
             iam.PolicyStatement(
                 actions=['bedrock:InvokeModel'],
                 resources=self.bedrock_model_resources(),
+            )
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=[
+                    'aws-marketplace:Subscribe',
+                    'aws-marketplace:ViewSubscriptions',
+                ],
+                resources=['*'],
             )
         )
 

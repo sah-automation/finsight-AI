@@ -442,6 +442,41 @@ def test_api_role_can_rerank_with_bedrock() -> None:
     assert 'foundation-model' in json.dumps(resources)
 
 
+def test_api_role_can_subscribe_marketplace_models() -> None:
+    """Cohere Rerank is an AWS Marketplace model.
+
+    Bedrock creates the Marketplace subscription automatically on first invoke,
+    but only when the calling role can perform ``aws-marketplace:Subscribe`` /
+    ``ViewSubscriptions`` (prod ValidationException "Model access is denied due
+    to ... aws-marketplace:ViewSubscriptions, aws-marketplace:Subscribe", Dec
+    2026; AWS re:Post "Resolve AWS Marketplace permission errors in Bedrock",
+    updated 2026-11-17). Marketplace actions do not accept resource-level
+    scoping, so the grant is on ``*``.
+    """
+    template = _compute_template_with_gateway('prod')
+    statements = _statements_for_function(template, 'ApiFunction')
+
+    required = {'aws-marketplace:Subscribe', 'aws-marketplace:ViewSubscriptions'}
+    marketplace_statements = [s for s in statements if required & set(_actions(s))]
+    assert marketplace_statements, (
+        'the Cohere reranker is a Marketplace model; the API role needs '
+        'aws-marketplace:Subscribe + ViewSubscriptions to complete the '
+        'automatic subscription on first invoke'
+    )
+    for statement in marketplace_statements:
+        resource = statement.get('Resource')
+        allowed = resource == '*' or (isinstance(resource, list) and '*' in resource)
+        assert allowed, f'marketplace grants must be on "*" (no scoping): {statement}'
+
+
+def test_non_bedrock_environment_has_no_marketplace_grants() -> None:
+    """Marketplace grants are rerank-specific and Bedrock-only; dev/staging use
+    another reranker provider, so their roles must stay free of them."""
+    actions, _ = _role_permissions_for_function(_compute_template('dev'), 'ApiFunction')
+
+    assert not {action for action in actions if action.startswith('aws-marketplace:')}
+
+
 def test_non_bedrock_environment_has_no_bedrock_grants() -> None:
     """Dev/staging use another provider; their roles stay free of Bedrock actions."""
     actions, _ = _role_permissions_for_function(_compute_template('dev'), 'ApiFunction')
