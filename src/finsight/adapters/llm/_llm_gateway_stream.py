@@ -20,6 +20,7 @@ from ._llm_gateway_gemini import (
 )
 from ._llm_gateway_messages import _extract_text
 from ._llm_gateway_usage import _alert_fallback_3, _record_usage
+from ._self_hosted_alias import resolve_model_alias
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,8 +37,10 @@ def _build_provider_call(
     gateway keeps them out of the provider call and folds determinism guidance
     into the system instructions instead. Other model families are untouched.
     """
+    configured_model = model.get('model_id') or model.get('model')
+    routable_model = resolve_model_alias(str(configured_model)) if configured_model else None
     kwargs: dict[str, Any] = {
-        'model': model.get('model_id') or model.get('model'),
+        'model': routable_model,
         'messages': messages,
         'stream': True,
         'max_tokens': model.get('max_tokens'),

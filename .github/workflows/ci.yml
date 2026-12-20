@@ -472,6 +472,12 @@ jobs:
       - name: Build Lambda package
         run: make lambda-build
 
+      # Drives litellm's real call path against the built gateway.zip: catches
+      # missing lazy imports (e.g. the litellm.proxy exclusion outage, Dec 2026)
+      # that a static scan cannot see.
+      - name: Verify gateway bundle imports
+        run: uv run python scripts/verify_gateway_bundle.py
+
       - name: Build container image
         run: docker build -t finsight-ai:ci .
 

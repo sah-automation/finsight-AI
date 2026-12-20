@@ -355,6 +355,77 @@ def test_gateway_package_carries_litellm_chain_and_bridge(
     assert run_sh_mode & 0o111, 'run.sh must be executable'
 
 
+def test_gateway_package_includes_required_litellm_proxy_subset(
+    source_tree: Path, deps_dir: Path, tmp_path: Path
+) -> None:
+    """gateway.zip must ship the litellm.proxy modules litellm core imports.
+
+    litellm >= 1.113 lazily imports ``litellm.proxy.*`` from its core
+    completion/exception paths (e.g. ``proxy.openai_files_endpoints.common_utils``,
+    ``proxy.guardrails.exception_utils``, ``proxy.common_utils.timezone_utils``).
+    Excluding the whole proxy tree broke every prod chat call with
+    ``No module named 'litellm.proxy'``. The verified subset must travel; the
+    rest of the 56MB proxy tree must stay out to fit the Lambda quota.
+    """
+    proxy = deps_dir / 'litellm' / 'proxy'
+    for subpackage in (
+        'common_utils',
+        'auth',
+        'db',
+        'mcp_server',
+        'types_utils',
+        'openai_files_endpoints',
+        'guardrails',
+    ):
+        (proxy / subpackage).mkdir(parents=True)
+    (proxy / '__init__.py').write_text('', encoding='utf-8')
+    (proxy / '_types.py').write_text('', encoding='utf-8')
+    (proxy / 'common_utils' / 'timezone_utils.py').write_text('', encoding='utf-8')
+    (proxy / 'auth' / 'user_api_key_auth.py').write_text('', encoding='utf-8')
+    (proxy / 'db' / 'native_database.py').write_text('', encoding='utf-8')
+    (proxy / 'mcp_server' / 'cost_calculator.py').write_text('', encoding='utf-8')
+    (proxy / 'types_utils' / 'dynamic_duration.py').write_text('', encoding='utf-8')
+    (proxy / 'openai_files_endpoints' / '__init__.py').write_text('', encoding='utf-8')
+    (proxy / 'openai_files_endpoints' / 'common_utils.py').write_text('', encoding='utf-8')
+    (proxy / 'openai_files_endpoints' / 'files_endpoints.py').write_text('', encoding='utf-8')
+    (proxy / 'guardrails' / '__init__.py').write_text('', encoding='utf-8')
+    (proxy / 'guardrails' / 'exception_utils.py').write_text('', encoding='utf-8')
+    (proxy / 'guardrails' / 'custom_guardrail_hooks.py').write_text('', encoding='utf-8')
+    # Proxy-server-only weight: must never ship.
+    (proxy / 'server.py').write_text('', encoding='utf-8')
+    (proxy / 'litellm_pre_call_utils.py').write_text('', encoding='utf-8')
+
+    output = tmp_path / 'out'
+    build_lambda_module.build_lambda(
+        output, source_root=source_tree, deps_dir=deps_dir, package='gateway'
+    )
+
+    names = _zip_names(output / 'gateway.zip')
+    included = (
+        'litellm/proxy/__init__.py',
+        'litellm/proxy/_types.py',
+        'litellm/proxy/common_utils/timezone_utils.py',
+        'litellm/proxy/auth/user_api_key_auth.py',
+        'litellm/proxy/db/native_database.py',
+        'litellm/proxy/mcp_server/cost_calculator.py',
+        'litellm/proxy/types_utils/dynamic_duration.py',
+        'litellm/proxy/openai_files_endpoints/__init__.py',
+        'litellm/proxy/openai_files_endpoints/common_utils.py',
+        'litellm/proxy/guardrails/__init__.py',
+        'litellm/proxy/guardrails/exception_utils.py',
+    )
+    for name in included:
+        assert name in names, f'missing from gateway.zip: {name}'
+    excluded = (
+        'litellm/proxy/server.py',
+        'litellm/proxy/litellm_pre_call_utils.py',
+        'litellm/proxy/openai_files_endpoints/files_endpoints.py',
+        'litellm/proxy/guardrails/custom_guardrail_hooks.py',
+    )
+    for name in excluded:
+        assert name not in names, f'proxy weight leaked into gateway.zip: {name}'
+
+
 def test_gateway_run_sh_boots_uvicorn_on_port(
     source_tree: Path, deps_dir: Path, tmp_path: Path
 ) -> None:
