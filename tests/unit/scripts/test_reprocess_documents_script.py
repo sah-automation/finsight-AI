@@ -8,6 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 
 def _load_module() -> object:
     script = Path(__file__).resolve().parents[3] / 'scripts' / 'reprocess_documents.py'
@@ -51,7 +53,9 @@ def test_run_targets_maps_prod_to_production_config(monkeypatch: Any) -> None:
         loaded.append(environment)
         return object()
 
-    async def fake_backfill_one(container: object, target: dict[str, str]) -> int:
+    async def fake_backfill_one(
+        container: object, target: dict[str, str], *, reader: object = None
+    ) -> int:
         return 1
 
     def fake_build_container(*, config: object) -> object:
@@ -134,3 +138,54 @@ def test_read_tables_fetches_source_and_calls_reader_with_company_id_and_bytes()
     assert calls[1][2] == b'%PDF-fixture'
     assert calls[1][3]['filename'] == 'report.pdf'
     assert calls[1][3]['key'].endswith('report.pdf')
+
+
+def test_resolve_reader_selects_registered_reader_by_name() -> None:
+    mod = _load_module()
+    textract = SimpleNamespace(read=_fake_read)
+    container = SimpleNamespace(reader_registry=SimpleNamespace(textract=textract))
+
+    assert mod._resolve_reader(container, 'textract') is textract
+    with pytest.raises(ValueError, match='Unknown reader'):
+        mod._resolve_reader(container, 'missing')
+
+
+def test_read_tables_uses_forced_reader_instead_of_configured_reader() -> None:
+    mod = _load_module()
+    calls: list[tuple[Any, ...]] = []
+    forced_result = SimpleNamespace(tables=[{'table_id': 'table-1', 'rows': []}])
+
+    class ForcedReader:
+        async def read(self, company_id: Any, content: Any, **kwargs: Any) -> Any:
+            calls.append(('forced', company_id, content, kwargs))
+            return forced_result
+
+    class ConfiguredReader:
+        async def read(self, company_id: Any, content: Any, **kwargs: Any) -> Any:
+            calls.append(('configured', company_id, content, kwargs))
+            return SimpleNamespace(tables=[])
+
+    class FakeStorage:
+        async def get_object(self, company_id: Any, key: Any, **kwargs: Any) -> bytes:
+            return b'%PDF-fixture'
+
+    container = SimpleNamespace(
+        object_storage=FakeStorage(),
+        ingestion=SimpleNamespace(page_router=ConfiguredReader(), reader=None),
+        reader_registry=SimpleNamespace(page_router=None),
+    )
+
+    result = asyncio.run(
+        mod._read_tables(
+            container,
+            key='c1/documents/d1/versions/v1/scan.pdf',
+            company_id='c1',
+            filename='scan.pdf',
+            forced_reader=ForcedReader(),
+        )
+    )
+
+    assert result is forced_result
+    assert len(calls) == 1
+    assert calls[0][0] == 'forced'
+    assert calls[0][2] == b'%PDF-fixture'
