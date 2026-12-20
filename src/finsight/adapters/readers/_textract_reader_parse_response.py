@@ -121,9 +121,12 @@ def _parse_response(
                 'BoundingBox', geometry.get('boundingBox', geometry.get('BoundingBox'))
             )
 
+        headers = list(rows[0]) if rows else []
         table_obj = {
             'page': page,
             'page_number': page,
+            'headers': headers,
+            'header': headers,
             'rows': rows,
             'table': rows,
             'data': rows,

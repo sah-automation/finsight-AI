@@ -120,7 +120,16 @@ class TestStructuredAnswerBuilder:
         """Test chart ID extraction from question."""
         mock_chart_port.get.return_value = {
             'labels': ['Q1', 'Q2'],
-            'datasets': [],
+            'datasets': [
+                {
+                    'label': 'Revenue',
+                    'data': ['100', '120'],
+                    'points': [
+                        {'value': '100', 'computation_status': 'computed'},
+                        {'value': '120', 'computation_status': 'computed'},
+                    ],
+                }
+            ],
             'variance_rows': [],
             'reason': 'test',
             'export': {},

@@ -12,15 +12,19 @@ from typing import Any
 
 from finsight.core.types import CompanyId, DocumentId
 from finsight.domain.entities.document_table import DocumentTable
+from finsight.domain.services.document_table_headers import resolve_headers
 from finsight.domain.services.document_table_payload import (
     ACTIVE_KEYS,
+    CURRENCY_KEYS,
     HEADER_KEYS,
     HTML_KEYS,
     PAGE_KEYS,
+    PERIOD_KEYS,
     READER_INDEX_KEYS,
     REVIEW_KEYS,
     ROW_KEYS,
     TABLE_ID_KEYS,
+    UNIT_KEYS,
     as_bool,
     build_metadata,
     column_count,
@@ -149,6 +153,7 @@ class DocumentTableNormalizer:
     ) -> tuple[dict[str, Any], bool]:
         rows = normalise_rows(first_value(raw, *ROW_KEYS))
         headers = normalise_headers(first_value(raw, *HEADER_KEYS))
+        headers, rows = resolve_headers(headers, rows)
         page = resolve_page(raw, ordinal, page_numbers)
         table_id = resolve_table_id(raw, ordinal)
         review = self._review_flag(raw, needs_review)
@@ -170,6 +175,14 @@ class DocumentTableNormalizer:
             'html': rendered_html,
             'metadata': build_metadata(raw, ordinal),
         }
+        for target, names in (
+            ('units', UNIT_KEYS),
+            ('currency', CURRENCY_KEYS),
+            ('period', PERIOD_KEYS),
+        ):
+            value = first_value(raw, *names)
+            if value is not None:
+                payload[target] = jsonable(value)
         return payload, active
 
     @staticmethod

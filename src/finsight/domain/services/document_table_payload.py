@@ -24,6 +24,9 @@ PAGE_KEYS = ('page', 'page_number', 'pageNumber', 'virtual_page', 'page_from')
 HTML_KEYS = ('html', 'html_text', 'table_html', 'html_content')
 REVIEW_KEYS = ('needs_review', 'needsReview', 'review', 'flagged')
 ACTIVE_KEYS = ('is_active', 'isActive', 'active')
+UNIT_KEYS = ('units', 'unit', 'unit_of_measure', 'uom')
+CURRENCY_KEYS = ('currency', 'currency_code', 'iso_currency')
+PERIOD_KEYS = ('period', 'period_label', 'fiscal_period')
 METADATA_KEYS = (
     'bbox',
     'bounding_box',
@@ -226,13 +229,16 @@ def iter_tables(value: Any) -> list[Any]:
 
 __all__ = [
     'ACTIVE_KEYS',
+    'CURRENCY_KEYS',
     'HEADER_KEYS',
     'HTML_KEYS',
     'PAGE_KEYS',
+    'PERIOD_KEYS',
     'READER_INDEX_KEYS',
     'REVIEW_KEYS',
     'ROW_KEYS',
     'TABLE_ID_KEYS',
+    'UNIT_KEYS',
     'as_bool',
     'as_int',
     'build_metadata',
