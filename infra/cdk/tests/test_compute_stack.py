@@ -389,13 +389,56 @@ def test_gateway_role_can_invoke_bedrock_models() -> None:
     assert rendered != '["*"]'
 
 
-def test_api_role_can_rerank_with_bedrock() -> None:
-    """Prod reranking runs in the API Lambda via bedrock-agent-runtime."""
-    actions, resources = _role_permissions_for_function(
-        _compute_template_with_gateway('prod'), 'ApiFunction'
-    )
+def _statements_for_function(template: Template, function_fragment: str) -> list[dict]:
+    """Return every IAM policy statement attached to a Lambda function's role."""
+    functions = template.find_resources('AWS::Lambda::Function')
+    function = next(value for key, value in functions.items() if function_fragment in key)
+    role_ref = function['Properties'].get('Role', {})
+    role_id = role_ref.get('Fn::GetAtt', [None])[0] if isinstance(role_ref, dict) else None
+    assert role_id, f'{function_fragment} has no role reference'
 
-    assert 'bedrock:Rerank' in actions
+    statements: list[dict] = []
+    for policy in template.find_resources('AWS::IAM::Policy').values():
+        roles = policy['Properties'].get('Roles', [])
+        if role_id not in json.dumps(roles):
+            continue
+        statements.extend(
+            entry
+            for entry in _statement_entries(policy['Properties'].get('PolicyDocument', {}))
+            if isinstance(entry, dict)
+        )
+    return statements
+
+
+def test_api_role_can_rerank_with_bedrock() -> None:
+    """Prod reranking runs in the API Lambda via bedrock-agent-runtime.
+
+    The Rerank API authorizes ``bedrock:Rerank`` against ``*`` — the action
+    does not accept foundation-model ARN scoping (prod AccessDenied on
+    ``bedrock:Rerank`` despite an ARN-scoped allow, Dec 2026; AWS "Permissions
+    for reranking in Amazon Bedrock" requires ``bedrock:Rerank`` on ``*``).
+    The service also invokes the reranker model on the caller's behalf, so the
+    role needs ``bedrock:InvokeModel`` on the model resources.
+    """
+    template = _compute_template_with_gateway('prod')
+    statements = _statements_for_function(template, 'ApiFunction')
+
+    rerank_statements = [s for s in statements if 'bedrock:Rerank' in _actions(s)]
+    assert rerank_statements, 'API role is missing bedrock:Rerank'
+    for statement in rerank_statements:
+        resource = statement.get('Resource')
+        allowed = resource == '*' or (isinstance(resource, list) and '*' in resource)
+        assert allowed, f'bedrock:Rerank must be granted on "*" (no ARN scoping): {statement}'
+
+    actions: set[str] = set()
+    resources: list[object] = []
+    for statement in statements:
+        actions.update(_actions(statement))
+        resources.append(statement.get('Resource'))
+    assert 'bedrock:InvokeModel' in actions, (
+        'the Rerank API invokes the reranker model for the caller; '
+        'the role needs bedrock:InvokeModel on the model resources'
+    )
     assert 'foundation-model' in json.dumps(resources)
 
 
