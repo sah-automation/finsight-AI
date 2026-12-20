@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 
@@ -69,3 +70,67 @@ def test_run_targets_maps_prod_to_production_config(monkeypatch: Any) -> None:
 
     assert result == 0
     assert loaded == ['production']
+
+
+def _fake_read(*args: object, **kwargs: object) -> None:
+    return None
+
+
+def test_select_reader_prefers_container_page_router() -> None:
+    mod = _load_module()
+    ingestion_reader = SimpleNamespace(read=_fake_read)
+    registry_reader = SimpleNamespace(read=_fake_read)
+
+    selected = mod._select_reader(
+        SimpleNamespace(
+            page_router=None,
+            ingestion=SimpleNamespace(page_router=None, reader=ingestion_reader),
+            reader_registry=SimpleNamespace(page_router=registry_reader),
+        )
+    )
+
+    assert selected is ingestion_reader
+
+
+def test_read_tables_fetches_source_and_calls_reader_with_company_id_and_bytes() -> None:
+    mod = _load_module()
+    calls: list[tuple[Any, ...]] = []
+    reader_result = SimpleNamespace(tables=[{'table_id': 'table-1', 'rows': []}])
+
+    class FakeReader:
+        async def read(self, company_id: Any, content: Any, **kwargs: Any) -> Any:
+            calls.append(('reader', company_id, content, kwargs))
+            return reader_result
+
+    class FakeStorage:
+        async def get_object(self, company_id: Any, key: Any, **kwargs: Any) -> bytes:
+            calls.append(('storage', company_id, key, kwargs))
+            return b'%PDF-fixture'
+
+    container = SimpleNamespace(
+        object_storage=FakeStorage(),
+        ingestion=SimpleNamespace(page_router=FakeReader(), reader=None),
+        reader_registry=SimpleNamespace(page_router=None),
+    )
+
+    result = asyncio.run(
+        mod._read_tables(
+            container,
+            key='c1/documents/d1/versions/v1/report.pdf',
+            company_id='c1',
+            filename='report.pdf',
+        )
+    )
+
+    assert result is reader_result
+    assert calls[0] == (
+        'storage',
+        'c1',
+        'c1/documents/d1/versions/v1/report.pdf',
+        {},
+    )
+    assert calls[1][0] == 'reader'
+    assert calls[1][1] == 'c1'
+    assert calls[1][2] == b'%PDF-fixture'
+    assert calls[1][3]['filename'] == 'report.pdf'
+    assert calls[1][3]['key'].endswith('report.pdf')

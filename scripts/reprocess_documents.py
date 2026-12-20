@@ -100,33 +100,48 @@ def _tables_from_reader_result(reader_result: Any) -> list[Any]:
     return list(tables) if isinstance(tables, list) else []
 
 
+def _select_reader(container: Any) -> Any:
+    """Find the configured page router/reader exposed by the composition root."""
+    scopes = (
+        container,
+        getattr(container, 'ingestion', None),
+        getattr(container, 'reader_registry', None),
+    )
+    for scope in scopes:
+        if scope is None:
+            continue
+        for attr in ('page_router', 'reader', 'document_reader', 'primary_reader'):
+            value = getattr(scope, attr, None)
+            if value is not None and callable(getattr(value, 'read', None)):
+                return value
+    return None
+
+
+def _source_getter(storage: Any) -> Any:
+    for name in ('get_object', 'download', 'fetch', 'read_object', 'read'):
+        value = getattr(storage, name, None)
+        if callable(value):
+            return value
+    raise TypeError('object_storage cannot provide source bytes for reprocess')
+
+
 async def _read_tables(container: Any, *, key: str, company_id: str, filename: str) -> Any:
-    page_router = getattr(container, 'page_router', None)
-    if page_router is not None and callable(getattr(page_router, 'read', None)):
-        try:
-            return await _maybe_await(
-                page_router.read(key, company_id=company_id, filename=filename)
-            )
-        except TypeError:
-            return await _maybe_await(page_router.read(key))
-
-    reader = getattr(container, 'reader', None) or getattr(container, 'document_reader', None)
-    if reader is not None and callable(getattr(reader, 'read', None)):
-        try:
-            return await _maybe_await(reader.read(key, company_id=company_id, filename=filename))
-        except TypeError:
-            return await _maybe_await(reader.read(key))
-
+    reader = _select_reader(container)
     storage = getattr(container, 'object_storage', None)
-    if storage is None:
-        raise RuntimeError('No page_router/reader/object_storage available for reprocess')
-    getter = getattr(storage, 'get_bytes', None) or getattr(storage, 'download_bytes', None)
-    if not callable(getter):
-        raise TypeError('object_storage cannot provide bytes for reprocess')
-    data = await _maybe_await(getter(key))
-    if reader is not None and callable(getattr(reader, 'read_bytes', None)):
-        return await _maybe_await(reader.read_bytes(data, filename=filename))
-    raise RuntimeError('No reader available to parse downloaded bytes')
+    if reader is None or storage is None:
+        raise RuntimeError('No configured reader/object_storage available for reprocess')
+
+    data = await _maybe_await(_source_getter(storage)(company_id, key))
+    return await _maybe_await(
+        reader.read(
+            company_id,
+            data,
+            key=key,
+            file_path=key,
+            filename=filename,
+            file_name=filename,
+        )
+    )
 
 
 async def backfill_one(container: Any, target: dict[str, str]) -> int:
