@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from finsight.core.config import load_config
 from finsight.entrypoints.api import app as app_module
 from finsight.entrypoints.api import main as main_module
 
@@ -43,3 +45,25 @@ def test_main_exposes_app_on_first_access(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(main_module, '_get_app', lambda: sentinel)
 
     assert main_module.app is sentinel
+
+
+def test_create_app_logs_all_active_switch_values(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    config = load_config('test')
+    monkeypatch.setattr(app_module, 'load_config', lambda: config)
+    monkeypatch.setattr(app_module, 'build_container', lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(app_module.providers, 'init', lambda _value: None)
+    monkeypatch.setattr(app_module, 'configure_logging', lambda **_kwargs: None)
+
+    with caplog.at_level(logging.INFO, logger=app_module.__name__):
+        app_module.create_app()
+
+    records = [
+        record for record in caplog.records if record.message.startswith('Active switch values:')
+    ]
+    assert records, 'expected an active-switch startup log record'
+    logged = getattr(records[-1], 'switches', {})
+    assert 'parallel_steps' in logged
+    assert 'question_flow.structured_blocks_enabled' in logged
+    assert 'question_flow.understand_mode' in logged

@@ -39,6 +39,29 @@ _SENSITIVE_NAME_TOKENS: tuple[str, ...] = (
 
 # Metric keys that are safe to keep on spans even though their names contain
 # sensitive substrings. These are aggregates (counts/latencies), never content.
+# Config switch tags are produced by a single collector that never includes
+# credentials or content. Their key names may contain words like "question" or
+# "prompt" (for example ``question_flow.structured_blocks_enabled``), so they
+# are sanitised separately from ordinary content attributes.
+_TRUSTED_SWITCH_ATTRIBUTE_KEYS: frozenset[str] = frozenset(
+    {'active_switch_values', 'active_switches', 'switches'}
+)
+_SWITCH_CONTENT_FIELDS: frozenset[str] = frozenset(
+    {
+        'answer',
+        'answer_text',
+        'chunk_text',
+        'document_text',
+        'pii',
+        'prompt',
+        'question',
+        'question_text',
+        'raw_text',
+        'secret',
+        'token',
+    }
+)
+
 _TOKEN_METRIC_KEYS: frozenset[str] = frozenset(
     {
         'first_token_latency_ms',
@@ -77,6 +100,32 @@ def _looks_sensitive_text(value: Any) -> bool:
         if token in lowered:
             return True
     return any(pattern.search(value) for pattern in _PII_VALUE_PATTERNS)
+
+
+def _sanitize_switch_list(value: Any) -> list[Any]:
+    cleaned: list[Any] = []
+    for item in value:
+        if isinstance(item, Mapping):
+            cleaned.append(_sanitize_switch_mapping(item))
+        elif not _looks_sensitive_text(item):
+            cleaned.append(item)
+    return cleaned
+
+
+def _sanitize_switch_mapping(value: Mapping[Any, Any]) -> dict[str, Any]:
+    """Preserve switch key names while still removing content-like values."""
+    cleaned: dict[str, Any] = {}
+    for key, nested_value in value.items():
+        name = str(key)
+        if name.lower() in _SWITCH_CONTENT_FIELDS or _looks_sensitive_text(nested_value):
+            continue
+        if isinstance(nested_value, Mapping):
+            cleaned[name] = _sanitize_switch_mapping(nested_value)
+        elif isinstance(nested_value, (list, tuple)):
+            cleaned[name] = _sanitize_switch_list(nested_value)
+        else:
+            cleaned[name] = nested_value
+    return cleaned
 
 
 def _sanitize_mapping(value: Mapping[Any, Any]) -> dict[str, Any]:
@@ -139,6 +188,9 @@ def _sanitize_attribute(key: Any, value: Any) -> tuple[bool, Any]:
     # still walked below to strip PII, credentials and signed URLs.
     if lowered.startswith(('gen_ai.prompt.', 'gen_ai.completion.')):
         return _sanitize_genai_content(value)
+
+    if lowered in _TRUSTED_SWITCH_ATTRIBUTE_KEYS and isinstance(value, Mapping):
+        return True, _sanitize_switch_mapping(value)
 
     if any(token in lowered for token in _SENSITIVE_NAME_TOKENS):
         return False, None

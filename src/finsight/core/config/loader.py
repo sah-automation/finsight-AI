@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from finsight.core.logging import never_log
 
+from .active_switches import collect_active_switch_values
 from .models import Config, Environment, PermissionsConfig
 
 logger = logging.getLogger(__name__)
@@ -209,21 +210,13 @@ class ConfigLoader:
         if config.web is not None and config.web.vercel is not None:
             validate_never_log_file(config.web.vercel.never_log_file, self.config_dir)
 
-        # Log active switch values for traceability
-        switches = getattr(config, 'switches', None)
-        if switches is not None:
-            sp_val = getattr(switches, 'secrets_provider', None)
-            if sp_val is not None:
-                logger.info('Active provider mode: %s', sp_val)
-            vector_store = getattr(switches, 'vector_store', None)
-            if vector_store is not None:
-                logger.info('Active vector_store: %s', vector_store)
-            observability_backend = getattr(switches, 'observability_backend', None)
-            if observability_backend is not None:
-                logger.info('Active observability_backend: %s', observability_backend)
-            llm_transport = getattr(switches, 'llm_transport', None)
-            if llm_transport is not None:
-                logger.info('Active llm_transport: %s', llm_transport)
+        # Config Switch Guide rule 8: log every active switch value at startup.
+        switch_values = collect_active_switch_values(config)
+        logger.info(
+            'Active switch values: %s',
+            switch_values,
+            extra={'switches': switch_values},
+        )
 
         self._config = config
         return config

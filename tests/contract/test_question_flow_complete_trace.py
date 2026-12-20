@@ -163,6 +163,9 @@ def test_question_flow_emits_complete_correlated_trace() -> None:
             assert 'active_switch_values' in span.attributes, (
                 f'span {span.name!r} missing active switch tags'
             )
+            assert (
+                'question_flow.structured_blocks_enabled' in span.attributes['active_switch_values']
+            ), f'span {span.name!r} missing question-flow switch tags'
 
         # One trace per request: an LLM span with real duration and token counts.
         llm = _llm_span(spans)

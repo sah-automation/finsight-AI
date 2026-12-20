@@ -6,6 +6,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from finsight.core.config.active_switches import collect_active_switch_values
+
 
 def _resolve_config(*args: Any, **kwargs: Any) -> Any:
     for arg in args:
@@ -189,33 +191,17 @@ def _resolve_switch_enabled(config: Any, raw_enabled: Any) -> bool:
 
 
 def _active_switch_values(switches_or_config: Any) -> dict[str, Any]:
-    """Return a plain dict of active switch values (best-effort)."""
-
-    switches = _config_switches(switches_or_config)
-    if switches is None and hasattr(switches_or_config, 'config'):
-        switches = _config_switches(getattr(switches_or_config, 'config', None))
-    if switches is None:
-        switches = switches_or_config
-    if isinstance(switches, Mapping):
-        try:
-            return {str(k): v for k, v in switches.items()}
-        except Exception:
-            return {}
-    if switches is None:
-        return {}
-    result: dict[str, Any] = {}
+    """Return every active switch value as a plain, redacted dict."""
+    candidate = switches_or_config
+    if candidate is not None and not hasattr(candidate, 'switches'):
+        if isinstance(candidate, Mapping) and 'switches' not in candidate:
+            candidate = None
+        elif not isinstance(candidate, Mapping):
+            candidate = getattr(candidate, 'config', candidate)
     try:
-        _model_fields = (
-            getattr(type(switches), 'model_fields', None)
-            or getattr(switches, 'model_fields', None)
-            or {}
-        )
-        for field in _model_fields:
-            value = getattr(switches, field, None)
-            result[str(field)] = value
+        return collect_active_switch_values(candidate)
     except Exception:
-        pass
-    return result
+        return {}
 
 
 TRACING_ALIAS_NAMES: tuple[str, ...] = (
@@ -259,9 +245,11 @@ def _ensure_standard_span_attributes(
     merged.setdefault('operation_name', merged.get('step'))
     switches = _active_switch_values(config)
     if switches:
-        merged.setdefault('active_switch_values', switches)
-        merged.setdefault('active_switches', switches)
-        merged.setdefault('switches', switches)
+        # The loaded config is authoritative: overwrite any partial values
+        # supplied by decorator adapters so every span carries the full set.
+        merged['active_switch_values'] = switches
+        merged['active_switches'] = switches
+        merged['switches'] = switches
     merged.setdefault('duration', merged.get('duration_ms'))
     merged.setdefault('cache_hit', merged.get('cache_hit', False))
     merged.setdefault('retry_count', merged.get('retries', 0))

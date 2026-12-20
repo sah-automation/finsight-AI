@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from finsight.composition import build_container, providers
+from finsight.core.config.active_switches import collect_active_switch_values
 from finsight.core.config.loader import ConfigError as LoaderConfigError
 from finsight.core.config.loader import load_config
 from finsight.core.config.models.chart_spec import ChartType
@@ -79,22 +80,8 @@ def create_app() -> FastAPI:
 
 
 def _apply_switch_values(config: Any) -> None:
-    """Publish the configured switch values for runtime reads."""
-    switches = getattr(config, 'switches', None)
-    if switches is not None and hasattr(switches, 'model_dump'):
-        values = switches.model_dump()
-    elif isinstance(switches, dict):
-        values = dict(switches)
-    else:
-        values = {}
-    question_flow = getattr(config, 'question_flow', None)
-    if question_flow is not None:
-        values['structured_blocks_enabled'] = bool(
-            getattr(question_flow, 'structured_blocks_enabled', False)
-        )
-    metric_norm = getattr(config, 'metric_normalization', None)
-    if metric_norm is not None:
-        values['metric_normalization_enabled'] = bool(getattr(metric_norm, 'enabled', True))
+    """Publish every active switch value for runtime reads and trace tags."""
+    values = collect_active_switch_values(config)
     set_switch_values(values)
     logging.getLogger(__name__).info('Active switch values: %s', values, extra={'switches': values})
 
