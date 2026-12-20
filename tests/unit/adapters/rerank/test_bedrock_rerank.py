@@ -91,6 +91,35 @@ def test_bedrock_rerank_calls_agent_runtime_and_parses_scores() -> None:
     )
 
 
+def test_bedrock_rerank_scores_follow_explicit_indices() -> None:
+    """An explicit ``index: 0`` must not fall through to the response position.
+
+    Bedrock returns results sorted by relevance, so the candidate at batch
+    position 0 can appear anywhere in the response; ``index or position``
+    misattributed its score and let a later result overwrite it (prod rerank
+    path, Dec 2026).
+    """
+
+    class _ReorderClient:
+        def rerank(self, **kwargs: Any) -> dict[str, Any]:
+            return {
+                'results': [
+                    {'index': 2, 'relevanceScore': 0.9},
+                    {'index': 0, 'relevanceScore': 0.5},
+                    {'index': 1, 'relevanceScore': 0.1},
+                ]
+            }
+
+    reranker = CohereReranker(config=_config(), bedrock_client=_ReorderClient())
+
+    result = asyncio.run(
+        reranker.rerank(COMPANY, question='Which was profit?', candidates=_candidates())
+    )
+
+    # Attribution: c3=0.9, c1=0.5, c2=0.1 → order c3, c1, c2.
+    assert [candidate['chunk_id'] for candidate in result] == ['c3', 'c1', 'c2']
+
+
 def test_bedrock_rerank_uses_configured_region(monkeypatch: Any) -> None:
     captured: dict[str, Any] = {}
     client = _FakeBedrockClient()
