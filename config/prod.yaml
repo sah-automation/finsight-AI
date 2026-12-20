@@ -153,6 +153,19 @@ reranker:
   max_retries: 2
   batch_size: 50
 
+# Evidence-gate calibration for the reranker-down fallback path (schema
+# defaults: evidence_min_score 0.30, evidence_min_search_score 0.50).
+# Measured prod best fused scores with Cohere rerank unavailable: 0.2118
+# (invoice INV-2026-0912) and 0.2968 (Q3 margins) — answerable questions
+# scored below the default 0.50 fallback gate and returned "insufficient
+# data". 0.15 stays above the ~0.01-0.10 irrelevant-candidate band.
+# Restore the schema defaults once the reranker works again and scores are
+# re-measured (config switch guide section 5.24; regression test:
+# tests/unit/core/config/test_prod_bedrock_model_lifecycle.py).
+retrieval:
+  evidence_min_score: 0.15
+  evidence_min_search_score: 0.15
+
 encryption:
   key_mode: aws_managed
   kms_key_alias: ""
