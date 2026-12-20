@@ -33,6 +33,12 @@ class TestDetectPii:
     def test_detects_phone(self) -> None:
         assert 'phone' in detect_pii('call me at +1 (555) 123-4567 now')
 
+    def test_hyphenated_identifier_is_not_a_phone(self) -> None:
+        # Invoice/PO identifiers are not phone numbers. Prod masked the
+        # "2026-0912" inside "INV-2026-0912" as [REDACTED_PHONE], which
+        # destroyed keyword search for exact-match questions (Dec 2026).
+        assert 'phone' not in detect_pii('What is the total on invoice INV-2026-0912?')
+
     def test_detects_ssn(self) -> None:
         assert 'ssn' in detect_pii('ssn 123-45-6789')
 
@@ -63,6 +69,15 @@ class TestMaskPii:
 
     def test_no_pii_unchanged(self) -> None:
         assert mask_pii('hello world') == 'hello world'
+
+    def test_mask_leaves_hyphenated_identifiers_intact(self) -> None:
+        text = 'What is the total on invoice INV-2026-0912?'
+        assert mask_pii(text) == text
+
+    def test_mask_still_masks_real_phone(self) -> None:
+        out = mask_pii('call me at +1 (555) 123-4567 now')
+        assert '[REDACTED_PHONE]' in out
+        assert '555' not in out
 
 
 class TestDetectPromptInjection:
@@ -246,6 +261,16 @@ class TestInputGateCheck:
         assert res.allowed is True
         assert '[REDACTED_EMAIL]' in res.normalized_question
         assert res.pii_detected is True
+
+    def test_pii_mask_action_keeps_invoice_identifiers(self) -> None:
+        # Prod regression (Dec 2026): the phone pattern matched "2026-0912"
+        # inside "INV-2026-0912"; the masked question then reached embedding,
+        # search and rerank, killing keyword hits for exact-match questions.
+        gate = InputGate({'pii_action': 'mask', 'max_question_length': 4000})
+        res = gate.check('What is the total on invoice INV-2026-0912?')
+        assert res.allowed is True
+        assert res.pii_detected is False
+        assert res.normalized_question == 'What is the total on invoice INV-2026-0912?'
 
     def test_pii_log_action_allows(self) -> None:
         gate = InputGate({'pii_action': 'log', 'max_question_length': 100})

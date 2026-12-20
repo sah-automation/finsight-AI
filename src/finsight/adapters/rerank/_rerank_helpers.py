@@ -165,25 +165,20 @@ def _score_items(response: object, size: int) -> list[float]:
         index = position
         score = item
         if isinstance(item, dict):
-            index = int(
-                item.get(
-                    'index',
-                    item.get('document_index', item.get('documentIndex', position)),
-                )
-                or position
-            )
+            # An explicit index of 0 is valid: never fall through to the
+            # response position (``index or position`` misattributed it and
+            # let later results overwrite the score).
+            raw_index = item.get('index', item.get('document_index', item.get('documentIndex')))
+            index = position if raw_index is None else int(raw_index)
             score = item.get(
                 'relevance_score',
                 item.get('relevanceScore', item.get('score', item.get('value', 0.0))),
             )
         elif not isinstance(item, (int, float)):
-            index = int(
-                getattr(
-                    item,
-                    'index',
-                    getattr(item, 'document_index', getattr(item, 'documentIndex', position)),
-                )
+            raw_index = getattr(
+                item, 'index', getattr(item, 'document_index', getattr(item, 'documentIndex', None))
             )
+            index = position if raw_index is None else int(raw_index)
             score = getattr(
                 item,
                 'relevance_score',

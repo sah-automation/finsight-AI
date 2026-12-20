@@ -345,10 +345,26 @@ class LambdaStackBase(Stack):
         )
 
     def grant_bedrock_rerank(self, role: iam.IRole) -> None:
-        """Allow a Lambda role to call the Bedrock rerank API."""
+        """Allow a Lambda role to call the Bedrock rerank API.
+
+        The Rerank API requires two grants (AWS "Permissions for reranking in
+        Amazon Bedrock"): ``bedrock:Rerank`` on ``*`` — the action does not
+        accept foundation-model ARN scoping (prod AccessDenied on
+        ``bedrock:Rerank`` despite an ARN-scoped allow, Dec 2026) — and
+        ``bedrock:InvokeModel``, because the service invokes the reranker
+        model on the caller's behalf. The invoke grant uses the same model
+        resources as :meth:`grant_bedrock_invoke` (the API role makes no other
+        Bedrock calls; the docs permit the wildcard).
+        """
         role.add_to_policy(
             iam.PolicyStatement(
                 actions=['bedrock:Rerank'],
+                resources=['*'],
+            )
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=['bedrock:InvokeModel'],
                 resources=self.bedrock_model_resources(),
             )
         )
