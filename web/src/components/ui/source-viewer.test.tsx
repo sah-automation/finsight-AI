@@ -194,6 +194,33 @@ describe('SourceViewer', () => {
     expect(onNewerVersion).toHaveBeenCalled();
   });
 
+  it('retries loading when Try again is clicked', async () => {
+    vi.mocked(fetchSourceViewer)
+      .mockRejectedValueOnce(new Error('temporary failure'))
+      .mockResolvedValueOnce(MOCK_SOURCE_RESPONSE);
+
+    render(
+      <SourceViewer
+        citation={MOCK_CITATION}
+        isOpen={true}
+        onClose={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Source temporarily unavailable. Please try again.')).toBeInTheDocument();
+    });
+
+    await act(async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Test Document')).toBeInTheDocument();
+    });
+    expect(fetchSourceViewer).toHaveBeenCalledTimes(2);
+  });
+
   it('shows not available message', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_NOT_AVAILABLE_RESPONSE);
 

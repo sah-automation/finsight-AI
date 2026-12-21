@@ -34,6 +34,12 @@ export interface SourceViewerProps {
   hasPrevious?: boolean;
   totalCitations?: number;
   currentCitationIndex?: number;
+  /** When provided, renders citation tabs and uses this list for navigation. */
+  citations?: SourceViewerCitation[];
+  /** Called when a citation tab is selected. */
+  onSelectCitation?: (index: number) => void;
+  /** Optional class name for the aside container. */
+  className?: string;
 }
 
 type SourceViewerState = 'loading' | 'error' | 'success' | 'not_available';
@@ -42,9 +48,8 @@ function getText(record: SourceViewerResponse | null | undefined, ...names: stri
   if (!record) return undefined;
   for (const name of names) {
     const value = record[name as keyof SourceViewerResponse];
-    if (typeof value === 'string' && value) {
-      return value;
-    }
+    if (typeof value === 'string' && value) return value;
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   }
   return undefined;
 }
@@ -75,6 +80,16 @@ function getBoolean(record: SourceViewerResponse | null | undefined, ...names: s
   return undefined;
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Version ids are UUIDs internally; the viewer shows a readable version number. */
+function readableVersion(value: unknown): string | undefined {
+  const text = typeof value === 'number' && Number.isFinite(value) ? String(value) : typeof value === 'string' && value ? value : undefined;
+  if (!text || UUID_PATTERN.test(text)) return undefined;
+  if (/^[a-z0-9_ ]+$/i.test(text) && !/^\d+$/.test(text)) return undefined;
+  return text;
+}
+
 export function SourceViewer({
   citation,
   isOpen,
@@ -86,42 +101,76 @@ export function SourceViewer({
   hasPrevious,
   totalCitations,
   currentCitationIndex,
+  citations,
+  onSelectCitation,
+  className,
 }: SourceViewerProps) {
   const [state, setState] = useState<SourceViewerState>('loading');
   const [data, setData] = useState<SourceViewerResponse | null>(null);
   const [originalLoading, setOriginalLoading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [reported, setReported] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const contentRef = useRef<HTMLDivElement>(null);
   const scrollDoneRef = useRef(false);
+
+  const citationList = useMemo(
+    () => (citations && citations.length > 0 ? citations : [citation]),
+    [citations, citation],
+  );
+  const activeIndex = useMemo(() => {
+    if (currentCitationIndex !== undefined) return currentCitationIndex;
+    const byId = citationList.findIndex((item) => item.citation_id === citation.citation_id);
+    return byId >= 0 ? byId : 0;
+  }, [citationList, citation, currentCitationIndex]);
+  const activeCitation = citationList[activeIndex] ?? citation;
+  const total = totalCitations ?? citationList.length;
+  const canGoPrevious = hasPrevious ?? activeIndex > 0;
+  const canGoNext = hasNext ?? activeIndex < total - 1;
+
+  const selectCitation = useCallback((index: number) => {
+    if (index < 0 || index >= citationList.length) return;
+    onSelectCitation?.(index);
+  }, [citationList, onSelectCitation]);
+
+  const goPrevious = useCallback(() => {
+    if (onPrevious) { onPrevious(); return; }
+    if (onSelectCitation && canGoPrevious) selectCitation(activeIndex - 1);
+  }, [onPrevious, onSelectCitation, canGoPrevious, selectCitation, activeIndex]);
+
+  const goNext = useCallback(() => {
+    if (onNext) { onNext(); return; }
+    if (onSelectCitation && canGoNext) selectCitation(activeIndex + 1);
+  }, [onNext, onSelectCitation, canGoNext, selectCitation, activeIndex]);
 
   const isLoading = state === 'loading';
   const isNotAvailable = state === 'not_available';
   const isError = state === 'error';
 
   const documentTitle = useMemo(
-    () => getText(data!, 'document_title', 'title') ?? citation.document_title ?? 'Document',
-    [data, citation.document_title],
+    () => getText(data!, 'document_title', 'title') ?? activeCitation.document_title ?? 'Document',
+    [data, activeCitation.document_title],
   );
-  const version = useMemo(
-    () => getText(data!, 'document_version', 'version', 'version_id') ?? String(citation.document_version ?? ''),
-    [data, citation.document_version],
-  );
+  const version = useMemo(() => {
+    const raw = getText(data!, 'document_version', 'version', 'version_id') ?? String(activeCitation.document_version ?? '');
+    const versionNumber = getText(data!, 'version_number');
+    return versionNumber ?? (UUID_PATTERN.test(raw) ? '' : raw);
+  }, [data, activeCitation.document_version]);
   const page = useMemo(
-    () => getNumber(data!, 'page_number', 'page') ?? Number(citation.page_number ?? NaN),
-    [data, citation.page_number],
+    () => getNumber(data!, 'page_number', 'page') ?? Number(activeCitation.page_number ?? NaN),
+    [data, activeCitation.page_number],
   );
   const category = useMemo(
-    () => getText(data!, 'category', 'document_category') ?? citation.category ?? '',
-    [data, citation.category],
+    () => getText(data!, 'category', 'document_category') ?? activeCitation.category ?? '',
+    [data, activeCitation.category],
   );
   const period = useMemo(
-    () => getText(data!, 'period', 'document_period') ?? citation.period ?? '',
-    [data, citation.period],
+    () => getText(data!, 'period', 'document_period') ?? activeCitation.period ?? '',
+    [data, activeCitation.period],
   );
   const documentStatus = useMemo(
-    () => getText(data!, 'document_status', 'status') ?? citation.document_status ?? '',
-    [data, citation.document_status],
+    () => getText(data!, 'document_status', 'status') ?? activeCitation.document_status ?? '',
+    [data, activeCitation.document_status],
   );
   const needsReview = useMemo(() => getBoolean(data!, 'needs_review') ?? false, [data]);
   const newerVersionAvailable = useMemo(
@@ -147,7 +196,7 @@ export function SourceViewer({
 
     async function load() {
       try {
-        const response = await fetchSourceViewer(citation);
+        const response = await fetchSourceViewer(activeCitation);
         if (cancelled) return;
         setData(response);
         if (response.status === 'not_available') {
@@ -165,7 +214,7 @@ export function SourceViewer({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, citation]);
+  }, [isOpen, activeCitation, retryCount]);
 
   // Scroll to highlight after content renders
   useEffect(() => {
@@ -187,7 +236,7 @@ export function SourceViewer({
     if (!originalAvailable) return;
     setOriginalLoading(true);
     try {
-      const response = await fetchOriginalDocument(citation);
+      const response = await fetchOriginalDocument(activeCitation);
       if (response.original_link) {
         window.open(response.original_link, '_blank', 'noopener,noreferrer');
       }
@@ -196,15 +245,15 @@ export function SourceViewer({
     } finally {
       setOriginalLoading(false);
     }
-  }, [citation, originalAvailable]);
+  }, [activeCitation, originalAvailable]);
 
   const handleCopyCitation = useCallback(async () => {
     const citationText = [
       `Document: ${documentTitle}`,
       version ? `Version: ${version}` : null,
       page !== undefined && !Number.isNaN(page) ? `Page: ${page}` : null,
-      citation.table_id ? `Table: ${citation.table_id}` : null,
-      citation.citation_id ? `Citation ID: ${citation.citation_id}` : null,
+      activeCitation.table_id ? `Table: ${activeCitation.table_id}` : null,
+      activeCitation.citation_id ? `Citation ID: ${activeCitation.citation_id}` : null,
     ]
       .filter(Boolean)
       .join('\n');
@@ -216,38 +265,43 @@ export function SourceViewer({
     } catch {
       // ignore
     }
-  }, [citation, documentTitle, version, page]);
+  }, [activeCitation, documentTitle, version, page]);
 
   const handleReportWrongSource = useCallback(async () => {
     try {
       await reportWrongSource({
-        document_id: citation.document_id,
-        citation_id: citation.citation_id,
+        document_id: activeCitation.document_id,
+        citation_id: activeCitation.citation_id,
         document_title: documentTitle,
         version,
         page,
-        table_id: citation.table_id,
+        table_id: activeCitation.table_id,
       });
       setReported(true);
       setTimeout(() => setReported(false), 3000);
     } catch {
       // ignore
     }
-  }, [citation, documentTitle, version, page]);
+  }, [activeCitation, documentTitle, version, page]);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose();
-      } else if ((event.key === 'j' || event.key === 'ArrowDown') && hasNext && onNext) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
+      if ((event.key === 'j' || event.key === 'ArrowDown') && canGoNext) {
         event.preventDefault();
-        onNext();
-      } else if ((event.key === 'k' || event.key === 'ArrowUp') && hasPrevious && onPrevious) {
+        goNext();
+      } else if ((event.key === 'k' || event.key === 'ArrowUp') && canGoPrevious) {
         event.preventDefault();
-        onPrevious();
+        goPrevious();
       }
     },
-    [onClose, onNext, onPrevious, hasNext, hasPrevious],
+    [onClose, goNext, goPrevious, canGoNext, canGoPrevious],
   );
 
   useEffect(() => {
@@ -256,33 +310,80 @@ export function SourceViewer({
     return () => document.removeEventListener('keydown', handleKeyDown as EventListener);
   }, [isOpen, handleKeyDown]);
 
+  // Focus first control when opened and trap focus inside the panel.
+  useEffect(() => {
+    if (!isOpen) return;
+    const root = contentRef.current;
+    const close = root?.querySelector<HTMLElement>('button[aria-label="' + messages.actions.close + '"]');
+    if (close) close.focus();
+    else {
+      const first = root?.querySelector<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      first?.focus();
+    }
+
+    const onTab = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const panel = contentRef.current;
+      if (!panel) return;
+      const focusable = Array.from(panel.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ));
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const firstEl = focusable[0]!;
+      const active = document.activeElement as HTMLElement | null;
+      const activeIndex = active ? focusable.indexOf(active) : -1;
+      if (e.shiftKey) {
+        e.preventDefault();
+        const target = activeIndex > 0 ? focusable[activeIndex - 1]! : focusable[focusable.length - 1]!;
+        target.focus();
+      } else {
+        e.preventDefault();
+        const target = activeIndex >= 0 && activeIndex < focusable.length - 1 ? focusable[activeIndex + 1]! : firstEl;
+        target.focus();
+      }
+    };
+    document.addEventListener('keydown', onTab);
+    return () => document.removeEventListener('keydown', onTab);
+  }, [isOpen]);
+
   const citationLabel = useMemo(() => {
-    const parts = [`Citation ${(currentCitationIndex ?? 0) + 1}`];
-    if (totalCitations && totalCitations > 1) {
-      parts.push(`of ${totalCitations}`);
+    const parts = [`Citation ${activeIndex + 1}`];
+    if (total > 1) {
+      parts.push(`of ${total}`);
     }
     return parts.join(' ');
-  }, [currentCitationIndex, totalCitations]);
+  }, [activeIndex, total]);
 
   if (!isOpen) return null;
 
   return (
     <>
-      {/* Overlay for mobile bottom sheet */}
-      <div
-        className="fixed inset-0 z-40 lg:hidden bg-canvas/40"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      {/* Overlay for desktop side panel (click outside to close) */}
-      <div
-        className="fixed inset-0 z-40 hidden lg:block bg-canvas/40"
-        onClick={onClose}
-        aria-hidden="true"
-      />
+      {isOpen ? (
+        <>
+          {/* Overlay for mobile bottom sheet */}
+          <div
+            className="fixed inset-0 z-40 lg:hidden bg-canvas/40"
+            onClick={onClose}
+            aria-hidden="true"
+          />
+          {/* Overlay for desktop side panel (click outside to close) */}
+          <div
+            className="fixed inset-0 z-40 hidden lg:block bg-canvas/40"
+            onClick={onClose}
+            aria-hidden="true"
+          />
+        </>
+      ) : null}
       <aside
         ref={contentRef}
-        className={`
+        data-open={isOpen ? 'true' : 'false'}
+        className={[
+          `
           fixed z-50 w-full max-w-xl lg:max-w-lg
           border-l border-line bg-surface shadow-xl
           flex flex-col
@@ -292,9 +393,12 @@ export function SourceViewer({
           /* Mobile: bottom sheet */
           lg:inset-auto inset-x-0 bottom-0 rounded-t-2xl border-t border-l-0
           lg:inset-y-0 lg:right-0 lg:rounded-none lg:border-l lg:border-t-0
-        `}
-        role="dialog"
+        `,
+          className ?? '',
+        ].join(' ')}
+        role="complementary"
         aria-label="Source viewer"
+        aria-hidden={!isOpen}
         tabIndex={-1}
       >
         {/* Header */}
@@ -328,7 +432,7 @@ export function SourceViewer({
             )}
           </div>
           <div className="flex items-center gap-2">
-            {totalCitations && totalCitations > 1 && (
+            {total > 1 && (
               <span className="hidden sm:inline-flex items-center gap-1 text-xs text-secondary">
                 {citationLabel}
               </span>
@@ -340,6 +444,27 @@ export function SourceViewer({
             </Button>
           </div>
         </div>
+
+        {citationList.length > 1 && (
+          <div className="flex min-w-0 items-center gap-2 overflow-x-auto border-b border-line px-4 py-2" role="tablist" aria-label={messages.sourceViewer.citation}>
+            {citationList.map((item, index) => (
+              <button
+                key={item.citation_id || `${item.document_id}-${index}`}
+                role="tab"
+                aria-selected={activeIndex === index}
+                aria-label={`${messages.sourceViewer.citation} ${index + 1}${item.document_title ? `: ${item.document_title}` : ''}`}
+                onClick={() => selectCitation(index)}
+                className={`size-8 shrink-0 rounded-md border text-xs font-medium ${
+                  activeIndex === index
+                    ? 'border-inverse bg-inverse text-white'
+                    : 'border-line text-secondary hover:bg-subtle'
+                }`}
+              >
+                {index + 1}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Newer version banner */}
         {newerVersionAvailable && newerVersionId && onNewerVersion && (
@@ -385,7 +510,7 @@ export function SourceViewer({
               <InlineNotice tone="error">
                 <span>{messages.sourceViewer.error}</span>
                 <div className="mt-2">
-                  <Button type="button" variant="secondary" onClick={() => { setState('loading'); }}>
+                  <Button type="button" variant="secondary" onClick={() => { setRetryCount((n) => n + 1); }}>
                     {messages.actions.tryAgain}
                   </Button>
                 </div>
