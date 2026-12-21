@@ -108,3 +108,24 @@ export function customProperties(
   }
   return properties;
 }
+
+/**
+ * Apply a stylesheet rule to jsdom with var(--token) values resolved from
+ * :root. jsdom neither loads globals.css nor resolves custom properties in
+ * getComputedStyle, so component tests can assert the styles a real rule
+ * paints. Returns null when the selector has no rule, else a cleanup function.
+ */
+export function applyResolvedRule(css: string, selector: string): (() => void) | null {
+  const rules = parseRules(css);
+  const rule = rules.find((item) => item.selector === selector);
+  if (!rule) return null;
+  const tokens = customProperties(rules, (item) => item.includes(':root'));
+  const declarationTexts = rule.declarations.map(({ property, value }) => {
+    const resolved = value.replace(/var\((--[\w-]+)\)/g, (match, name: string) => tokens.get(name) ?? match);
+    return `${property}: ${resolved}`;
+  });
+  const style = document.createElement('style');
+  style.textContent = `${rule.selector} { ${declarationTexts.join('; ')} }`;
+  document.head.appendChild(style);
+  return () => style.remove();
+}
