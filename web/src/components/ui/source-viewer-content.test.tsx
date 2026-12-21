@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { SourceViewerContent } from '@/components/ui/source-viewer-content';
 import type { SourceViewerResponse } from '@/lib/api/events';
+import { customProperties, parseRules } from '../../../test/support/css';
+import { findRepoRoot } from '../../../test/support/files';
 
 const FLAT_TABLE_TEXT = [
   'Management discussion and analysis',
@@ -256,5 +261,66 @@ describe('SourceViewerContent live chunk citations', () => {
 
     expect(screen.getByRole('heading', { name: 'Quarterly Business Review' })).toBeInTheDocument();
     expect(screen.getByText(/Revenue grew 12% quarter over quarter/)).toBeInTheDocument();
+  });
+});
+
+describe('SourceViewerContent highlighted-row styling', () => {
+  it('paints every cited table cell with the global highlight rule, not just the hl class', () => {
+    const text = 'Ratio FY2025 FY2024\nGross margin 46.9% 46.2%\nNet margin 26.9% 24.0%';
+    const rowStart = text.indexOf('Gross margin');
+    render(
+      <SourceViewerContent
+        data={response({
+          content_type: 'table',
+          text,
+          highlight: { start_char: rowStart, end_char: rowStart + 'Gross margin'.length },
+          table: {
+            headers: ['Ratio', 'FY2025', 'FY2024'],
+            rows: [
+              ['Gross margin', '46.9%', '46.2%'],
+              ['Net margin', '26.9%', '24.0%'],
+            ],
+          },
+        })}
+      />,
+    );
+
+    const citedRow = screen.getByRole('cell', { name: 'Gross margin' }).closest('tr');
+    expect(citedRow).toHaveClass('hl');
+    expect(citedRow?.closest('.fig')).not.toBeNull();
+    const citedCells = Array.from(citedRow?.querySelectorAll('td') ?? []);
+    expect(citedCells).toHaveLength(3);
+
+    // jsdom neither loads globals.css nor resolves var() in getComputedStyle.
+    // Apply the stylesheet's actual rule with its token resolved, so a missing
+    // or mismatched rule fails even though the component still emits `hl`.
+    const css = readFileSync(
+      join(findRepoRoot(), 'web', 'src', 'app', 'globals.css'),
+      'utf8',
+    );
+    const rules = parseRules(css);
+    const highlightRule = rules.find((rule) => rule.selector === '.fig tr.hl td');
+    expect(highlightRule, 'globals.css must style .fig tr.hl td').toBeDefined();
+    const highlightToken = customProperties(rules, (selector) => selector.includes(':root')).get(
+      '--highlight',
+    );
+    expect(highlightToken, '--highlight must be declared in globals.css').toBeDefined();
+
+    const declarations = highlightRule?.declarations
+      .map(({ property, value }) => `${property}: ${value.replace(/var\(--highlight\)/g, highlightToken ?? '')}`)
+      .join('; ');
+    const style = document.createElement('style');
+    style.textContent = `${highlightRule?.selector} { ${declarations} }`;
+    document.head.appendChild(style);
+    try {
+      for (const cell of citedCells) {
+        expect(getComputedStyle(cell).backgroundColor).toBe('rgb(255, 243, 163)');
+        expect(getComputedStyle(cell).fontWeight).toBe('500');
+      }
+      const uncitedCell = screen.getByRole('cell', { name: 'Net margin' });
+      expect(getComputedStyle(uncitedCell).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    } finally {
+      style.remove();
+    }
   });
 });
