@@ -2,11 +2,12 @@
 
 import type { ReactNode } from 'react';
 
-import { messages } from '@/lib/messages';
+import { parseSourceText, type SourceTextOffsetRange } from '@/components/ui/source-text-blocks';
 import {
-  parseSourceText,
-  type SourceTextOffsetRange,
-} from '@/components/ui/source-text-blocks';
+  removeTableLines,
+  resolveSourceTable,
+  sourceProseSegments,
+} from '@/components/ui/source-table-shape';
 import type {
   SourceViewerHighlight,
   SourceViewerResponse,
@@ -114,20 +115,11 @@ function structuredHighlightedRow(
   return null;
 }
 
-function normalizeRows(rows: SourceViewerTable['rows']): string[][] {
-  return (rows ?? []).map((row) =>
-    Array.isArray(row)
-      ? row.map((cell) => String(cell))
-      : Object.values(row).map((cell) => String(cell)),
-  );
-}
-
 export function formatSourceTable(
   table: SourceViewerTable,
   highlightedRow: HighlightRowIndex = null,
 ): ReactNode {
-  const headers = table.headers ?? [];
-  const rows = table.rows ?? [];
+  const { headers, rows } = resolveSourceTable(table);
 
   if (!headers.length && !rows.length) {
     return <pre className="text-xs text-secondary whitespace-pre-wrap">{table.text ?? ''}</pre>;
@@ -148,20 +140,15 @@ export function formatSourceTable(
           </thead>
         )}
         <tbody>
-          {rows.map((row, rowIndex) => {
-            const cells = Array.isArray(row)
-              ? row.map((cell) => String(cell))
-              : Object.entries(row).map(([key, value]) => `${key}: ${String(value)}`);
-            return (
-              <tr key={rowIndex} className={rowIndex === highlightedRow ? 'hl' : undefined}>
-                {cells.map((cell, cellIndex) => (
-                  <td key={cellIndex} className="h-[40px] px-3 text-left border-b border-line whitespace-nowrap text-primary">
-                    {cell}
-                  </td>
-                ))}
-              </tr>
-            );
-          })}
+          {rows.map((row, rowIndex) => (
+            <tr key={rowIndex} className={rowIndex === highlightedRow ? 'hl' : undefined}>
+              {row.map((cell, cellIndex) => (
+                <td key={cellIndex} className="h-[40px] px-3 text-left border-b border-line whitespace-nowrap text-primary">
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>
@@ -172,15 +159,13 @@ function StructuredTable({
   title,
   caption,
   context,
-  headers,
-  rows,
+  table,
   highlightedRow = null,
 }: {
   title: string;
   caption?: string;
   context?: string;
-  headers: string[];
-  rows: string[][];
+  table: SourceViewerTable;
   highlightedRow?: HighlightRowIndex;
 }): ReactNode {
   return (
@@ -188,7 +173,24 @@ function StructuredTable({
       {context ? <p className="ctx">{context}</p> : null}
       <h3>{title}</h3>
       {caption ? <p className="u">{caption}</p> : null}
-      {formatSourceTable({ headers, rows }, highlightedRow)}
+      {formatSourceTable(table, highlightedRow)}
+    </div>
+  );
+}
+
+function renderSourceProse(
+  text: string,
+  highlight: SourceViewerHighlight | null,
+): ReactNode {
+  const segments = sourceProseSegments(text);
+  if (segments.length === 0) return null;
+  return (
+    <div className="space-y-4">
+      {segments.map((segment, index) => (
+        <p key={index} className="ctx">
+          {highlightSourceText(segment.text, highlight, segment.start)}
+        </p>
+      ))}
     </div>
   );
 }
@@ -230,64 +232,40 @@ function renderFlatTextBlocks(
 }
 
 export function SourceViewerContent({ data }: { data: SourceViewerResponse }) {
-  const contentType = data.content_type ?? 'text';
   const highlight = data.highlight ?? null;
+  const tables =
+    data.tables && data.tables.length > 0
+      ? data.tables
+      : data.table
+        ? [data.table]
+        : [];
 
-  if (contentType === 'table' && (data.table || (data.tables && data.tables.length > 0))) {
-    const tables = data.tables && data.tables.length > 0 ? data.tables : [data.table!].filter(Boolean);
-
+  if (tables.length === 0) {
     return (
       <div className="space-y-4">
-        {tables.map((table, index) => {
-          const rows = normalizeRows(table.rows);
-          return (
-            <StructuredTable
-              key={table.table_id ?? table.id ?? index}
-              title={getTableTitle(table, index)}
-              context={getTableContext(table)}
-              caption={getTableCaption(table)}
-              headers={table.headers ?? []}
-              rows={rows}
-              highlightedRow={structuredHighlightedRow(highlight, rows, data.text ?? '')}
-            />
-          );
-        })}
+        {data.text ? renderFlatTextBlocks(data, highlight) : null}
       </div>
     );
   }
 
+  const prose = removeTableLines(data.text ?? '', tables);
+
   return (
     <div className="space-y-4">
-      {data.text ? renderFlatTextBlocks(data, highlight) : null}
-
-      {data.tables?.length && data.tables.length > 0 && (
-        <details className="group border-t border-line pt-4">
-          <summary className="flex items-center gap-2 cursor-pointer text-sm font-medium text-primary">
-            <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-secondary">
-              {messages.sourceViewer.tableContent}
-            </span>
-            <svg className="w-4 h-4 text-secondary group-open:rotate-180 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M19 9l-7 7-7-7" />
-            </svg>
-          </summary>
-          <div className="mt-3 space-y-4">
-            {data.tables.map((table, index) => {
-              const rows = normalizeRows(table.rows);
-              return (
-                <StructuredTable
-                  key={table.table_id ?? table.id ?? index}
-                  title={getTableTitle(table, index)}
-                  context={getTableContext(table)}
-                  caption={getTableCaption(table)}
-                  headers={table.headers ?? []}
-                  rows={rows}
-                  highlightedRow={structuredHighlightedRow(highlight, rows, data.text ?? '')}
-                />
-              );
-            })}
-          </div>
-        </details>
-      )}
+      {prose.trim() ? renderSourceProse(prose, highlight) : null}
+      {tables.map((table, index) => {
+        const { rows } = resolveSourceTable(table);
+        return (
+          <StructuredTable
+            key={table.table_id ?? table.id ?? index}
+            title={getTableTitle(table, index)}
+            context={getTableContext(table)}
+            caption={getTableCaption(table)}
+            table={table}
+            highlightedRow={structuredHighlightedRow(highlight, rows, data.text ?? '')}
+          />
+        );
+      })}
     </div>
   );
 }
