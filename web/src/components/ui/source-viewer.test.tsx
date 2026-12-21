@@ -430,4 +430,39 @@ describe('SourceViewer', () => {
       expect(screen.getByText("Needs review. Some numbers couldn’t be read with confidence.")).toBeInTheDocument();
     });
   });
+
+  it('keeps fixed overlays for the default overlay layout', () => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+
+    const { container } = render(
+      <SourceViewer
+        citation={MOCK_CITATION}
+        isOpen={true}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('shared-source-viewer').className).toContain('fixed');
+    expect(container.querySelectorAll('div[aria-hidden="true"]')).toHaveLength(2);
+  });
+
+  it('supports an inline layout without fixed positioning or overlays', () => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+
+    const { container } = render(
+      <SourceViewer
+        citation={MOCK_CITATION}
+        isOpen={true}
+        onClose={vi.fn()}
+        layout="inline"
+        className="panel open"
+      />
+    );
+
+    const panel = screen.getByTestId('shared-source-viewer');
+    expect(panel).toHaveClass('panel', 'open');
+    expect(panel.className).not.toContain('fixed');
+    expect(panel.className).not.toContain('lg:');
+    expect(container.querySelectorAll('div[aria-hidden="true"]')).toHaveLength(0);
+  });
 });

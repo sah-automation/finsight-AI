@@ -273,7 +273,10 @@ describe('AskScreen', () => {
       name: 'Source 1: Q3 Management Report, page 12',
     });
     fireEvent.click(chipButton[0]!);
-    expect(screen.getByTestId('shared-source-viewer')).toBeInTheDocument();
+    const panel = screen.getByTestId('shared-source-viewer');
+    expect(panel).toBeInTheDocument();
+    expect(panel).toHaveClass('panel', 'open');
+    expect(panel.className).not.toContain('fixed');
     expect(screen.getByRole('dialog', { name: 'Source viewer' })).toHaveAttribute('data-open', 'true');
     expect(screen.getByRole('heading', { name: 'Q3 Management Report' })).toBeInTheDocument();
   });
