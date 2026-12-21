@@ -215,6 +215,7 @@ describe('AskScreen', () => {
     check(errored.container);
     errored.unmount();
 
+    // The inline panel's close icon moved to SourceViewer, covered by source-viewer.test.tsx.
     expect(seen.size, 'the state walk must cover every icon in the screen').toBeGreaterThanOrEqual(11);
   });
 
@@ -272,7 +273,8 @@ describe('AskScreen', () => {
       name: 'Source 1: Q3 Management Report, page 12',
     });
     fireEvent.click(chipButton[0]!);
-    expect(screen.getByRole('complementary', { name: 'Source viewer' })).toHaveAttribute('data-open', 'true');
+    expect(screen.getByTestId('shared-source-viewer')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Source viewer' })).toHaveAttribute('data-open', 'true');
     expect(screen.getByRole('heading', { name: 'Q3 Management Report' })).toBeInTheDocument();
   });
 
@@ -299,7 +301,7 @@ describe('AskScreen', () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Source 1: Q3 Management Report, page 12' })[0]!);
     });
 
-    const panel = screen.getByRole('complementary', { name: 'Source viewer' });
+    const panel = screen.getByRole('dialog', { name: 'Source viewer' });
     expect(within(panel).getByText('Version 1')).toBeInTheDocument();
     expect(panel.textContent).not.toContain(uuid);
   });
@@ -314,10 +316,10 @@ describe('AskScreen', () => {
       name: 'Source 1: Q3 Management Report, page 12',
     });
     fireEvent.click(chipButton[0]!);
-    const panel = screen.getByRole('complementary', { name: 'Source viewer' });
+    const panel = screen.getByRole('dialog', { name: 'Source viewer' });
     expect(panel).toHaveAttribute('data-open', 'true');
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('complementary', { name: 'Source viewer' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Source viewer' })).toBeNull();
     expect(chipButton[0]).toHaveFocus();
   });
 

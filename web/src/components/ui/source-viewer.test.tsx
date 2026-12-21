@@ -138,7 +138,7 @@ describe('SourceViewer', () => {
     expect(screen.getByText('Page 3')).toBeInTheDocument();
     expect(screen.getByText('Budget')).toBeInTheDocument();
     expect(screen.getByText('2025-Q1')).toBeInTheDocument();
-    expect(screen.getByText('committed')).toBeInTheDocument();
+    expect(screen.getByText('Final')).toBeInTheDocument();
 
     // Check highlighted text
     const mark = screen.getByText('quick');

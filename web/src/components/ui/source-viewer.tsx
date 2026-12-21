@@ -81,14 +81,8 @@ function getBoolean(record: SourceViewerResponse | null | undefined, ...names: s
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Version ids are UUIDs internally; the viewer shows a readable version number. */
-function readableVersion(value: unknown): string | undefined {
-  const text = typeof value === 'number' && Number.isFinite(value) ? String(value) : typeof value === 'string' && value ? value : undefined;
-  if (!text || UUID_PATTERN.test(text)) return undefined;
-  if (/^[a-z0-9_ ]+$/i.test(text) && !/^\d+$/.test(text)) return undefined;
-  return text;
-}
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function SourceViewer({
   citation,
@@ -168,10 +162,12 @@ export function SourceViewer({
     () => getText(data!, 'period', 'document_period') ?? activeCitation.period ?? '',
     [data, activeCitation.period],
   );
-  const documentStatus = useMemo(
-    () => getText(data!, 'document_status', 'status') ?? activeCitation.document_status ?? '',
-    [data, activeCitation.document_status],
-  );
+  const documentStatus = useMemo(() => {
+    const raw = getText(data!, 'document_status', 'status') ?? activeCitation.document_status ?? '';
+    if (raw === 'committed') return messages.documents.final;
+    if (raw === 'draft') return messages.documents.draft;
+    return raw;
+  }, [data, activeCitation.document_status]);
   const needsReview = useMemo(() => getBoolean(data!, 'needs_review') ?? false, [data]);
   const newerVersionAvailable = useMemo(
     () => getBoolean(data!, 'newer_version_available') ?? false,
@@ -317,9 +313,7 @@ export function SourceViewer({
     const close = root?.querySelector<HTMLElement>('button[aria-label="' + messages.actions.close + '"]');
     if (close) close.focus();
     else {
-      const first = root?.querySelector<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
+      const first = root?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
       first?.focus();
     }
 
@@ -327,23 +321,21 @@ export function SourceViewer({
       if (e.key !== 'Tab') return;
       const panel = contentRef.current;
       if (!panel) return;
-      const focusable = Array.from(panel.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ));
+      const focusable = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
       if (focusable.length === 0) {
         e.preventDefault();
         return;
       }
       const firstEl = focusable[0]!;
       const active = document.activeElement as HTMLElement | null;
-      const activeIndex = active ? focusable.indexOf(active) : -1;
+      const activeFocusIndex = active ? focusable.indexOf(active) : -1;
       if (e.shiftKey) {
         e.preventDefault();
-        const target = activeIndex > 0 ? focusable[activeIndex - 1]! : focusable[focusable.length - 1]!;
+        const target = activeFocusIndex > 0 ? focusable[activeFocusIndex - 1]! : focusable[focusable.length - 1]!;
         target.focus();
       } else {
         e.preventDefault();
-        const target = activeIndex >= 0 && activeIndex < focusable.length - 1 ? focusable[activeIndex + 1]! : firstEl;
+        const target = activeFocusIndex >= 0 && activeFocusIndex < focusable.length - 1 ? focusable[activeFocusIndex + 1]! : firstEl;
         target.focus();
       }
     };
@@ -363,25 +355,22 @@ export function SourceViewer({
 
   return (
     <>
-      {isOpen ? (
-        <>
-          {/* Overlay for mobile bottom sheet */}
-          <div
-            className="fixed inset-0 z-40 lg:hidden bg-canvas/40"
-            onClick={onClose}
-            aria-hidden="true"
-          />
-          {/* Overlay for desktop side panel (click outside to close) */}
-          <div
-            className="fixed inset-0 z-40 hidden lg:block bg-canvas/40"
-            onClick={onClose}
-            aria-hidden="true"
-          />
-        </>
-      ) : null}
+      {/* Overlay for mobile bottom sheet */}
+      <div
+        className="fixed inset-0 z-40 lg:hidden bg-canvas/40"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      {/* Overlay for desktop side panel (click outside to close) */}
+      <div
+        className="fixed inset-0 z-40 hidden lg:block bg-canvas/40"
+        onClick={onClose}
+        aria-hidden="true"
+      />
       <aside
         ref={contentRef}
         data-open={isOpen ? 'true' : 'false'}
+        data-testid="shared-source-viewer"
         className={[
           `
           fixed z-50 w-full max-w-xl lg:max-w-lg
@@ -396,9 +385,9 @@ export function SourceViewer({
         `,
           className ?? '',
         ].join(' ')}
-        role="complementary"
+        role="dialog"
+        aria-modal="true"
         aria-label="Source viewer"
-        aria-hidden={!isOpen}
         tabIndex={-1}
       >
         {/* Header */}
@@ -563,18 +552,16 @@ export function SourceViewer({
           </div>
 
           {/* Navigation for multiple citations */}
-          {totalCitations && totalCitations > 1 && (
+          {total > 1 && (
             <div className="flex items-center justify-between text-xs text-secondary">
-              <span>
-                {currentCitationIndex !== undefined ? currentCitationIndex + 1 : 1} / {totalCitations}
-              </span>
+              <span>{activeIndex + 1} / {total}</span>
               <div className="flex items-center gap-2">
                 <Button
                   type="button"
                   variant="secondary"
                   className="h-8 px-3 text-xs"
-                  onClick={onPrevious}
-                  disabled={!hasPrevious}
+                  onClick={goPrevious}
+                  disabled={!canGoPrevious}
                   aria-label={messages.actions.previous}
                 >
                   {messages.actions.previous}
@@ -583,8 +570,8 @@ export function SourceViewer({
                   type="button"
                   variant="secondary"
                   className="h-8 px-3 text-xs"
-                  onClick={onNext}
-                  disabled={!hasNext}
+                  onClick={goNext}
+                  disabled={!canGoNext}
                   aria-label={messages.actions.next}
                 >
                   {messages.actions.next}

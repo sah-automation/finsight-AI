@@ -628,17 +628,6 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
             const chip = citations[index];
             if (chip) setSourcePanel({ open: true, src: chip.n });
           }}
-          onNext={() => {
-            const next = citations[Math.min(selectedCitationIndex + 1, citations.length - 1)];
-            if (next) setSourcePanel({ open: true, src: next.n });
-          }}
-          onPrevious={() => {
-            const prev = citations[Math.max(selectedCitationIndex - 1, 0)];
-            if (prev) setSourcePanel({ open: true, src: prev.n });
-          }}
-          hasNext={selectedCitationIndex < citations.length - 1}
-          hasPrevious={selectedCitationIndex > 0}
-          totalCitations={citations.length}
           className={`panel ${sourcePanel.open ? 'open' : ''}`}
         />
       ) : null}
