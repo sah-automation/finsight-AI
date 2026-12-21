@@ -384,9 +384,12 @@ off, the legacy text-only path is used; no structured ports are constructed.
 - **Tables:** ingestion normalizes header rows before persistence. When a reader
   leaves `headers` empty and stores labels in `rows[0]`, `resolve_headers`
   promotes the first row only when the signal is unambiguous; when headers are
-  present, a duplicate first row is removed. Explicit `units`, `currency` and
-  `period` values are preserved; values the source does not provide stay null
-  rather than being inferred.
+  present, a duplicate first row is removed. Header resolution belongs to the
+  normaliser alone: readers that do not mark header rows (pdfplumber, Textract)
+  must not claim `rows[0]` as a header, which would silently drop it from
+  single-row or text-first tables. Explicit `units`, `currency` and `period`
+  values are preserved; values the source does not provide stay null rather
+  than being inferred.
 - **No invented chart data:** chart blocks are built only from non-empty
   Phase 2 datasets. The block builder does not add point-level
   `computation_status` or citations that the backend did not supply.
