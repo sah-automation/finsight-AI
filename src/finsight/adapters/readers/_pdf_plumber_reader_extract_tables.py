@@ -30,13 +30,12 @@ def _extract_tables(self: Any, page: Any, page_number: int) -> Any:
         bbox: Any = None
         if index < len(found_tables):
             bbox = getattr(found_tables[index], 'bbox', None)
-        headers = list(rows[0]) if rows else []
+        # pdfplumber does not mark header rows, so this reader emits rows only.
+        # The normaliser (resolve_headers) owns header resolution.
         result.append(
             {
                 'page': page_number,
                 'page_number': page_number,
-                'headers': headers,
-                'header': headers,
                 'rows': rows,
                 'table': rows,
                 'data': rows,
