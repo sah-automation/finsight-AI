@@ -618,18 +618,22 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
         </div>
       </section>
       {selectedSourceCitation ? (
-        <SourceViewer
-          citation={selectedSourceCitation}
-          citations={sourceCitations}
-          currentCitationIndex={selectedCitationIndex}
-          isOpen={sourcePanel.open}
-          onClose={closeSourcePanel}
-          onSelectCitation={(index) => {
-            const chip = citations[index];
-            if (chip) setSourcePanel({ open: true, src: chip.n });
-          }}
-          className={`panel ${sourcePanel.open ? 'open' : ''}`}
-        />
+        <>
+          <div className={`pscrim ${sourcePanel.open ? 'on' : ''}`} onClick={closeSourcePanel} />
+          <SourceViewer
+            citation={selectedSourceCitation}
+            citations={sourceCitations}
+            currentCitationIndex={selectedCitationIndex}
+            isOpen={sourcePanel.open}
+            onClose={closeSourcePanel}
+            layout="inline"
+            onSelectCitation={(index) => {
+              const chip = citations[index];
+              if (chip) setSourcePanel({ open: true, src: chip.n });
+            }}
+            className={`panel ${sourcePanel.open ? 'open' : ''}`}
+          />
+        </>
       ) : null}
     </div>
   );

@@ -40,6 +40,8 @@ export interface SourceViewerProps {
   onSelectCitation?: (index: number) => void;
   /** Optional class name for the aside container. */
   className?: string;
+  /** `overlay` is a fixed sheet/dialog; `inline` lets the host control layout via `className`. */
+  layout?: 'overlay' | 'inline';
 }
 
 type SourceViewerState = 'loading' | 'error' | 'success' | 'not_available';
@@ -98,6 +100,7 @@ export function SourceViewer({
   citations,
   onSelectCitation,
   className,
+  layout = 'overlay',
 }: SourceViewerProps) {
   const [state, setState] = useState<SourceViewerState>('loading');
   const [data, setData] = useState<SourceViewerResponse | null>(null);
@@ -353,29 +356,13 @@ export function SourceViewer({
 
   if (!isOpen) return null;
 
-  return (
-    <>
-      {/* Overlay for mobile bottom sheet */}
-      <div
-        className="fixed inset-0 z-40 lg:hidden bg-canvas/40"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      {/* Overlay for desktop side panel (click outside to close) */}
-      <div
-        className="fixed inset-0 z-40 hidden lg:block bg-canvas/40"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      <aside
-        ref={contentRef}
-        data-open={isOpen ? 'true' : 'false'}
-        data-testid="shared-source-viewer"
-        className={[
-          `
+  const isInline = layout === 'inline';
+  const asideClassName = [
+    isInline
+      ? ''
+      : `
           fixed z-50 w-full max-w-xl lg:max-w-lg
           border-l border-line bg-surface shadow-xl
-          flex flex-col
           ${isOpen ? 'translate-x-0 translate-y-0' : 'translate-x-full translate-y-full'}
           transition-transform duration-200 ease-out
           lg:relative lg:translate-x-0 lg:translate-y-0 lg:shadow-none lg:border-0 lg:max-w-none lg:flex-1
@@ -383,8 +370,33 @@ export function SourceViewer({
           lg:inset-auto inset-x-0 bottom-0 rounded-t-2xl border-t border-l-0
           lg:inset-y-0 lg:right-0 lg:rounded-none lg:border-l lg:border-t-0
         `,
-          className ?? '',
-        ].join(' ')}
+    'flex min-h-0 flex-col',
+    className ?? '',
+  ].join(' ');
+
+  return (
+    <>
+      {!isInline ? (
+        <>
+          {/* Overlay for mobile bottom sheet */}
+          <div
+            className="fixed inset-0 z-40 lg:hidden bg-canvas/40"
+            onClick={onClose}
+            aria-hidden="true"
+          />
+          {/* Overlay for desktop side panel (click outside to close) */}
+          <div
+            className="fixed inset-0 z-40 hidden lg:block bg-canvas/40"
+            onClick={onClose}
+            aria-hidden="true"
+          />
+        </>
+      ) : null}
+      <aside
+        ref={contentRef}
+        data-open={isOpen ? 'true' : 'false'}
+        data-testid="shared-source-viewer"
+        className={asideClassName}
         role="dialog"
         aria-modal="true"
         aria-label="Source viewer"
