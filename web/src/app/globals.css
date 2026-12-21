@@ -880,6 +880,11 @@
   font-weight: 500;
   font-size: 12px;
 }
+/* Cited table rows in the source viewer — prototype/ask.html `.pb tr.hl td`. */
+.fig tr.hl td {
+  background: var(--highlight);
+  font-weight: 500;
+}
 .fig tr:last-child td {
   border-bottom: 0;
 }
