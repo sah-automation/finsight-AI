@@ -55,20 +55,38 @@ export function resolveSourceTable(table: SourceViewerTable): SourceTableShape {
   return { headers: [], rows: [] };
 }
 
-function lineMarkers(tables: readonly SourceViewerTable[]): Set<string> {
+function normalizeLine(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+function tableRowMarkers(table: SourceViewerTable): Set<string> {
   const markers = new Set<string>();
-  for (const table of tables) {
-    const { headers, rows } = resolveSourceTable(table);
-    for (const cell of [...headers, ...rows.flat()]) {
-      const value = cell.trim();
-      if (value) markers.add(value);
-    }
-    const headerLine = headers.filter((cell) => cell.trim()).join(' ');
-    if (headerLine) markers.add(headerLine);
-    for (const row of rows) {
-      const rowLine = row.filter((cell) => cell.trim()).join(' ');
-      if (rowLine) markers.add(rowLine);
-    }
+  const { headers, rows } = resolveSourceTable(table);
+  const addRow = (cells: string[]) => {
+    const present = cells.map((c) => String(c).trim()).filter(Boolean);
+    if (present.length === 0) return;
+    markers.add(normalizeLine(present.join(' ')));
+    markers.add(normalizeLine(present.join('\t')));
+    markers.add(normalizeLine(present.join(' | ')));
+    markers.add(normalizeLine(present.join(',')));
+    markers.add(normalizeLine(present.join(';')));
+    markers.add(normalizeLine(cells.map((c) => String(c).trim()).join(' ')));
+    markers.add(normalizeLine(cells.map((c) => String(c).trim()).join('\t')));
+    markers.add(normalizeLine(cells.map((c) => String(c).trim()).join(' | ')));
+    markers.add(normalizeLine(cells.map((c) => String(c).trim()).join(',')));
+    markers.add(normalizeLine(cells.map((c) => String(c).trim()).join(';')));
+  };
+  if (headers.length > 0) addRow(headers);
+  for (const row of rows) addRow(row);
+  return markers;
+}
+
+function tableCellMarkers(table: SourceViewerTable): Set<string> {
+  const markers = new Set<string>();
+  const { headers, rows } = resolveSourceTable(table);
+  for (const cell of [...headers, ...rows.flat()]) {
+    const value = normalizeLine(String(cell));
+    if (value) markers.add(value);
   }
   return markers;
 }
@@ -80,11 +98,47 @@ function lineMarkers(tables: readonly SourceViewerTable[]): Set<string> {
  * the API still line up with the remaining prose.
  */
 export function removeTableLines(text: string, tables: readonly SourceViewerTable[]): string {
-  const markers = lineMarkers(tables);
-  if (markers.size === 0) return text;
-  return text
-    .split('\n')
-    .map((line) => (markers.has(line.trim()) ? ' '.repeat(line.length) : line))
+  const rowMarkers = new Set<string>();
+  const cellMarkers = new Set<string>();
+  for (const table of tables) {
+    for (const m of tableRowMarkers(table)) rowMarkers.add(m);
+    for (const m of tableCellMarkers(table)) cellMarkers.add(m);
+  }
+  if (rowMarkers.size === 0 && cellMarkers.size === 0) return text;
+
+  const lines = text.split('\n');
+  const blank = new Array<boolean>(lines.length).fill(false);
+
+  // Pass 1: exact row-line matches (tab/space/pipe joined rows).
+  for (let i = 0; i < lines.length; i++) {
+    const normalized = normalizeLine(lines[i] ?? '');
+    if (normalized && rowMarkers.has(normalized)) blank[i] = true;
+  }
+
+  // Pass 2: verticalized tables where each cell is on its own line.
+  // Only blank a cell line when it sits inside a run of >=2 table-cell lines,
+  // to avoid deleting normal prose that happens to equal a cell value.
+  let i = 0;
+  while (i < lines.length) {
+    const normalized = normalizeLine(lines[i] ?? '');
+    const isCell = normalized.length > 0 && cellMarkers.has(normalized) && !blank[i];
+    if (!isCell) { i++; continue; }
+    let j = i;
+    while (j < lines.length) {
+      const n = normalizeLine(lines[j] ?? '');
+      if (n.length === 0) { j++; continue; } // allow blank lines inside a run
+      if (cellMarkers.has(n) || rowMarkers.has(n)) { j++; continue; }
+      break;
+    }
+    const run = lines.slice(i, j).filter((l) => normalizeLine(l).length > 0);
+    if (run.length >= 2) {
+      for (let k = i; k < j; k++) blank[k] = true;
+    }
+    i = j + 1;
+  }
+
+  return lines
+    .map((line, idx) => (blank[idx] ? ' '.repeat(line.length) : line))
     .join('\n');
 }
 

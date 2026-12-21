@@ -74,9 +74,31 @@ function getTableCaption(table: SourceViewerTable): string | undefined {
   return (table.caption ?? table.unit ?? table.u ?? table.caption_text) as string | undefined;
 }
 
+function metadataName(table: SourceViewerTable): string | undefined {
+  const payload = (table.payload ?? table.data ?? table.structured ?? table.json) as Record<string, unknown> | undefined;
+  const meta = (payload?.metadata ?? (table as Record<string, unknown>).metadata) as Record<string, unknown> | undefined;
+  const candidates = [
+    meta?.title, meta?.name, meta?.sheet, meta?.sheet_name, meta?.worksheet,
+    payload?.title, payload?.name,
+  ];
+  for (const c of candidates) {
+    if (typeof c === 'string' && c.trim()) return c.trim();
+  }
+  return undefined;
+}
+
 function getTableTitle(table: SourceViewerTable, index: number): string {
+  const meta = metadataName(table);
+  if (meta) return meta;
   const tableId = table.table_id ?? table.id;
-  return tableId ? `Table ${String(tableId)}` : `Table ${index + 1}`;
+  if (tableId) {
+    const raw = String(tableId).trim();
+    // avoid "Table table-1" noise; keep meaningful names, normalize generic ids
+    if (/^table[-_\s]?\d+$/i.test(raw)) return `Table ${raw.replace(/^table[-_\s]?/i, '')}`;
+    if (/^\d+$/.test(raw)) return `Table ${raw}`;
+    return raw;
+  }
+  return `Table ${index + 1}`;
 }
 
 function highlightedRowIndex(
@@ -170,11 +192,53 @@ function StructuredTable({
 }): ReactNode {
   return (
     <div className="space-y-2">
-      {context ? <p className="ctx">{context}</p> : null}
-      <h3>{title}</h3>
-      {caption ? <p className="u">{caption}</p> : null}
+      {context ? <p className="text-[12px] leading-5 text-muted">{context}</p> : null}
+      <h3 className="text-[14px] leading-5 font-semibold text-primary">{title}</h3>
+      {caption ? <p className="text-[12px] leading-5 text-muted">{caption}</p> : null}
       {formatSourceTable(table, highlightedRow)}
     </div>
+  );
+}
+
+function looksLikeSourceHeading(text: string): boolean {
+  const value = text.trim();
+  if (!value || value.length > 90) return false;
+  if (/[.!?;:]$/.test(value)) return false;
+  if (value.includes('\t') || value.includes('|')) return false;
+  const words = value.split(/\s+/).filter(Boolean);
+  if (words.length === 0 || words.length > 10) return false;
+  // common document labels/headings
+  if (/^(sheet|page|table|section|notes?)\s*[:\-]/i.test(value)) return false;
+  return true;
+}
+
+function looksLikeMetaLine(text: string): boolean {
+  const value = text.trim();
+  return /^(sheet|page|period|currency|prepared by|status|source|version|date|as of)\s*[:\-]/i.test(value);
+}
+
+function renderProseText(
+  text: string,
+  highlight: SourceViewerHighlight | null,
+  offset: number,
+  key: number,
+): ReactNode {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  if (looksLikeMetaLine(trimmed)) {
+    return (
+      <p key={key} className="text-[12px] leading-5 text-muted">
+        {highlightSourceText(text, highlight, offset)}
+      </p>
+    );
+  }
+  if (looksLikeSourceHeading(trimmed)) {
+    return <h3 key={key} className="text-[14px] leading-5 font-semibold text-primary">{trimmed}</h3>;
+  }
+  return (
+    <p key={key} className="text-[14px] leading-6 text-secondary whitespace-pre-wrap">
+      {highlightSourceText(text, highlight, offset)}
+    </p>
   );
 }
 
@@ -185,12 +249,8 @@ function renderSourceProse(
   const segments = sourceProseSegments(text);
   if (segments.length === 0) return null;
   return (
-    <div className="space-y-4">
-      {segments.map((segment, index) => (
-        <p key={index} className="ctx">
-          {highlightSourceText(segment.text, highlight, segment.start)}
-        </p>
-      ))}
+    <div className="space-y-3">
+      {segments.map((segment, index) => renderProseText(segment.text, highlight, segment.start, index))}
     </div>
   );
 }
@@ -202,7 +262,7 @@ function renderFlatTextBlocks(
   const blocks = parseSourceText(data.text ?? '');
   if (blocks.length === 0) {
     return (
-      <p className="ctx">{highlightSourceText(data.text ?? '', highlight)}</p>
+      <p className="text-[14px] leading-6 text-secondary whitespace-pre-wrap">{highlightSourceText(data.text ?? '', highlight)}</p>
     );
   }
 
@@ -210,11 +270,19 @@ function renderFlatTextBlocks(
     <div className="space-y-4">
       {blocks.map((block, index) => {
         if (block.type === 'heading') {
-          return <h3 key={index}>{block.text}</h3>;
+          return <h3 key={index} className="text-[14px] leading-5 font-semibold text-primary">{block.text}</h3>;
         }
         if (block.type === 'paragraph') {
+          const trimmed = block.text.trim();
+          if (looksLikeMetaLine(trimmed)) {
+            return (
+              <p key={index} className="text-[12px] leading-5 text-muted whitespace-pre-wrap">
+                {highlightSourceText(block.text, highlight, block.start)}
+              </p>
+            );
+          }
           return (
-            <p key={index} className="ctx">
+            <p key={index} className="text-[14px] leading-6 text-secondary whitespace-pre-wrap">
               {highlightSourceText(block.text, highlight, block.start)}
             </p>
           );
@@ -222,7 +290,7 @@ function renderFlatTextBlocks(
         const highlightedRow = highlightedRowIndex(highlight, block.rowRanges);
         return (
           <div key={index} className="space-y-2">
-            {block.title ? <h3>{block.title}</h3> : null}
+            {block.title ? <h3 className="text-[14px] leading-5 font-semibold text-primary">{block.title}</h3> : null}
             {formatSourceTable({ headers: block.headers, rows: block.rows }, highlightedRow)}
           </div>
         );
@@ -231,14 +299,21 @@ function renderFlatTextBlocks(
   );
 }
 
+function hasRenderableTable(table: SourceViewerTable): boolean {
+  const { headers, rows } = resolveSourceTable(table);
+  return headers.length > 0 || rows.length > 0;
+}
+
 export function SourceViewerContent({ data }: { data: SourceViewerResponse }) {
   const highlight = data.highlight ?? null;
-  const tables =
+  const rawTables =
     data.tables && data.tables.length > 0
       ? data.tables
       : data.table
         ? [data.table]
         : [];
+  // Keep only tables that can actually render as structured tables.
+  const tables = rawTables.filter(hasRenderableTable);
 
   if (tables.length === 0) {
     return (

@@ -198,4 +198,63 @@ describe('SourceViewerContent live chunk citations', () => {
     expect(screen.getByRole('cell', { name: '1,200,000' })).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'FY' })).toBeNull();
   });
+
+  it('does not repeat tab-delimited xlsx text when a structured table exists', () => {
+    const text = [
+      'Sheet: Budget vs Actual',
+      'Test Company - Budget vs Actual FY2026 (USD)',
+      'Line item\tQuarter\tBudget\tActual\tVariance\tVariance %',
+      'Revenue\tQ1 2026\t1250000\t1200000\t-50000\t-0.04',
+      'Revenue\tQ2 2026\t1300000\t1350000\t50000\t0.0384615384615385',
+      'Note: Budget and Actual are fictional test data. Blue = typed inputs, black = formulas.',
+    ].join('\n');
+    const payload = {
+      headers: ['Line item', 'Quarter', 'Budget', 'Actual', 'Variance', 'Variance %'],
+      rows: [
+        ['Revenue', 'Q1 2026', 1250000, 1200000, -50000, -0.04],
+        ['Revenue', 'Q2 2026', 1300000, 1350000, 50000, 0.0384615384615385],
+        ['Note: Budget and Actual are fictional test data. Blue = typed inputs, black = formulas.'],
+      ],
+      metadata: { name: 'Budget vs Actual', sheet: 'Budget vs Actual' },
+      table_id: 'Budget vs Actual',
+      page: 1,
+    };
+    const table = {
+      table_id: 'Budget vs Actual',
+      id: 'Budget vs Actual',
+      payload,
+      data: payload,
+      structured: payload,
+      json: payload,
+      html: '<table></table>',
+      needs_review: false,
+      page: 1,
+      page_number: 1,
+      index: 0,
+    };
+
+    render(<SourceViewerContent data={nestedResponse(text, table)} />);
+
+    expect(screen.getAllByRole('table')).toHaveLength(1);
+    expect(screen.getByRole('columnheader', { name: 'Variance %' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '1250000' })).toBeInTheDocument();
+    expect(screen.queryByText('Line item\tQuarter\tBudget\tActual\tVariance\tVariance %')).toBeNull();
+    // table name should be human-friendly, not "Table Budget vs Actual"
+    expect(screen.queryByRole('heading', { name: 'Table Budget vs Actual' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Budget vs Actual' })).toBeInTheDocument();
+  });
+
+  it('renders csv/docx style flat text into readable blocks', () => {
+    const text = [
+      'Quarterly Business Review',
+      'Prepared by Finance Team',
+      '',
+      'Revenue grew 12% quarter over quarter.',
+      'Operating expenses remained stable.',
+    ].join('\n');
+    render(<SourceViewerContent data={response({ text, content_type: 'text' })} />);
+
+    expect(screen.getByRole('heading', { name: 'Quarterly Business Review' })).toBeInTheDocument();
+    expect(screen.getByText(/Revenue grew 12% quarter over quarter/)).toBeInTheDocument();
+  });
 });
