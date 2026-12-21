@@ -104,3 +104,98 @@ describe('SourceViewerContent flat text rendering', () => {
     expect(screen.getByRole('cell', { name: 'Gross margin' }).closest('tr')).toHaveClass('hl');
   });
 });
+
+/** Shape returned by the live source-viewer API for a chunk citation. */
+function nestedTable(
+  tableId: string,
+  headers: string[],
+  rows: string[][],
+): Record<string, unknown> {
+  const payload = { headers, rows, page: 1 };
+  return {
+    table_id: tableId,
+    id: tableId,
+    payload,
+    data: payload,
+    structured: payload,
+    json: payload,
+    html: '<table></table>',
+    needs_review: false,
+    page: 1,
+    page_number: 1,
+    index: 0,
+  };
+}
+
+function nestedResponse(text: string, table: Record<string, unknown>): SourceViewerResponse {
+  return response({
+    status: 'available',
+    content_type: 'text',
+    text,
+    table: table as SourceViewerResponse['table'],
+    tables: [table] as SourceViewerResponse['tables'],
+  });
+}
+
+describe('SourceViewerContent live chunk citations', () => {
+  it('renders the nested table payload as a table instead of flat headings', () => {
+    const text = [
+      'INVOICE',
+      'From: SteelWorks Ltd, 45 Industrial Road, Chicago, IL',
+      'To: Test Company',
+      'Invoice No: INV-2026-0912',
+      'Description',
+      'Qty',
+      'Unit price',
+      'Amount',
+      'Steel sheets 2mm',
+      '100',
+      '450.00',
+      '45,000.00',
+      'Total (USD): 70,500.00',
+    ].join('\n');
+    const table = nestedTable(
+      'table-1',
+      ['Description', 'Qty', 'Unit price', 'Amount'],
+      [
+        ['Steel sheets 2mm', '100', '450.00', '45,000.00'],
+        ['', '', 'Total (USD):', '70,500.00'],
+      ],
+    );
+
+    render(<SourceViewerContent data={nestedResponse(text, table)} />);
+
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Qty' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Steel sheets 2mm' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '70,500.00' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Qty' })).toBeNull();
+  });
+
+  it('does not derive a two-column table from prose when a structured table exists', () => {
+    const text = [
+      'Test Company',
+      'Income Statement, Fiscal Year 2026',
+      'Line item Q1 2026 Q2 2026 Q3 2026 Q4 2026 FY 2026',
+      'Revenue 1,200,000 1,350,000 1,280,000 1,500,000 5,330,000',
+      'Gross profit 480,000 567,000 460,800 630,000 2,137,800',
+    ].join('\n');
+    const table = nestedTable(
+      'table-1',
+      ['Line item', 'Q1 2026', 'Q2 2026', 'Q3 2026', 'Q4 2026', 'FY 2026'],
+      [
+        ['Revenue', '1,200,000', '1,350,000', '1,280,000', '1,500,000', '5,330,000'],
+        ['Gross profit', '480,000', '567,000', '460,800', '630,000', '2,137,800'],
+      ],
+    );
+
+    render(<SourceViewerContent data={nestedResponse(text, table)} />);
+
+    const tables = screen.getAllByRole('table');
+    expect(tables).toHaveLength(1);
+    expect(screen.getAllByRole('columnheader')).toHaveLength(6);
+    expect(screen.getByRole('columnheader', { name: 'FY 2026' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '1,200,000' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'FY' })).toBeNull();
+  });
+});
