@@ -73,6 +73,30 @@ function parsePipeRow(line: LineRecord): TableRowCandidate | null {
   return { cells, line };
 }
 
+function parseDelimitedRow(line: LineRecord, delimiter: string): TableRowCandidate | null {
+  if (!line.trimmed.includes(delimiter)) return null;
+  const cells = line.text.split(delimiter).map((cell) => cell.trim());
+  if (cells.length < 2) return null;
+  if (cells.every((cell) => cell === '')) return null;
+  return { cells, line };
+}
+
+function detectDelimiter(lines: LineRecord[], start: number): string | null {
+  const sample = lines.slice(start, start + 6).filter((l) => l.trimmed.length > 0);
+  if (sample.length < 2) return null;
+  for (const delimiter of ['\t', ';', ',']) {
+    const counts = sample
+      .map((l) => (l.text.match(new RegExp(delimiter === '\t' ? '\\t' : `\\${delimiter}`, 'g')) || []).length)
+      .filter((n) => n > 0);
+    if (counts.length >= 2) {
+      const min = Math.min(...counts);
+      const max = Math.max(...counts);
+      if (min >= 1 && max - min <= 2) return delimiter;
+    }
+  }
+  return null;
+}
+
 function parseAlignedRow(line: LineRecord, columnCount: number): TableRowCandidate | null {
   const tokens = line.trimmed.split(/\s+/).filter(Boolean);
   if (tokens.length < columnCount + 1) return null;
@@ -87,11 +111,14 @@ function parseAlignedRow(line: LineRecord, columnCount: number): TableRowCandida
 
 function looksLikeHeading(line: LineRecord): boolean {
   const value = line.trimmed;
-  if (!value || value.length > 60) return false;
+  if (!value || value.length > 80) return false;
   if (/[.!?,;:]$/.test(value)) return false;
-  if (value.includes('|')) return false;
+  if (value.includes('|') || value.includes('\t')) return false;
+  // Avoid turning data-like lines into headings.
+  if (/^\d[\d,./-]*$/.test(value)) return false;
+  if (/^[$€£]?\d/.test(value)) return false;
   // A heading is a short standalone label, not a sentence.
-  return value.split(/\s+/).length <= 6;
+  return value.split(/\s+/).length <= 8;
 }
 
 function columnCountFromHeader(line: LineRecord): number | null {
@@ -142,6 +169,43 @@ export function parseSourceText(text: string): SourceTextBlock[] {
     if (!line.trimmed) {
       flushParagraph();
       continue;
+    }
+
+    // Delimited tables (CSV/TSV-ish text extracted from xlsx/csv/docx)
+    const delimiter = detectDelimiter(lines, index);
+    if (delimiter) {
+      const header = parseDelimitedRow(line, delimiter);
+      const rows: TableRowCandidate[] = [];
+      if (header) {
+        for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
+          const candidate = lines[cursor]!;
+          if (!candidate.trimmed) break;
+          const row = parseDelimitedRow(candidate, delimiter);
+          if (!row) break;
+          rows.push(row);
+        }
+      }
+      if (header && rows.length >= 2) {
+        flushParagraph();
+        let title: string | undefined;
+        const previousBlock = blocks[blocks.length - 1];
+        if (previousBlock?.type === 'heading') {
+          title = previousBlock.text;
+          blocks.pop();
+        }
+        const lastRow = rows[rows.length - 1]!;
+        blocks.push({
+          type: 'table',
+          title,
+          headers: header.cells,
+          rows: rows.map((row) => row.cells),
+          rowRanges: rows.map((row) => ({ start: row.line.start, end: row.line.end })),
+          start: line.start,
+          end: lastRow.line.end,
+        });
+        index += rows.length;
+        continue;
+      }
     }
 
     const headerColumns = columnCountFromHeader(line);
