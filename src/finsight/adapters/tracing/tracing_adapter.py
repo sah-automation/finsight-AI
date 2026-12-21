@@ -362,9 +362,9 @@ class TracingAdapter(TracingPort):
         try:
             _vals = _active_switch_values(self.config)
             if _vals:
-                merged_attributes.setdefault('active_switch_values', _vals)
-                merged_attributes.setdefault('active_switches', _vals)
-                merged_attributes.setdefault('switches', _vals)
+                merged_attributes['active_switch_values'] = _vals
+                merged_attributes['active_switches'] = _vals
+                merged_attributes['switches'] = _vals
         except Exception as exc:
             _LOGGER.debug('active switch values unavailable: %s', exc)
         kwargs['attributes'] = _sanitize_attributes(merged_attributes)

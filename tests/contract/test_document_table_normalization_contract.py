@@ -95,8 +95,15 @@ async def test_every_reader_normalises_to_the_common_table_shape(
         assert table.payload['table_id'] == table.table_id
         assert table.payload['index'] == ordinal
         assert table.payload['page'] == table.page
-        assert table.payload['rows'] == _raw_rows(raw)
-        assert table.payload['headers'] == _raw_headers(raw)
+        # Contract: readers that supply headers and repeat them as rows[0]
+        # persist the data rows without the duplicate header row.
+        raw_rows = _raw_rows(raw)
+        raw_headers = _raw_headers(raw)
+        expected_rows = raw_rows
+        if raw_headers and raw_rows and list(raw_rows[0]) == list(raw_headers):
+            expected_rows = raw_rows[1:]
+        assert table.payload['headers'] == raw_headers
+        assert table.payload['rows'] == expected_rows
         assert table.payload['row_count'] == len(table.payload['rows'])
         assert isinstance(table.payload['column_count'], int)
         assert isinstance(table.payload['metadata'], dict)
@@ -165,3 +172,70 @@ def test_textract_reader_output_normalises_to_the_same_shape() -> None:
     assert payload['metadata']['reader_index'] == 1
     assert payload['metadata']['confidence'] is not None
     json.dumps(payload)
+
+
+def _textract_grid_response(rows: list[list[str]]) -> dict[str, Any]:
+    """Build a Textract response whose single table holds ``rows``."""
+    blocks: list[dict[str, Any]] = [
+        {
+            'Id': 'table-1',
+            'BlockType': 'TABLE',
+            'Page': 1,
+            'Confidence': 95.0,
+            'Relationships': [
+                {
+                    'Type': 'CHILD',
+                    'Ids': [
+                        f'cell-{r}-{c}'
+                        for r in range(1, len(rows) + 1)
+                        for c in range(1, len(rows[0]) + 1)
+                    ],
+                }
+            ],
+        }
+    ]
+    for row_index, row in enumerate(rows, start=1):
+        for col_index, text in enumerate(row, start=1):
+            blocks.append(
+                {
+                    'Id': f'cell-{row_index}-{col_index}',
+                    'BlockType': 'CELL',
+                    'RowIndex': row_index,
+                    'ColumnIndex': col_index,
+                    'Relationships': [{'Type': 'CHILD', 'Ids': [f'word-{row_index}-{col_index}']}],
+                }
+            )
+            blocks.append(
+                {'Id': f'word-{row_index}-{col_index}', 'BlockType': 'WORD', 'Text': text}
+            )
+    return {'DocumentMetadata': {'Pages': 1}, 'Blocks': blocks}
+
+
+def test_textract_header_row_is_promoted_when_the_signal_is_unambiguous() -> None:
+    """Textract marks no header rows; an all-string first row over numeric
+    data is promoted by the normaliser, matching the scanned-invoice shape."""
+    result = TextractReader()._parse_response(
+        _textract_grid_response(
+            [
+                ['Description', 'Qty', 'Amount'],
+                ['Steel sheets 2mm', '100', '45,000.00'],
+                ['Steel rods 10mm', '200', '60,000.00'],
+            ]
+        )
+    )
+
+    tables = DocumentTableNormalizer().normalize(
+        result.tables,
+        company_id=COMPANY,
+        document_id='document-a',
+        version_id='version-1',
+    )
+
+    assert len(tables) == 1
+    payload = tables[0].payload
+    assert payload['headers'] == ['Description', 'Qty', 'Amount']
+    assert payload['rows'] == [
+        ['Steel sheets 2mm', '100', '45,000.00'],
+        ['Steel rods 10mm', '200', '60,000.00'],
+    ]
+    assert payload['row_count'] == 2

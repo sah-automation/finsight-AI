@@ -121,6 +121,8 @@ def _parse_response(
                 'BoundingBox', geometry.get('boundingBox', geometry.get('BoundingBox'))
             )
 
+        # Textract does not mark header rows, so this reader emits rows only.
+        # The normaliser (resolve_headers) owns header resolution.
         table_obj = {
             'page': page,
             'page_number': page,

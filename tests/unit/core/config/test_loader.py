@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
@@ -562,3 +563,25 @@ class TestConfigValidation:
                     'SOURCE_VIEWER_SIGNING_KEY',
                 ]:
                     del os.environ[key]
+
+
+def test_loader_logs_all_active_switch_values(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Startup logging includes flat and nested switches, and excludes secrets."""
+    reset_config()
+    try:
+        with caplog.at_level(logging.INFO, logger='finsight.core.config.loader'):
+            load_config('test')
+    finally:
+        reset_config()
+
+    records = [
+        record for record in caplog.records if record.message.startswith('Active switch values:')
+    ]
+    assert records, 'expected an active-switch startup log record'
+    logged = getattr(records[-1], 'switches', {})
+    assert 'parallel_steps' in logged
+    assert 'question_flow.structured_blocks_enabled' in logged
+    assert 'models.prompt_cache_enabled' in logged
+    assert 'source_viewer_signing_key' not in repr(logged)

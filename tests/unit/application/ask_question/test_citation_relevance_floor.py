@@ -118,7 +118,17 @@ class _KpiPort:
 
 class _ChartPort:
     async def get(self, *args: Any, **kwargs: Any) -> Any:
-        return {'datasets': [], 'variance_rows': [], 'export': {}}
+        return {
+            'datasets': [
+                {
+                    'label': 'Revenue',
+                    'data': ['100'],
+                    'points': [{'value': '100', 'computation_status': 'computed'}],
+                }
+            ],
+            'variance_rows': [],
+            'export': {},
+        }
 
 
 class _TablePort:

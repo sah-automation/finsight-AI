@@ -28,6 +28,13 @@ from finsight.domain.services.document_table_normalizer import normalize_reader_
 
 logger = logging.getLogger('reprocess_documents')
 
+_CONFIG_ENVIRONMENT_ALIASES = {'dev': 'development', 'prod': 'production'}
+
+
+def config_environment(environment: str) -> str:
+    """Map CLI environment aliases to the names accepted by the config loader."""
+    return _CONFIG_ENVIRONMENT_ALIASES.get(environment, environment)
+
 
 def parse_target(raw: str) -> dict[str, str]:
     parts = [part.strip() for part in raw.split(':', 3)]
@@ -93,36 +100,68 @@ def _tables_from_reader_result(reader_result: Any) -> list[Any]:
     return list(tables) if isinstance(tables, list) else []
 
 
-async def _read_tables(container: Any, *, key: str, company_id: str, filename: str) -> Any:
-    page_router = getattr(container, 'page_router', None)
-    if page_router is not None and callable(getattr(page_router, 'read', None)):
-        try:
-            return await _maybe_await(
-                page_router.read(key, company_id=company_id, filename=filename)
-            )
-        except TypeError:
-            return await _maybe_await(page_router.read(key))
+def _select_reader(container: Any) -> Any:
+    """Find the configured page router/reader exposed by the composition root."""
+    scopes = (
+        container,
+        getattr(container, 'ingestion', None),
+        getattr(container, 'reader_registry', None),
+    )
+    for scope in scopes:
+        if scope is None:
+            continue
+        for attr in ('page_router', 'reader', 'document_reader', 'primary_reader'):
+            value = getattr(scope, attr, None)
+            if value is not None and callable(getattr(value, 'read', None)):
+                return value
+    return None
 
-    reader = getattr(container, 'reader', None) or getattr(container, 'document_reader', None)
-    if reader is not None and callable(getattr(reader, 'read', None)):
-        try:
-            return await _maybe_await(reader.read(key, company_id=company_id, filename=filename))
-        except TypeError:
-            return await _maybe_await(reader.read(key))
 
+def _source_getter(storage: Any) -> Any:
+    for name in ('get_object', 'download', 'fetch', 'read_object', 'read'):
+        value = getattr(storage, name, None)
+        if callable(value):
+            return value
+    raise TypeError('object_storage cannot provide source bytes for reprocess')
+
+
+def _resolve_reader(container: Any, name: str) -> Any:
+    registry = getattr(container, 'reader_registry', None)
+    if registry is None:
+        raise ValueError(f'Unknown reader {name!r}: no reader registry is available')
+    for attr in (name, f'{name}_reader', name.lower(), name.lower().replace('_', '')):
+        value = getattr(registry, attr, None)
+        if value is not None and callable(getattr(value, 'read', None)):
+            return value
+    raise ValueError(f'Unknown reader {name!r}')
+
+
+async def _read_tables(
+    container: Any,
+    *,
+    key: str,
+    company_id: str,
+    filename: str,
+    forced_reader: Any = None,
+) -> Any:
+    reader = forced_reader or _select_reader(container)
     storage = getattr(container, 'object_storage', None)
-    if storage is None:
-        raise RuntimeError('No page_router/reader/object_storage available for reprocess')
-    getter = getattr(storage, 'get_bytes', None) or getattr(storage, 'download_bytes', None)
-    if not callable(getter):
-        raise TypeError('object_storage cannot provide bytes for reprocess')
-    data = await _maybe_await(getter(key))
-    if reader is not None and callable(getattr(reader, 'read_bytes', None)):
-        return await _maybe_await(reader.read_bytes(data, filename=filename))
-    raise RuntimeError('No reader available to parse downloaded bytes')
+    if reader is None or storage is None:
+        raise RuntimeError('No configured reader/object_storage available for reprocess')
+
+    data = await _maybe_await(_source_getter(storage)(company_id, key))
+    kwargs: dict[str, Any] = {
+        'key': key,
+        'file_path': key,
+        'filename': filename,
+        'file_name': filename,
+    }
+    if forced_reader is not None:
+        kwargs['force_reader'] = forced_reader
+    return await _maybe_await(reader.read(company_id, data, **kwargs))
 
 
-async def backfill_one(container: Any, target: dict[str, str]) -> int:
+async def backfill_one(container: Any, target: dict[str, str], *, reader: Any = None) -> int:
     filename = target.get('filename')
     if not filename or filename == '_':
         found = await _load_filename_from_repo(
@@ -146,6 +185,7 @@ async def backfill_one(container: Any, target: dict[str, str]) -> int:
         key=context.key,
         company_id=context.company_id,
         filename=filename,
+        forced_reader=reader,
     )
     raw_tables = _tables_from_reader_result(reader_result)
     if not raw_tables:
@@ -168,13 +208,16 @@ async def backfill_one(container: Any, target: dict[str, str]) -> int:
     return count
 
 
-async def run_targets(*, environment: str, targets: list[dict[str, str]]) -> int:
-    config = load_config(environment)
+async def run_targets(
+    *, environment: str, targets: list[dict[str, str]], reader_name: str | None = None
+) -> int:
+    config = load_config(config_environment(environment))
     container = build_container(config=config)
+    forced_reader = _resolve_reader(container, reader_name) if reader_name else None
     failures = 0
     for target in targets:
         try:
-            count = await backfill_one(container, target)
+            count = await backfill_one(container, target, reader=forced_reader)
             if count == 0:
                 logger.warning('No tables persisted for %s', target['version_id'])
         except Exception:
@@ -192,12 +235,23 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="company_id:document_id:version_id:filename (filename '_' resolves from DB)",
     )
+    parser.add_argument(
+        '--reader',
+        default=None,
+        help='Force a registered reader (for example textract) for every target',
+    )
     parser.add_argument('--log-level', default='INFO')
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=getattr(logging, args.log_level.upper(), logging.INFO))
     targets = [parse_target(raw) for raw in args.target]
-    return asyncio.run(run_targets(environment=args.environment, targets=targets))
+    return asyncio.run(
+        run_targets(
+            environment=args.environment,
+            targets=targets,
+            reader_name=args.reader,
+        )
+    )
 
 
 if __name__ == '__main__':

@@ -78,9 +78,9 @@ class DisabledTracer(TracingPort):
         try:
             _vals = _active_switch_values(self._config)
             if _vals:
-                merged_attributes.setdefault('active_switch_values', _vals)
-                merged_attributes.setdefault('active_switches', _vals)
-                merged_attributes.setdefault('switches', _vals)
+                merged_attributes['active_switch_values'] = _vals
+                merged_attributes['active_switches'] = _vals
+                merged_attributes['switches'] = _vals
         except Exception as exc:  # noqa: BLE001
             _LOGGER.debug('active switch values unavailable: %s', exc)
 
@@ -223,9 +223,9 @@ class DisabledTracer(TracingPort):
         try:
             _vals = _active_switch_values(self._config)
             if _vals:
-                attrs.setdefault('active_switch_values', _vals)
-                attrs.setdefault('active_switches', _vals)
-                attrs.setdefault('switches', _vals)
+                attrs['active_switch_values'] = _vals
+                attrs['active_switches'] = _vals
+                attrs['switches'] = _vals
         except Exception as exc:  # noqa: BLE001
             _LOGGER.debug('active switch values unavailable: %s', exc)
         kwargs['attributes'] = _sanitize_attributes(attrs)

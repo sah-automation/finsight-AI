@@ -18,22 +18,28 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
-def _prepare_points(series: list[dict[str, Any]], citations: Sequence[Citation]) -> None:
-    """Ground every point with citations and a valid computation status."""
-    for dataset in series:
-        for point in dataset.get('points', []):
-            if 'source_citations' not in point and citations:
-                point['source_citations'] = [str(c) for c in citations[:2]]
-            if point.get('computation_status') is None:
-                point['computation_status'] = 'computed'
+def _has_real_data(chart_data: dict[str, Any]) -> bool:
+    """Return True only when the backend supplied a usable series.
+
+    An empty ``datasets`` list is a normal ADR-0010 response meaning
+    ``insufficient_data``. It must not be wrapped into a rendered chart block:
+    the client is never allowed to invent a chart payload.
+    """
+    return any(
+        dataset.get('data') or dataset.get('points') for dataset in chart_data.get('datasets', [])
+    )
 
 
 def _build_one(
     chart_id: str, chart_data: dict[str, Any], citations: Sequence[Citation]
 ) -> ChartBlock:
-    """Wrap chart-port data in a cited ChartBlock."""
+    """Wrap chart-port data in a cited ChartBlock without changing any point.
+
+    Point-level ``computation_status`` and ``source_citations`` come from the
+    Phase 2 store. Missing values stay missing; inventing ``computed`` or a
+    citation here would claim provenance the backend never supplied.
+    """
     series = chart_data.get('datasets', [])
-    _prepare_points(series, citations)
     return ChartBlock(
         chart_id=chart_id,
         spec={
@@ -54,12 +60,12 @@ async def build_chart_blocks(
     chart_ids: Sequence[str],
     citations: Sequence[Citation],
 ) -> list[AnswerBlock]:
-    """Query chart specs; a failed chart is logged and skipped."""
+    """Query chart specs; a failed or empty chart is logged and skipped."""
     blocks: list[AnswerBlock] = []
     for chart_id in chart_ids:
         try:
             chart_data = await chart_port.get(company_id, chart_id)
-            if chart_data:
+            if chart_data and _has_real_data(chart_data):
                 blocks.append(_build_one(chart_id, chart_data, citations))
         except Exception as exc:
             _LOGGER.warning('Failed to build chart block for %s: %s', chart_id, exc, exc_info=True)

@@ -1,6 +1,7 @@
 # Config Package - Public API
 # ONLY this module should be imported by other layers for config access.
 
+from .active_switches import collect_active_switch_values
 from .aws_settings import aws_client_settings
 from .loader import (
     ConfigError,
@@ -115,6 +116,7 @@ __all__ = [
     'TrafficConfig',
     'VectorStoreConfig',
     'aws_client_settings',
+    'collect_active_switch_values',
     'get_config',
     'load_config',
     'load_price_table',

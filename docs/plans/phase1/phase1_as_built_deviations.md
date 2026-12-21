@@ -381,3 +381,20 @@ off, the legacy text-only path is used; no structured ports are constructed.
   switch is on; adapters resolve all dependencies through the composition root.
 - **Cache:** structured answers use `format_version: 2`; a version mismatch is
   a cache miss. Cached answers deserialize back into `Answer` entities.
+- **Tables:** ingestion normalizes header rows before persistence. When a reader
+  leaves `headers` empty and stores labels in `rows[0]`, `resolve_headers`
+  promotes the first row only when the signal is unambiguous; when headers are
+  present, a duplicate first row is removed. Header resolution belongs to the
+  normaliser alone: readers that do not mark header rows (pdfplumber, Textract)
+  must not claim `rows[0]` as a header, which would silently drop it from
+  single-row or text-first tables. Explicit `units`, `currency` and `period`
+  values are preserved; values the source does not provide stay null rather
+  than being inferred.
+- **No invented chart data:** chart blocks are built only from non-empty
+  Phase 2 datasets. The block builder does not add point-level
+  `computation_status` or citations that the backend did not supply.
+- **Backfill script:** `scripts/reprocess_documents.py` maps CLI environment
+  aliases (`prod` -> `production`), resolves the configured page router/reader
+  from the composition root, and accepts `--reader` to force a registered
+  reader (for example `textract`) for scanned documents whose free OCR path
+  returns text without table rows.
