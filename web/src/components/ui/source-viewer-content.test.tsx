@@ -10,6 +10,21 @@ import { applyResolvedRule } from '../../../test/support/css';
 import { findRepoRoot } from '../../../test/support/files';
 
 describe('SourceViewerContent v1 block rendering', () => {
+  it('renders table-like lines in an old paragraph block as plain text, never guessing a table', () => {
+    const paragraphText = 'Description | Qty | Unit price | Amount\nWidget | 2 | 100 | 200';
+    const data = v1Response({
+      blocks: [{ block_type: 'paragraph', text: paragraphText, start_char: 0, end_char: paragraphText.length }],
+      tables: [],
+      highlight: textHighlight(0, 11),
+    });
+
+    const { container } = render(<SourceViewerContent data={data} />);
+
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(container.textContent).toBe(paragraphText);
+    expect(screen.getByText('Description').tagName).toBe('MARK');
+  });
+
   it('renders an old/unstructured document from its single paragraph block', () => {
     const { container } = render(
       <SourceViewerContent data={v1Fixture('old_doc_single_paragraph')} />,
