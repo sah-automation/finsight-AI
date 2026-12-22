@@ -640,6 +640,7 @@ export const messages = {
     next: 'Next',
     previous: 'Previous',
     page: 'Page',
+    pageOf: (page: string | number, total: number) => `Page ${page} of ${total}`,
     version: 'Version',
   },
   sourceViewer: {

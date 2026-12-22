@@ -36,6 +36,8 @@ export interface SourceViewerResponse {
   version_id?: string | null;
   page_number?: number | string | null;
   page?: number | string | null;
+  total_pages?: number | string | null;
+  page_count?: number | string | null;
   content_type?: 'text' | 'table';
   text?: string | null;
   table?: SourceViewerTable | null;
