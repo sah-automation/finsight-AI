@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { SourceViewerContent } from '@/components/ui/source-viewer-content';
 import type { SourceViewerResponse } from '@/lib/api/events';
+import { applyResolvedRule } from '../../../test/support/css';
+import { findRepoRoot } from '../../../test/support/files';
 
 const FLAT_TABLE_TEXT = [
   'Management discussion and analysis',
@@ -127,11 +132,16 @@ function nestedTable(
   };
 }
 
-function nestedResponse(text: string, table: Record<string, unknown>): SourceViewerResponse {
+function nestedResponse(
+  text: string,
+  table: Record<string, unknown>,
+  highlight?: SourceViewerResponse['highlight'],
+): SourceViewerResponse {
   return response({
     status: 'available',
     content_type: 'text',
     text,
+    highlight,
     table: table as SourceViewerResponse['table'],
     tables: [table] as SourceViewerResponse['tables'],
   });
@@ -256,5 +266,45 @@ describe('SourceViewerContent live chunk citations', () => {
 
     expect(screen.getByRole('heading', { name: 'Quarterly Business Review' })).toBeInTheDocument();
     expect(screen.getByText(/Revenue grew 12% quarter over quarter/)).toBeInTheDocument();
+  });
+});
+
+describe('SourceViewerContent highlighted-row styling', () => {
+  it('paints every cited table cell with the global highlight rule, not just the hl class', () => {
+    const text = 'Gross margin 46.9% 46.2%\nNet margin 26.9% 24.0%';
+    const rowStart = text.indexOf('Gross margin');
+    render(
+      <SourceViewerContent
+        data={nestedResponse(
+          text,
+          nestedTable('4', ['Ratio', 'FY2025', 'FY2024'], [
+            ['Gross margin', '46.9%', '46.2%'],
+            ['Net margin', '26.9%', '24.0%'],
+          ]),
+          { start_char: rowStart, end_char: rowStart + 5 },
+        )}
+      />,
+    );
+
+    const citedRow = screen.getByRole('cell', { name: 'Gross margin' }).closest('tr');
+    expect(citedRow).toHaveClass('hl');
+    expect(citedRow?.closest('.fig')).not.toBeNull();
+    const citedCells = Array.from(citedRow?.querySelectorAll('td') ?? []);
+    expect(citedCells).toHaveLength(3);
+
+    // jsdom loads no global CSS and does not resolve var() in getComputedStyle,
+    // so apply the stylesheet's real rule with its token resolved.
+    const css = readFileSync(join(findRepoRoot(), 'web', 'src', 'app', 'globals.css'), 'utf8');
+    const restore = applyResolvedRule(css, '.fig tr.hl td');
+    expect(restore, 'globals.css must style .fig tr.hl td').toBeTypeOf('function');
+    try {
+      for (const cell of citedCells) {
+        expect(getComputedStyle(cell).backgroundColor).toBe('rgb(255, 243, 163)');
+        expect(getComputedStyle(cell).fontWeight).toBe('500');
+      }
+      expect(getComputedStyle(screen.getByRole('cell', { name: 'Net margin' })).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    } finally {
+      restore?.();
+    }
   });
 });
