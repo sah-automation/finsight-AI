@@ -263,24 +263,25 @@ export function SourceViewer({
     // Open the window synchronously in the click handler so Safari does not block it,
     // then navigate to the original link once the API returns it.
     const popup = window.open('', '_blank');
+    if (!popup) {
+      setOriginalError(true);
+      setOriginalLoading(false);
+      return;
+    }
     try {
       const response = await fetchOriginalDocument({
         document_id: activeDocumentId,
         citation_id: activeCitationId,
       });
       if (response.original_link) {
-        if (popup) {
-          popup.opener = null;
-          popup.location.href = response.original_link;
-        } else {
-          window.open(response.original_link, '_blank', 'noopener,noreferrer');
-        }
+        popup.opener = null;
+        popup.location.href = response.original_link;
       } else {
-        popup?.close();
+        popup.close();
         setOriginalError(true);
       }
     } catch {
-      popup?.close();
+      popup.close();
       setOriginalError(true);
     } finally {
       setOriginalLoading(false);

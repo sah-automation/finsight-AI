@@ -124,7 +124,7 @@ describe('SourceViewer', () => {
       expect(screen.getByText('Test Document')).toBeInTheDocument();
     });
 
-  const mockWindowOpen = (popup: Record<string, unknown> = {}) =>
+  const mockWindowOpen = (popup: Record<string, unknown> | null = {}) =>
     vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
 
   it('renders loading state initially', () => {
@@ -350,6 +350,7 @@ describe('SourceViewer', () => {
 
       const onNext = vi.fn();
       const onPrevious = vi.fn();
+      const onClose = vi.fn();
 
       render(
         <div>
@@ -363,7 +364,7 @@ describe('SourceViewer', () => {
           <SourceViewer
             citation={MOCK_CITATION}
             isOpen={true}
-            onClose={vi.fn()}
+            onClose={onClose}
             onNext={onNext}
             onPrevious={onPrevious}
             hasNext={true}
@@ -379,9 +380,10 @@ describe('SourceViewer', () => {
       });
 
       await userEvent.click(screen.getByRole('textbox', { name: 'Notes' }));
-      await userEvent.keyboard('jk');
+      await userEvent.keyboard('jk{Escape}');
       expect(onNext).not.toHaveBeenCalled();
       expect(onPrevious).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
     },
   );
 
@@ -703,6 +705,20 @@ describe('SourceViewer', () => {
       expect(close).toHaveBeenCalled();
       expect(screen.getByText('Source temporarily unavailable. Please try again.')).toBeInTheDocument();
     });
+    openSpy.mockRestore();
+  });
+
+  it('shows an error notice when the original-document popup is blocked', async () => {
+    const openSpy = mockWindowOpen(null);
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+
+    renderOpenViewer();
+    await waitForLoaded();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open full document' }));
+
+    expect(fetchOriginalDocument).not.toHaveBeenCalled();
+    expect(screen.getByText('Source temporarily unavailable. Please try again.')).toBeInTheDocument();
     openSpy.mockRestore();
   });
 
