@@ -2,7 +2,7 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 import { AskScreen } from './ask-screen';
-import { fetchSourceViewer, streamAskQuestion } from '@/lib/api/events';
+import { fetchSourceViewer, reportWrongSource, streamAskQuestion } from '@/lib/api/events';
 
 import type { CurrentUser } from '@/lib/auth/current-user';
 
@@ -18,10 +18,13 @@ const PERMISSIONS = ['read', 'dashboard_view', 'kpi_view'];
 vi.mock('@/lib/api/events', () => ({
   streamAskQuestion: vi.fn(),
   fetchSourceViewer: vi.fn(),
+  reportWrongSource: vi.fn(),
 }));
 
 const MOCKED_STREAM = vi.mocked(streamAskQuestion);
 const MOCKED_SOURCE = vi.mocked(fetchSourceViewer);
+const MOCKED_REPORT = vi.mocked(reportWrongSource);
+const MOCK_CLIPBOARD = vi.fn().mockResolvedValue(undefined);
 
 const SENTENCE_1 =
   'Gross margin fell from 41.2% in Q2 to 37.8% in Q3 2026, a drop of 3.4 points.';
@@ -96,6 +99,9 @@ function mockDemoStream() {
 describe('AskScreen', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    MOCK_CLIPBOARD.mockClear();
+    Object.assign(navigator, { clipboard: { writeText: MOCK_CLIPBOARD } });
+    MOCKED_REPORT.mockResolvedValue(undefined);
     mockDemoStream();
     MOCKED_SOURCE.mockImplementation(async (citation) => ({
       status: 'available',
@@ -209,7 +215,8 @@ describe('AskScreen', () => {
     check(errored.container);
     errored.unmount();
 
-    expect(seen.size, 'the state walk must cover every icon in the screen').toBeGreaterThanOrEqual(12);
+    // The inline panel's close icon moved to SourceViewer, covered by source-viewer.test.tsx.
+    expect(seen.size, 'the state walk must cover every icon in the screen').toBeGreaterThanOrEqual(11);
   });
 
   it('sends an example question when its button is clicked', () => {
@@ -266,7 +273,11 @@ describe('AskScreen', () => {
       name: 'Source 1: Q3 Management Report, page 12',
     });
     fireEvent.click(chipButton[0]!);
-    expect(screen.getByRole('complementary', { name: 'Source viewer' })).toHaveAttribute('data-open', 'true');
+    const panel = screen.getByTestId('shared-source-viewer');
+    expect(panel).toBeInTheDocument();
+    expect(panel).toHaveClass('panel', 'open');
+    expect(panel.className).not.toContain('fixed');
+    expect(screen.getByRole('dialog', { name: 'Source viewer' })).toHaveAttribute('data-open', 'true');
     expect(screen.getByRole('heading', { name: 'Q3 Management Report' })).toBeInTheDocument();
   });
 
@@ -293,7 +304,7 @@ describe('AskScreen', () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Source 1: Q3 Management Report, page 12' })[0]!);
     });
 
-    const panel = screen.getByRole('complementary', { name: 'Source viewer' });
+    const panel = screen.getByRole('dialog', { name: 'Source viewer' });
     expect(within(panel).getByText('Version 1')).toBeInTheDocument();
     expect(panel.textContent).not.toContain(uuid);
   });
@@ -308,10 +319,10 @@ describe('AskScreen', () => {
       name: 'Source 1: Q3 Management Report, page 12',
     });
     fireEvent.click(chipButton[0]!);
-    const panel = screen.getByRole('complementary', { name: 'Source viewer' });
+    const panel = screen.getByRole('dialog', { name: 'Source viewer' });
     expect(panel).toHaveAttribute('data-open', 'true');
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(panel).toHaveAttribute('data-open', 'false');
+    expect(screen.queryByRole('dialog', { name: 'Source viewer' })).toBeNull();
     expect(chipButton[0]).toHaveFocus();
   });
 
@@ -326,10 +337,9 @@ describe('AskScreen', () => {
     });
     fireEvent.click(chipButton[0]!);
     const closeBtn = screen.getByRole('button', { name: 'Close' });
-    const reportBtn = screen.getByRole('button', { name: 'Report wrong source' });
     expect(closeBtn).toHaveFocus();
     fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
-    expect(reportBtn).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus();
     fireEvent.keyDown(document, { key: 'Tab' });
     expect(closeBtn).toHaveFocus();
   });
@@ -369,7 +379,6 @@ describe('AskScreen', () => {
     expect(screen.queryByText('4,820.5')).toBeNull();
     expect(MOCKED_SOURCE).toHaveBeenCalledWith(
       expect.objectContaining({ citation_id: 'c2' }),
-      expect.anything(),
     );
   });
 
@@ -390,7 +399,6 @@ describe('AskScreen', () => {
 
     expect(MOCKED_SOURCE).toHaveBeenCalledWith(
       expect.objectContaining({ citation_id: 'c2' }),
-      expect.anything(),
     );
     expect(screen.getByRole('heading', { name: 'Q3 Cost Breakdown' })).toBeInTheDocument();
   });
@@ -610,4 +618,43 @@ describe('AskScreen', () => {
     expect(screen.getByText('Revenue was $416,161 million.')).toBeInTheDocument();
     expect(screen.queryByText('Revenue was $416,161 million [1][2][3].')).toBeNull();
   });
+
+  it('copies the selected citation from the shared SourceViewer', async () => {
+    renderAsk();
+    sendQuestion();
+    await act(async () => {
+      vi.advanceTimersByTime(1600);
+    });
+    const chips = screen.getAllByRole('button', { name: /^Source \d:/ });
+    await act(async () => {
+      fireEvent.click(chips[1]!);
+    });
+    const copyButton = screen.getByRole('button', { name: 'Copy citation' });
+    await act(async () => {
+      fireEvent.click(copyButton);
+    });
+    expect(MOCK_CLIPBOARD).toHaveBeenCalledWith(expect.stringContaining('Q3 Cost Breakdown'));
+    expect(MOCK_CLIPBOARD).toHaveBeenCalledWith(expect.stringContaining('Citation ID: c2'));
+  });
+
+  it('reports a wrong source from the shared SourceViewer', async () => {
+    renderAsk();
+    sendQuestion();
+    await act(async () => {
+      vi.advanceTimersByTime(1600);
+    });
+    const chips = screen.getAllByRole('button', { name: /^Source \d:/ });
+    await act(async () => {
+      fireEvent.click(chips[1]!);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Report wrong source' }));
+    });
+    expect(MOCKED_REPORT).toHaveBeenCalledWith(expect.objectContaining({
+      document_id: 'doc-2',
+      citation_id: 'c2',
+      document_title: 'Q3 Cost Breakdown',
+    }));
+  });
+
 });

@@ -138,7 +138,7 @@ describe('SourceViewer', () => {
     expect(screen.getByText('Page 3')).toBeInTheDocument();
     expect(screen.getByText('Budget')).toBeInTheDocument();
     expect(screen.getByText('2025-Q1')).toBeInTheDocument();
-    expect(screen.getByText('committed')).toBeInTheDocument();
+    expect(screen.getByText('Final')).toBeInTheDocument();
 
     // Check highlighted text
     const mark = screen.getByText('quick');
@@ -192,6 +192,33 @@ describe('SourceViewer', () => {
 
     await userEvent.click(newerVersionButton);
     expect(onNewerVersion).toHaveBeenCalled();
+  });
+
+  it('retries loading when Try again is clicked', async () => {
+    vi.mocked(fetchSourceViewer)
+      .mockRejectedValueOnce(new Error('temporary failure'))
+      .mockResolvedValueOnce(MOCK_SOURCE_RESPONSE);
+
+    render(
+      <SourceViewer
+        citation={MOCK_CITATION}
+        isOpen={true}
+        onClose={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Source temporarily unavailable. Please try again.')).toBeInTheDocument();
+    });
+
+    await act(async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Test Document')).toBeInTheDocument();
+    });
+    expect(fetchSourceViewer).toHaveBeenCalledTimes(2);
   });
 
   it('shows not available message', async () => {
@@ -402,5 +429,40 @@ describe('SourceViewer', () => {
     await waitFor(() => {
       expect(screen.getByText("Needs review. Some numbers couldn’t be read with confidence.")).toBeInTheDocument();
     });
+  });
+
+  it('keeps fixed overlays for the default overlay layout', () => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+
+    const { container } = render(
+      <SourceViewer
+        citation={MOCK_CITATION}
+        isOpen={true}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('shared-source-viewer').className).toContain('fixed');
+    expect(container.querySelectorAll('div[aria-hidden="true"]')).toHaveLength(2);
+  });
+
+  it('supports an inline layout without fixed positioning or overlays', () => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+
+    const { container } = render(
+      <SourceViewer
+        citation={MOCK_CITATION}
+        isOpen={true}
+        onClose={vi.fn()}
+        layout="inline"
+        className="panel open"
+      />
+    );
+
+    const panel = screen.getByTestId('shared-source-viewer');
+    expect(panel).toHaveClass('panel', 'open');
+    expect(panel.className).not.toContain('fixed');
+    expect(panel.className).not.toContain('lg:');
+    expect(container.querySelectorAll('div[aria-hidden="true"]')).toHaveLength(0);
   });
 });

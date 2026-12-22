@@ -1,20 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AnswerBlockRenderer } from '@/components/ui/answer-block-renderer';
-import { SourceViewerContent } from '@/components/ui/source-viewer-content';
+import { SourceViewer } from '@/components/ui/source-viewer';
 import type { CurrentUser } from '@/lib/auth/current-user';
 import { messages } from '@/lib/messages';
 
 import {
-  fetchSourceViewer,
   streamAskQuestion,
   type AnswerTableBlock,
   type AskEvent,
   type ChartPayload,
   type SourceViewerCitation,
-  type SourceViewerResponse,
 } from '@/lib/api/events';
 
 export interface AskScreenProps {
@@ -151,56 +149,10 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
     open: false,
     src: null,
   });
-  const [sourceLoading, setSourceLoading] = useState(false);
-  const [sourceData, setSourceData] = useState<SourceViewerResponse | null>(null);
-  const [sourceError, setSourceError] = useState(false);
-  const [sourceRetry, setSourceRetry] = useState(0);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const sourceTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLElement | null>(null);
-  const sourceBodyRef = useRef<HTMLDivElement | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settledRef = useRef(false);
-
-  useEffect(() => {
-    if (!sourcePanel.open || sourcePanel.src === null) return;
-    const chip = citations.find((item) => item.n === sourcePanel.src);
-    if (!chip) return;
-
-    const controller = new AbortController();
-    let cancelled = false;
-    /* eslint-disable react-hooks/set-state-in-effect -- Reset the viewer when the selected citation changes. */
-    setSourceLoading(true);
-    setSourceError(false);
-    setSourceData(null);
-    /* eslint-enable react-hooks/set-state-in-effect */
-
-    void fetchSourceViewer(citationForSource(chip), { signal: controller.signal })
-      .then((response) => {
-        if (cancelled) return;
-        setSourceData(response);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setSourceError(true);
-      })
-      .finally(() => {
-        if (!cancelled) setSourceLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [sourcePanel.open, sourcePanel.src, citations, sourceRetry]);
-
-  useEffect(() => {
-    if (!sourcePanel.open || sourceLoading || !sourceData?.highlight) return;
-    const mark = sourceBodyRef.current?.querySelector('mark');
-    if (mark && typeof mark.scrollIntoView === 'function') {
-      mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }, [sourcePanel.open, sourceLoading, sourceData]);
 
   const closeSourcePanel = useCallback(() => {
     setSourcePanel({ open: false, src: null });
@@ -210,62 +162,6 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
       sourceTriggerRef.current = null;
     }
   }, []);
-
-  useEffect(() => {
-    if (!sourcePanel.open) return;
-    const panel = panelRef.current;
-    const first = panel?.querySelector<HTMLElement>(
-      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    );
-    first?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeSourcePanel();
-        return;
-      }
-      if (e.key !== 'Tab') return;
-      const panel = panelRef.current;
-      if (!panel) return;
-      const focusable = panel.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
-      if (focusable.length === 0) {
-        e.preventDefault();
-        return;
-      }
-      const first = focusable[0]!;
-      const last = focusable[focusable.length - 1]!;
-      const active = document.activeElement as HTMLElement | null;
-      if (e.shiftKey && (active === first || !panel.contains(active))) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && (active === last || !panel.contains(active))) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [sourcePanel.open, closeSourcePanel]);
-
-  useEffect(() => {
-    if (!sourcePanel.open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'j' && e.key !== 'k') return;
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      e.preventDefault();
-      setSourcePanel((prev) => {
-        const current = citations.findIndex((item) => item.n === prev.src);
-        const step = e.key === 'j' ? 1 : -1;
-        const next = citations[Math.min(Math.max(current + step, 0), citations.length - 1)];
-        return next ? { ...prev, src: next.n } : prev;
-      });
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [sourcePanel.open, citations]);
 
   const clearTimers = useCallback(() => {
     if (timerRef.current) {
@@ -296,7 +192,6 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
       setSentences([]);
       setCitations([]);
       setSourcePanel({ open: false, src: null });
-      setSourceData(null);
       setRelated([]);
       setTableBlocks([]);
       setChartBlocks([]);
@@ -427,29 +322,16 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
   );
 
   const isStreaming = state === 'stream';
-  const selectedCitation = citations.find((item) => item.n === sourcePanel.src) ?? null;
-  const sourceTitle =
-    str(sourceData?.document_title) ??
-    str(sourceData?.title) ??
-    selectedCitation?.title ??
-    messages.ask.source;
-  const sourceVersion =
-    readableVersion(sourceData?.version_number) ??
-    readableVersion(sourceData?.version) ??
-    readableVersion(selectedCitation?.version);
-  const sourcePage =
-    num(sourceData?.page_number) ??
-    num(sourceData?.page) ??
-    selectedCitation?.page;
-  const sourceCategory = str(sourceData?.category);
-  const sourcePeriod = str(sourceData?.period);
-  const sourceStatus = str(sourceData?.document_status) ?? str(sourceData?.status);
-  const statusLabel =
-    sourceStatus === 'committed'
-      ? messages.documents.final
-      : sourceStatus === 'draft'
-        ? messages.documents.draft
-        : sourceStatus;
+  const sourceCitations = useMemo<SourceViewerCitation[]>(
+    () => citations.map(citationForSource),
+    [citations],
+  );
+  const selectedCitationIndex = useMemo(() => {
+    if (sourcePanel.src === null) return 0;
+    const index = citations.findIndex((item) => item.n === sourcePanel.src);
+    return index >= 0 ? index : 0;
+  }, [citations, sourcePanel.src]);
+  const selectedSourceCitation = sourceCitations[selectedCitationIndex] ?? null;
 
   if (!allowed) {
     return (
@@ -735,90 +617,24 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
           </div>
         </div>
       </section>
-      <div className={`pscrim ${sourcePanel.open ? 'on' : ''}`} onClick={closeSourcePanel} />
-      <aside
-        className={`panel ${sourcePanel.open ? 'open' : ''}`}
-        aria-label="Source viewer"
-        data-open={sourcePanel.open ? 'true' : 'false'}
-        ref={panelRef}
-      >
-        <div className="ph">
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-base font-semibold text-primary">{sourceTitle}</h2>
-            <div className="m mt-1 flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-xs leading-4 text-muted">
-              {sourceCategory ? <span className="min-w-0 truncate">{sourceCategory}</span> : null}
-              {sourcePeriod ? <span className="min-w-0 truncate">{sourcePeriod}</span> : null}
-              {sourceVersion ? (
-                <span className="whitespace-nowrap">{messages.actions.version} {String(sourceVersion)}</span>
-              ) : null}
-              {statusLabel ? (
-                <span className="badge inline-flex h-5.5 items-center gap-1 whitespace-nowrap rounded-sm bg-subtle px-2 text-xs font-medium text-secondary">{statusLabel}</span>
-              ) : null}
-            </div>
-          </div>
-          <button className="ib size-8 shrink-0 rounded-md text-secondary hover:bg-subtle hover:text-primary" onClick={closeSourcePanel} aria-label={messages.actions.close}>
-            <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>
-          </button>
-        </div>
-        <div className="tabs flex min-w-0 items-center gap-2 overflow-x-auto" role="tablist" aria-label={messages.sourceViewer.citation}>
-          {citations.map((c) => (
-            <button
-              key={c.citationId}
-              role="tab"
-              data-tab={String(c.n)}
-              aria-selected={sourcePanel.src === c.n}
-              aria-label={`${messages.sourceViewer.citation} ${c.n}: ${c.title}`}
-              onClick={() => setSourcePanel((prev) => ({ ...prev, src: c.n }))}
-              className={`size-8 shrink-0 rounded-md border font-medium ${
-                sourcePanel.src === c.n
-                  ? 'border-inverse bg-inverse text-white'
-                  : 'border-line text-secondary hover:bg-subtle'
-              }`}
-            >
-              {c.n}
-            </button>
-          ))}
-          {sourcePage !== undefined ? (
-            <span className="sp ml-auto shrink-0 whitespace-nowrap text-xs text-muted">
-              {messages.actions.page} {sourcePage}
-            </span>
-          ) : null}
-        </div>
-        <div className="pb min-w-0 flex-1 overflow-y-auto" ref={sourceBodyRef}>
-          {sourceLoading ? (
-            <div className="space-y-4" aria-busy="true" aria-live="polite">
-              <p className="text-sm text-secondary">{messages.sourceViewer.loading}</p>
-              <div className="h-20 animate-pulse rounded-md bg-subtle" />
-              <div className="h-20 animate-pulse rounded-md bg-subtle" />
-            </div>
-          ) : sourceError ? (
-            <div className="py-8 text-center">
-              <p className="text-sm text-secondary">{messages.sourceViewer.error}</p>
-              <button
-                type="button"
-                className="btn mt-3 inline-flex min-h-9 items-center justify-center rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-primary hover:bg-subtle"
-                onClick={() => setSourceRetry((n) => n + 1)}
-              >
-                {messages.actions.tryAgain}
-              </button>
-            </div>
-          ) : sourceData?.status === 'not_available' ? (
-            <div className="py-8 text-center text-sm text-secondary">
-              {messages.sourceViewer.notAvailable}
-            </div>
-          ) : sourceData ? (
-            <SourceViewerContent data={sourceData} />
-          ) : (
-            <div className="py-8 text-center text-sm text-secondary">
-              {messages.sourceViewer.noContent}
-            </div>
-          )}
-        </div>
-        <div className="pf flex flex-wrap gap-2 border-t">
-          <button className="btn inline-flex min-h-9 items-center justify-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-primary hover:bg-subtle">{messages.actions.copyCitation}</button>
-          <button className="btn inline-flex min-h-9 items-center justify-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-primary hover:bg-subtle">{messages.actions.reportWrongSource}</button>
-        </div>
-      </aside>
+      {selectedSourceCitation ? (
+        <>
+          <div className={`pscrim ${sourcePanel.open ? 'on' : ''}`} onClick={closeSourcePanel} />
+          <SourceViewer
+            citation={selectedSourceCitation}
+            citations={sourceCitations}
+            currentCitationIndex={selectedCitationIndex}
+            isOpen={sourcePanel.open}
+            onClose={closeSourcePanel}
+            layout="inline"
+            onSelectCitation={(index) => {
+              const chip = citations[index];
+              if (chip) setSourcePanel({ open: true, src: chip.n });
+            }}
+            className={`panel ${sourcePanel.open ? 'open' : ''}`}
+          />
+        </>
+      ) : null}
     </div>
   );
 }
