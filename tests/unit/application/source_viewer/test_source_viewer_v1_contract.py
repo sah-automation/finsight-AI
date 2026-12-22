@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from decimal import Decimal
 from typing import Any
 
@@ -376,6 +377,66 @@ def test_v1_utf16_offsets_with_astral_character() -> None:
         'row_index': None,
         'col_index': None,
     }
+
+
+def test_v1_uuid_typed_version_entity_ids_serialize_as_strings() -> None:
+    """Real Postgres entities carry ``uuid.UUID`` ids; the v1 contract requires strings.
+
+    Regression for the prod outage where every citation 404'd: the version
+    entity's ``document_id`` (a ``uuid.UUID``) flowed into the result and
+    ``SourceViewerResponse`` rejected the non-str value.
+    """
+    doc_uuid = uuid.UUID('3477041d-c426-4d9d-9906-2090dc4b088f')
+    ver_uuid = uuid.UUID('06ec7c0d-0e4e-455b-81e7-09bb327a90ae')
+    version = {
+        'id': ver_uuid,
+        'version_id': ver_uuid,
+        'document_id': doc_uuid,
+        'company_id': 'co1',
+        'state': 'committed',
+        'version': 1,
+        'page_count': 3,
+        'raw_object_key': 'raw/d/v1.pdf',
+    }
+    chunks = [
+        {
+            'chunk_id': 'c1',
+            'version_id': 'v1',
+            'page_number': 1,
+            'text': 'Revenue was 10m',
+            'is_active': True,
+            'needs_review': False,
+        }
+    ]
+    d = _run(_viewer(chunks=chunks, version=version))
+    parsed = SourceViewerResponse.model_validate(d)
+    assert parsed.document_id == str(doc_uuid)
+    assert isinstance(parsed.document_id, str)
+    assert isinstance(d['document_version'], str)
+
+
+def test_v1_ragged_single_cell_note_row_is_padded_to_header_width() -> None:
+    """A single-cell note row among wide rows must not crash or break the contract.
+
+    Regression for the prod Budget XLSX shape (6-column headers with a 1-cell
+    "Note:" row): column-type inference indexed past the short row.
+    """
+    table = {
+        'table_id': 'budget-1',
+        'headers': ['Line item', 'Q1 Budget', 'Q1 Actual', 'Q2 Budget', 'Q2 Actual', 'Variance'],
+        'rows': [
+            ['Salaries', '100', '110', '120', '130', '-10'],
+            ['Note: figures are unaudited'],
+        ],
+        'units': 'USD',
+    }
+    d = _run(_viewer(tables=[table]))
+    parsed = SourceViewerResponse.model_validate(d)
+    t = d['tables'][0]
+    assert all(len(row) == 6 for row in t['rows'])
+    assert t['rows'][1][0].startswith('Note:')
+    assert len(t['column_types']) == 6
+    assert parsed.tables[0].rows[1][1:] == ['', '', '', '', '']
 
 
 def test_v1_table_citation_without_cited_row_has_no_highlight() -> None:

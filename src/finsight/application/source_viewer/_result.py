@@ -12,6 +12,19 @@ if TYPE_CHECKING:
     from .source_viewer_context import SourceViewerContext
 
 
+def _id_str(value: Any) -> str | None:
+    """Contract identity fields are strings; DB entities may carry ``uuid.UUID``.
+
+    Real repository rows decode uuid columns to ``uuid.UUID`` objects. The v1
+    response contract requires ``str``, and an uncoerced value here collapses
+    every citation to a non-leaking 404 at serialization time.
+    """
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
 def _cited_version_id(context: SourceViewerContext) -> Any:
     version_obj = context.version_obj
     if version_obj is None:
@@ -68,9 +81,9 @@ def _available_result(context: SourceViewerContext, initial: dict[str, Any]) -> 
     return SourceViewerResult(
         schema_version=1,
         status='available',
-        document_id=_coalesce(context.document_id, initial.get('document_id')),
+        document_id=_id_str(_coalesce(context.document_id, initial.get('document_id'))),
         document_title=context.document_title,
-        document_version=_coalesce(initial.get('version_id'), _cited_version_id(context)),
+        document_version=_id_str(_coalesce(initial.get('version_id'), _cited_version_id(context))),
         version_number=_as_int(_version_number(context)),
         page_number=page_number,
         page_count=page_count,
@@ -104,8 +117,10 @@ def _stopped_result(
     return SourceViewerResult(
         schema_version=1,
         status='not_available',
-        document_id=_coalesce(context.document_id, initial.get('document_id')),
-        document_version=_coalesce(initial.get('version_id'), _get_attr(context, 'version_id')),
+        document_id=_id_str(_coalesce(context.document_id, initial.get('document_id'))),
+        document_version=_id_str(
+            _coalesce(initial.get('version_id'), _get_attr(context, 'version_id'))
+        ),
         citation_locator=context.locator_token,
         outcome=outcome,
         result='not_available',

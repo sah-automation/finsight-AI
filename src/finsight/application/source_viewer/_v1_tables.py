@@ -82,11 +82,21 @@ def _headers_from(raw: dict[str, Any], first_row: Any) -> list[str]:
 def _rows_from(raw: dict[str, Any], headers: list[str]) -> list[list[str]]:
     raw_rows = raw.get('rows') or []
     rows: list[list[str]] = []
+    width = len(headers)
     for row in raw_rows:
         if isinstance(row, dict):
             rows.append([_format_cell(row.get(header)) for header in headers])
         elif isinstance(row, (list, tuple)):
-            rows.append([_format_cell(cell) for cell in row])
+            cells = [_format_cell(cell) for cell in row]
+            if width:
+                # Normalize ragged rows (e.g. a single-cell "Note:" row in a wide
+                # sheet) to the header width: the v1 contract requires every row
+                # to match the header length, and column typing indexes by width.
+                if len(cells) < width:
+                    cells.extend([''] * (width - len(cells)))
+                elif len(cells) > width:
+                    cells = cells[:width]
+            rows.append(cells)
     return rows
 
 
@@ -103,7 +113,7 @@ def _column_types_from(
     ):
         return [str(item) for item in provided]
     return [
-        _infer_column_type([row[index] for row in rows], currency)
+        _infer_column_type([row[index] if index < len(row) else '' for row in rows], currency)
         for index in range(len(rows[0]) if rows else 0)
     ]
 
