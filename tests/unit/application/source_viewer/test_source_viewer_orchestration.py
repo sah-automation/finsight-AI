@@ -8,6 +8,7 @@ from typing import Any
 from finsight.application.source_viewer import SourceViewer
 from finsight.application.source_viewer.source_viewer_context import SourceViewerContext
 from finsight.application.source_viewer.step_result import StepResult
+from finsight.core.config.models.documents_config import DocumentsConfig
 
 
 class _OkStep:
@@ -51,7 +52,10 @@ def test_source_viewer_sequence_runs_all_steps() -> None:
         audit_step=audit,
     )
 
-    ctx = SourceViewerContext(company_id='co1')
+    ctx = SourceViewerContext(
+        company_id='co1',
+        max_table_rows=DocumentsConfig().source_viewer_max_table_rows,
+    )
     result = asyncio.run(viewer.run(ctx))
     assert result.status == 'available'
     assert recorder.calls == ['s0', 's1', 's2', 's3', 's4', 'audit']

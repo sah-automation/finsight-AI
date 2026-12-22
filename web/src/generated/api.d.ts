@@ -2981,6 +2981,206 @@ export interface components {
             version: string;
         };
         /**
+         * SourceViewerBusyResponse
+         * @description 429 response when the service is busy.
+         */
+        SourceViewerBusyResponse: {
+            /**
+             * Status
+             * @default busy
+             * @constant
+             */
+            status: "busy";
+        };
+        /**
+         * SourceViewerHighlight
+         * @description Highlight range: text offsets or a table region.
+         */
+        SourceViewerHighlight: {
+            /**
+             * Highlight Type
+             * @enum {string}
+             */
+            highlight_type: "text" | "table";
+            /** Start Char */
+            start_char: number | null;
+            /** End Char */
+            end_char: number | null;
+            /** Table Id */
+            table_id: string | null;
+            /** Region */
+            region: ("header" | "row" | "note") | null;
+            /** Row Index */
+            row_index: number | null;
+            /** Col Index */
+            col_index: number | null;
+        };
+        /**
+         * SourceViewerNotAvailableResponse
+         * @description Non-leaking 404 response for missing, unauthorized or tampered sources.
+         */
+        SourceViewerNotAvailableResponse: {
+            /**
+             * Status
+             * @default not_available
+             * @constant
+             */
+            status: "not_available";
+        };
+        /**
+         * SourceViewerOriginalResponse
+         * @description Short-lived signed original-document link response.
+         */
+        SourceViewerOriginalResponse: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "available";
+            /**
+             * Original Available
+             * @constant
+             */
+            original_available: true;
+            /** Original Link */
+            original_link: string;
+            /** Expires At */
+            expires_at: string;
+        };
+        /**
+         * SourceViewerParagraphBlock
+         * @description A normalized text paragraph with absolute UTF-16 offsets.
+         */
+        SourceViewerParagraphBlock: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            block_type: "paragraph";
+            /** Text */
+            text: string;
+            /** Start Char */
+            start_char: number;
+            /** End Char */
+            end_char: number;
+        };
+        /**
+         * SourceViewerResponse
+         * @description Version 1 payload returned by ``GET .../source``.
+         */
+        SourceViewerResponse: {
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: 1;
+            /**
+             * Status
+             * @constant
+             */
+            status: "available";
+            /** Document Id */
+            document_id: string;
+            /** Document Title */
+            document_title: string | null;
+            /** Document Version */
+            document_version: string;
+            /** Version Number */
+            version_number: number | null;
+            /** Page Number */
+            page_number: number | null;
+            /** Page Count */
+            page_count: number | null;
+            /** Sheet Name */
+            sheet_name: string | null;
+            /** Category */
+            category: string | null;
+            /** Period */
+            period: string | null;
+            /** Document Status */
+            document_status: ("draft" | "final") | null;
+            /** Needs Review */
+            needs_review: boolean;
+            /** Newer Version Available */
+            newer_version_available: boolean;
+            /** Newer Version Id */
+            newer_version_id: string | null;
+            /** Original Available */
+            original_available: boolean;
+            /** Citation Locator */
+            citation_locator: string | null;
+            /** Blocks */
+            blocks: (components["schemas"]["SourceViewerParagraphBlock"] | components["schemas"]["SourceViewerTableBlockRef"])[];
+            /** Tables */
+            tables: components["schemas"]["SourceViewerTable"][];
+            highlight: components["schemas"]["SourceViewerHighlight"] | null;
+        };
+        /**
+         * SourceViewerServiceUnavailableResponse
+         * @description 503 response for database or storage failures.
+         */
+        SourceViewerServiceUnavailableResponse: {
+            /**
+             * Status
+             * @default unavailable
+             * @constant
+             */
+            status: "unavailable";
+        };
+        /**
+         * SourceViewerTable
+         * @description A normalized, windowed table with column types and review metadata.
+         */
+        SourceViewerTable: {
+            /** Table Id */
+            table_id: string;
+            /** Headers */
+            headers: string[];
+            /** Rows */
+            rows: string[][];
+            /** Column Types */
+            column_types: ("text" | "number" | "percent" | "currency" | "date")[];
+            /** Notes */
+            notes: string[];
+            /** Units */
+            units: string | null;
+            /** Currency */
+            currency: string | null;
+            /** Needs Review */
+            needs_review: boolean;
+            /** Needs Review Reason */
+            needs_review_reason: ("units_missing" | "currency_missing" | "low_confidence" | "table_ambiguous") | null;
+            /** Row Offset */
+            row_offset: number;
+            /** Total Rows */
+            total_rows: number;
+            /** Rows Truncated */
+            rows_truncated: boolean;
+            /** Page Number */
+            page_number?: number | null;
+            /** Page Count */
+            page_count?: number | null;
+            /** Sheet Name */
+            sheet_name?: string | null;
+        };
+        /**
+         * SourceViewerTableBlockRef
+         * @description Reference from the ordered block stream to a table in ``tables``.
+         */
+        SourceViewerTableBlockRef: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            block_type: "table";
+            /** Table Id */
+            table_id: string;
+            /** Start Char */
+            start_char?: number | null;
+            /** End Char */
+            end_char?: number | null;
+        };
+        /**
          * UpdateProfileRequest
          * @description Optional profile edits; validation copy is returned by the endpoint.
          */
@@ -4417,7 +4617,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SourceViewerResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceViewerNotAvailableResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4427,6 +4636,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceViewerBusyResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceViewerServiceUnavailableResponse"];
                 };
             };
         };
@@ -4449,7 +4676,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SourceViewerOriginalResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceViewerNotAvailableResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4459,6 +4695,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceViewerBusyResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceViewerServiceUnavailableResponse"];
                 };
             };
         };

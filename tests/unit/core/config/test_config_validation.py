@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from finsight.core.config import Environment, load_config, reset_config
 from finsight.core.config.models.config import Config
+from finsight.core.config.models.documents_config import DocumentsConfig
 
 
 def _base_config() -> dict:
@@ -272,3 +273,16 @@ class TestSourceViewerSigningKey:
         cfg = _make(data)
         with pytest.raises(ValueError):
             _ = cfg.source_viewer_signing_key
+
+
+class TestSourceViewerMaxTableRows:
+    def test_rejects_out_of_range(self) -> None:
+        with pytest.raises(ValidationError):
+            DocumentsConfig(source_viewer_max_table_rows=0)
+        with pytest.raises(ValidationError):
+            DocumentsConfig(source_viewer_max_table_rows=2001)
+
+    def test_accepts_pilot_and_cap(self) -> None:
+        assert DocumentsConfig(source_viewer_max_table_rows=200).source_viewer_max_table_rows == 200
+        cap = DocumentsConfig(source_viewer_max_table_rows=2000)
+        assert cap.source_viewer_max_table_rows == 2000

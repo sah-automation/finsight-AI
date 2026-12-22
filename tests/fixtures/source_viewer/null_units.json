@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "status": "available",
+  "document_id": "d-units",
+  "document_title": "Unitless metrics",
+  "document_version": "v-units",
+  "version_number": 1,
+  "page_number": null,
+  "page_count": null,
+  "sheet_name": null,
+  "category": "financial_statement",
+  "period": "2025-Q4",
+  "document_status": "final",
+  "needs_review": false,
+  "newer_version_available": false,
+  "newer_version_id": null,
+  "original_available": true,
+  "citation_locator": null,
+  "blocks": [
+    {
+      "block_type": "paragraph",
+      "text": "Metric table.",
+      "start_char": 0,
+      "end_char": 13
+    },
+    {
+      "block_type": "table",
+      "table_id": "units",
+      "start_char": null,
+      "end_char": null
+    }
+  ],
+  "tables": [
+    {
+      "table_id": "units",
+      "headers": [
+        "Metric",
+        "Value"
+      ],
+      "rows": [
+        [
+          "Headcount",
+          "120"
+        ]
+      ],
+      "column_types": [
+        "text",
+        "number"
+      ],
+      "notes": [],
+      "units": null,
+      "currency": null,
+      "needs_review": true,
+      "needs_review_reason": "units_missing",
+      "row_offset": 0,
+      "total_rows": 1,
+      "rows_truncated": false,
+      "page_number": null,
+      "page_count": null,
+      "sheet_name": null
+    }
+  ],
+  "highlight": {
+    "highlight_type": "table",
+    "start_char": null,
+    "end_char": null,
+    "table_id": "units",
+    "region": "row",
+    "row_index": 0,
+    "col_index": 1
+  }
+}

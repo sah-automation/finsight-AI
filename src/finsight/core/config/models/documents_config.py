@@ -29,6 +29,16 @@ class DocumentsConfig(StrictBaseModel):
     version_retention_days: int = Field(ge=30, default=365)
     deleted_retention_days: int = Field(ge=1, default=30)
     source_original_link_ttl_seconds: int = Field(default=300, ge=60, le=900)
+    # Max source-viewer table rows (window). Owner: backend/source-viewer. Rollback: raise to cap.
+    source_viewer_max_table_rows: int = Field(
+        default=200,
+        ge=1,
+        le=2000,
+        description=(
+            'Maximum table rows returned by the source viewer '
+            '(owner: backend/source-viewer; valid 1..2000; rollback: raise to 2000)'
+        ),
+    )
     source_viewer_signing_key: str = ''
 
     @field_validator('source_viewer_signing_key')

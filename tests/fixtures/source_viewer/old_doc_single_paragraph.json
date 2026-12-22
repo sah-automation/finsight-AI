@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "status": "available",
+  "document_id": "d-old",
+  "document_title": "Legacy memo",
+  "document_version": "v-old",
+  "version_number": 1,
+  "page_number": null,
+  "page_count": null,
+  "sheet_name": null,
+  "category": "board_report",
+  "period": "2025-Q4",
+  "document_status": "final",
+  "needs_review": false,
+  "newer_version_available": false,
+  "newer_version_id": null,
+  "original_available": true,
+  "citation_locator": null,
+  "blocks": [
+    {
+      "block_type": "paragraph",
+      "text": "Revenue grew 12% in Q4.",
+      "start_char": 0,
+      "end_char": 23
+    }
+  ],
+  "tables": [],
+  "highlight": {
+    "highlight_type": "text",
+    "start_char": 13,
+    "end_char": 22,
+    "table_id": null,
+    "region": null,
+    "row_index": null,
+    "col_index": null
+  }
+}

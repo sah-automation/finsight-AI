@@ -1709,10 +1709,40 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "title": "Response Get Source Viewer"
+                  "$ref": "#/components/schemas/SourceViewerResponse"
                 }
               }
             }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceViewerNotAvailableResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceViewerBusyResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceViewerServiceUnavailableResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "422": {
             "description": "Validation Error",
@@ -1761,10 +1791,40 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "title": "Response Get Source Viewer Original"
+                  "$ref": "#/components/schemas/SourceViewerOriginalResponse"
                 }
               }
             }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceViewerNotAvailableResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceViewerBusyResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceViewerServiceUnavailableResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "422": {
             "description": "Validation Error",
@@ -7697,6 +7757,614 @@
         ],
         "title": "SourceDocument",
         "description": "Source document entry in export metadata."
+      },
+      "SourceViewerBusyResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "busy",
+            "title": "Status",
+            "default": "busy"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SourceViewerBusyResponse",
+        "description": "429 response when the service is busy."
+      },
+      "SourceViewerHighlight": {
+        "properties": {
+          "highlight_type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "table"
+            ],
+            "title": "Highlight Type"
+          },
+          "start_char": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Char"
+          },
+          "end_char": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Char"
+          },
+          "table_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table Id"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "header",
+                  "row",
+                  "note"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "row_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Index"
+          },
+          "col_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Col Index"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "highlight_type",
+          "start_char",
+          "end_char",
+          "table_id",
+          "region",
+          "row_index",
+          "col_index"
+        ],
+        "title": "SourceViewerHighlight",
+        "description": "Highlight range: text offsets or a table region."
+      },
+      "SourceViewerNotAvailableResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "not_available",
+            "title": "Status",
+            "default": "not_available"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SourceViewerNotAvailableResponse",
+        "description": "Non-leaking 404 response for missing, unauthorized or tampered sources."
+      },
+      "SourceViewerOriginalResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "available",
+            "title": "Status"
+          },
+          "original_available": {
+            "type": "boolean",
+            "const": true,
+            "title": "Original Available"
+          },
+          "original_link": {
+            "type": "string",
+            "title": "Original Link"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "original_available",
+          "original_link",
+          "expires_at"
+        ],
+        "title": "SourceViewerOriginalResponse",
+        "description": "Short-lived signed original-document link response."
+      },
+      "SourceViewerParagraphBlock": {
+        "properties": {
+          "block_type": {
+            "type": "string",
+            "const": "paragraph",
+            "title": "Block Type"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "start_char": {
+            "type": "integer",
+            "title": "Start Char"
+          },
+          "end_char": {
+            "type": "integer",
+            "title": "End Char"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "block_type",
+          "text",
+          "start_char",
+          "end_char"
+        ],
+        "title": "SourceViewerParagraphBlock",
+        "description": "A normalized text paragraph with absolute UTF-16 offsets."
+      },
+      "SourceViewerResponse": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version"
+          },
+          "status": {
+            "type": "string",
+            "const": "available",
+            "title": "Status"
+          },
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "document_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Title"
+          },
+          "document_version": {
+            "type": "string",
+            "title": "Document Version"
+          },
+          "version_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Number"
+          },
+          "page_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Number"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "sheet_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet Name"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
+          "document_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "final"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Status"
+          },
+          "needs_review": {
+            "type": "boolean",
+            "title": "Needs Review"
+          },
+          "newer_version_available": {
+            "type": "boolean",
+            "title": "Newer Version Available"
+          },
+          "newer_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newer Version Id"
+          },
+          "original_available": {
+            "type": "boolean",
+            "title": "Original Available"
+          },
+          "citation_locator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Locator"
+          },
+          "blocks": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SourceViewerParagraphBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/SourceViewerTableBlockRef"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "block_type",
+                "mapping": {
+                  "paragraph": "#/components/schemas/SourceViewerParagraphBlock",
+                  "table": "#/components/schemas/SourceViewerTableBlockRef"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Blocks"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/SourceViewerTable"
+            },
+            "type": "array",
+            "title": "Tables"
+          },
+          "highlight": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceViewerHighlight"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "status",
+          "document_id",
+          "document_title",
+          "document_version",
+          "version_number",
+          "page_number",
+          "page_count",
+          "sheet_name",
+          "category",
+          "period",
+          "document_status",
+          "needs_review",
+          "newer_version_available",
+          "newer_version_id",
+          "original_available",
+          "citation_locator",
+          "blocks",
+          "tables",
+          "highlight"
+        ],
+        "title": "SourceViewerResponse",
+        "description": "Version 1 payload returned by ``GET .../source``."
+      },
+      "SourceViewerServiceUnavailableResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "unavailable",
+            "title": "Status",
+            "default": "unavailable"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SourceViewerServiceUnavailableResponse",
+        "description": "503 response for database or storage failures."
+      },
+      "SourceViewerTable": {
+        "properties": {
+          "table_id": {
+            "type": "string",
+            "title": "Table Id"
+          },
+          "headers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Headers"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "column_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "text",
+                "number",
+                "percent",
+                "currency",
+                "date"
+              ]
+            },
+            "type": "array",
+            "title": "Column Types"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "needs_review": {
+            "type": "boolean",
+            "title": "Needs Review"
+          },
+          "needs_review_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "units_missing",
+                  "currency_missing",
+                  "low_confidence",
+                  "table_ambiguous"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needs Review Reason"
+          },
+          "row_offset": {
+            "type": "integer",
+            "title": "Row Offset"
+          },
+          "total_rows": {
+            "type": "integer",
+            "title": "Total Rows"
+          },
+          "rows_truncated": {
+            "type": "boolean",
+            "title": "Rows Truncated"
+          },
+          "page_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Number"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "sheet_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "table_id",
+          "headers",
+          "rows",
+          "column_types",
+          "notes",
+          "units",
+          "currency",
+          "needs_review",
+          "needs_review_reason",
+          "row_offset",
+          "total_rows",
+          "rows_truncated"
+        ],
+        "title": "SourceViewerTable",
+        "description": "A normalized, windowed table with column types and review metadata."
+      },
+      "SourceViewerTableBlockRef": {
+        "properties": {
+          "block_type": {
+            "type": "string",
+            "const": "table",
+            "title": "Block Type"
+          },
+          "table_id": {
+            "type": "string",
+            "title": "Table Id"
+          },
+          "start_char": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Char"
+          },
+          "end_char": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Char"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "block_type",
+          "table_id"
+        ],
+        "title": "SourceViewerTableBlockRef",
+        "description": "Reference from the ordered block stream to a table in ``tables``."
       },
       "UpdateProfileRequest": {
         "properties": {

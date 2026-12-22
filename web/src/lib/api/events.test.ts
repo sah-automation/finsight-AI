@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   ApiSessionExpiredError,
+  ApiSourceViewerError,
   ApiUnavailableError,
   fetchSourceViewer,
   parseSseFrame,
@@ -207,6 +208,24 @@ describe('fetchSourceViewer', () => {
     );
   });
 
+  it('throws ApiSourceViewerError for 429 busy and 503 unavailable', async () => {
+    const busy = vi.fn(async () => new Response(JSON.stringify({ status: 'busy' }), { status: 429 }));
+    await expect(fetchSourceViewer(CITATION, { fetchImpl: busy as unknown as typeof fetch })).rejects.toMatchObject({
+      name: 'ApiSourceViewerError',
+      kind: 'busy',
+    });
+
+    const unavailable = vi.fn(async () =>
+      new Response(JSON.stringify({ status: 'unavailable' }), { status: 503 }),
+    );
+    await expect(
+      fetchSourceViewer(CITATION, { fetchImpl: unavailable as unknown as typeof fetch }),
+    ).rejects.toBeInstanceOf(ApiSourceViewerError);
+    await expect(
+      fetchSourceViewer(CITATION, { fetchImpl: unavailable as unknown as typeof fetch }),
+    ).rejects.toMatchObject({ kind: 'unavailable' });
+  });
+
   it('throws ApiUnavailableError on other failures', async () => {
     const fetchImpl = vi.fn(async () => new Response(null, { status: 500 }));
     await expect(fetchSourceViewer(CITATION, { fetchImpl: fetchImpl as unknown as typeof fetch })).rejects.toBeInstanceOf(
@@ -214,10 +233,32 @@ describe('fetchSourceViewer', () => {
     );
   });
 
-  it('returns the parsed payload on success', async () => {
+  it('returns the parsed v1 payload on success', async () => {
+    const payload = {
+      schema_version: 1,
+      status: 'available',
+      document_id: 'doc-1',
+      document_title: 'Memo',
+      document_version: 'v1',
+      version_number: 1,
+      page_number: null,
+      page_count: null,
+      sheet_name: null,
+      category: null,
+      period: null,
+      document_status: 'final',
+      needs_review: false,
+      newer_version_available: false,
+      newer_version_id: null,
+      original_available: false,
+      citation_locator: null,
+      blocks: [{ block_type: 'paragraph', text: 'verified', start_char: 0, end_char: 8 }],
+      tables: [],
+      highlight: null,
+    };
     const fetchImpl = vi.fn(
       async () =>
-        new Response(JSON.stringify({ status: 'available', text: 'verified' }), {
+        new Response(JSON.stringify(payload), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }),
@@ -225,6 +266,6 @@ describe('fetchSourceViewer', () => {
     const result = await fetchSourceViewer(CITATION, {
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
-    expect(result).toMatchObject({ status: 'available', text: 'verified' });
+    expect(result).toEqual(payload);
   });
 });

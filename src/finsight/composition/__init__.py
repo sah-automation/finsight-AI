@@ -104,6 +104,7 @@ from .reprocess import (
     get_reprocess_use_case,
 )
 from .source_viewer import (
+    resolve_source_viewer_max_table_rows,
     resolve_source_viewer_settings,
 )
 from .state_store import (
@@ -205,5 +206,6 @@ __all__ = [
     'get_reader_registry',
     'get_reprocess_use_case',
     'get_upload_use_case',
+    'resolve_source_viewer_max_table_rows',
     'resolve_source_viewer_settings',
 ]

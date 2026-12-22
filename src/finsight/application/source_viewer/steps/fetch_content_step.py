@@ -37,9 +37,11 @@ class FetchContentStep:
         *,
         chunk_repository: ChunkRepository | None = None,
         table_repository: DocumentTableRepository | None = None,
+        max_table_rows: int | None = None,
     ) -> None:
         self._chunk_repository = chunk_repository
         self._table_repository = table_repository
+        self._max_table_rows = max_table_rows
 
     def _t_type(self, context: SourceViewerContext) -> Any:
         value = _get_attr(context, 't_type', 'type', 'content_type_hint')
@@ -111,7 +113,8 @@ class FetchContentStep:
             payload = _table_to_payload(row)
             if payload is None:
                 continue
-            if not (page is None or int(_get_attr(row, 'page', 'page_number') or 0) == int(page)):
+            row_page = _get_attr(row, 'page', 'page_number')
+            if page is not None and row_page is not None and int(row_page) != int(page):
                 continue
             tables_list.append(payload)
         context.table_payload = tables_list[0] if tables_list else None
@@ -211,6 +214,7 @@ class FetchContentStep:
 
     async def run(self, context: SourceViewerContext) -> StepResult:
         """Execute this pipeline step."""
+        context.max_table_rows = self._max_table_rows
         self._ensure_highlight(context)
         company_id = _get_attr(context, 'company_id', 'companyId', 'tenant_id', 'company')
         version_id = _get_attr(context, 'version_id', 'versionId', 'version')
@@ -242,8 +246,8 @@ def _table_to_payload(table: Any) -> Any:
         return None
     table_id = _get_attr(table, 'table_id', 'id', 'table')
     payload = _get_attr(table, 'payload', 'data', 'payload_json')
-    if payload is None:
-        payload = getattr(table, 'payload', None)
+    if not isinstance(payload, dict):
+        payload = table
     html = _get_attr(table, 'html', 'html_text', 'table_html', 'html_content')
     page = _get_attr(table, 'page', 'page_number')
     return {

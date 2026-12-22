@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ._step_helpers import _coalesce, _get_attr, _normalize_version_key, _text
+from ._step_helpers import _as_int, _coalesce, _get_attr, _normalize_version_key, _text
+from ._v1_build import build_v1_content
 from .models import SourceViewerResult
 
 if TYPE_CHECKING:
@@ -29,75 +30,90 @@ def _version_number(context: SourceViewerContext) -> Any:
     return _get_attr(version_obj, 'version', 'version_number', 'revision')
 
 
+def _normalize_doc_status(value: Any) -> str | None:
+    if value is None:
+        return None
+    lowered = str(getattr(value, 'value', value)).strip().lower()
+    if lowered == 'draft':
+        return 'draft'
+    if lowered in {'final', 'committed', 'available', 'superseded', 'done'}:
+        return 'final'
+    return None
+
+
+def _page_fields(
+    context: SourceViewerContext, initial: dict[str, Any]
+) -> tuple[int | None, int | None]:
+    page = _as_int(_coalesce(context.page, initial.get('page')))
+    version_obj = context.version_obj
+    page_count = _as_int(_get_attr(version_obj, 'page_count', 'total_pages', 'page_total'))
+    if page is not None and page_count is not None and not 1 <= page <= page_count:
+        page_count = None
+    return page, page_count
+
+
 def _available_result(context: SourceViewerContext, initial: dict[str, Any]) -> SourceViewerResult:
-    tables = context.tables if isinstance(context.tables, list) else list(context.tables or [])
-    table_payload = context.table_payload
-    if table_payload is None and tables:
-        table_payload = tables[0]
-    cited_id = _cited_version_id(context)
-    readable_version = _version_number(context)
-    locator = context.locator_token
+    page_number, page_count = _page_fields(context, initial)
+    max_rows = _as_int(_get_attr(context, 'max_table_rows'))
+    if max_rows is None:
+        raise ValueError('max_table_rows must be supplied from config')
+    blocks, tables, highlight = build_v1_content(
+        context, max_rows=max_rows, page_number=page_number, page_count=page_count
+    )
+    doc_obj = context.document_obj
+    version_obj = context.version_obj
+    doc_status = _normalize_doc_status(
+        _coalesce(_get_attr(doc_obj, 'status'), _get_attr(context, 'document_status'))
+    )
     return SourceViewerResult(
+        schema_version=1,
         status='available',
-        document_id=_coalesce(context.document_id, initial['document_id']),
+        document_id=_coalesce(context.document_id, initial.get('document_id')),
         document_title=context.document_title,
-        title=context.document_title,
-        document_version=_coalesce(initial['version_id'], cited_id),
-        version=_coalesce(readable_version, initial['version_id'], cited_id),
-        version_id=_coalesce(initial['version_id'], cited_id),
-        version_number=readable_version,
-        page_number=_coalesce(context.page, initial['page']),
-        page=_coalesce(context.page, initial['page']),
-        content_type=_coalesce(context.content_type, 'text'),
-        text=_text(context.text),
-        table=table_payload,
-        tables=tables,
-        highlight=context.highlight,
-        needs_review=bool(context.needs_review),
+        document_version=_coalesce(initial.get('version_id'), _cited_version_id(context)),
+        version_number=_as_int(_version_number(context)),
+        page_number=page_number,
+        page_count=page_count,
+        sheet_name=_text(_get_attr(context, 'sheet_name') or _get_attr(version_obj, 'sheet_name'))
+        or None,
+        category=_coalesce(_get_attr(doc_obj, 'category'), _get_attr(context, 'category')),
+        period=_coalesce(_get_attr(doc_obj, 'period'), _get_attr(context, 'period')),
+        document_status=doc_status,
+        needs_review=bool(context.needs_review) or any(t['needs_review'] for t in tables),
         newer_version_available=bool(context.newer_available),
         newer_version_id=context.newer_id,
         original_available=bool(context.original_available),
-        original_link=_coalesce(context.signed_original_link, _get_attr(context, 'original_link')),
-        citation=_coalesce(context.citation_input, initial['citation']),
-        citation_locator=locator,
-        locator=locator,
-        company_id=_coalesce(context.company_id, initial['company_id']),
-        user_id=context.user_id,
-        role=context.role,
-        trace_id=context.trace_id,
+        citation_locator=context.locator_token,
+        blocks=blocks,
+        tables=tables,
+        highlight=highlight,
         outcome='success',
         result='available',
+        original_link=_coalesce(context.signed_original_link, _get_attr(context, 'original_link')),
+        original_link_expires_at=context.original_link_expires_at,
+        trace_id=context.trace_id,
+        company_id=_coalesce(context.company_id, initial.get('company_id')),
+        user_id=context.user_id,
+        role=context.role,
     )
 
 
 def _stopped_result(
     context: SourceViewerContext, outcome: str, initial: dict[str, Any]
 ) -> SourceViewerResult:
-    locator = context.locator_token
     return SourceViewerResult(
+        schema_version=1,
         status='not_available',
-        document_id=initial['document_id'],
-        document_title=None,
-        page_number=initial['page'],
-        content_type='text',
-        text='',
-        table=None,
-        tables=[],
-        highlight=None,
-        needs_review=False,
-        newer_version_available=False,
-        newer_version_id=None,
-        original_available=False,
-        original_link=None,
-        citation=_coalesce(context.citation_input, initial['citation']),
-        citation_locator=locator,
-        locator=locator,
-        company_id=_coalesce(context.company_id, initial['company_id']),
+        document_id=_coalesce(context.document_id, initial.get('document_id')),
+        document_version=_coalesce(initial.get('version_id'), _get_attr(context, 'version_id')),
+        citation_locator=context.locator_token,
+        outcome=outcome,
+        result='not_available',
+        error_kind=context.error_kind,
+        trace_id=context.trace_id,
+        company_id=_coalesce(context.company_id, initial.get('company_id')),
         user_id=context.user_id,
         role=context.role,
-        trace_id=context.trace_id,
-        outcome='error' if outcome == 'error' else 'not_available',
-        result='not_available',
     )
 
 
@@ -105,10 +121,11 @@ def build_source_viewer_result(
     context: SourceViewerContext, outcome: str, initial: dict[str, Any]
 ) -> SourceViewerResult:
     """Build the result value object and record it on the context."""
-    if outcome == 'success':
-        result = _available_result(context, initial)
-    else:
-        result = _stopped_result(context, outcome, initial)
+    result = (
+        _available_result(context, initial)
+        if outcome == 'success'
+        else _stopped_result(context, outcome, initial)
+    )
     context.outcome = outcome
     context.result_obj = result
     return result

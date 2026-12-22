@@ -26,6 +26,7 @@ from finsight.application.source_viewer.steps.authorize_step import AuthorizeSte
 from finsight.composition import providers
 from finsight.composition.composition_container import CompositionContainer
 from finsight.core.config import reset_config
+from finsight.core.config.models.documents_config import DocumentsConfig
 from finsight.entrypoints.api import source_viewer
 
 if TYPE_CHECKING:
@@ -91,6 +92,7 @@ class _FetchContentStep:
         context.text = 'The revenue figure is $1.2M.'
         context.content_type = 'text'
         context.needs_review = False
+        context.max_table_rows = DocumentsConfig().source_viewer_max_table_rows
         return StepResult.continue_(context)
 
 
@@ -100,6 +102,7 @@ class _FetchOriginalStep:
     async def run(self, context: SourceViewerContext) -> StepResult:
         context.original_available = True
         context.signed_original_link = 'https://example.com/original.pdf'
+        context.original_link_expires_at = '2026-12-22T20:00:00Z'
         return StepResult.continue_(context)
 
 
@@ -160,7 +163,16 @@ def test_citation_click_returns_cited_version_content(app: FastAPI) -> None:
     assert body['status'] == 'available'
     assert body['document_id'] == DOCUMENT_ID
     assert body['document_title'] == 'Quarterly Report'
-    assert body['text'] == 'The revenue figure is $1.2M.'
+    assert body['blocks'] == [
+        {
+            'block_type': 'paragraph',
+            'text': 'The revenue figure is $1.2M.',
+            'start_char': 0,
+            'end_char': 28,
+        }
+    ]
+    assert body['tables'] == []
+    assert body['schema_version'] == 1
 
 
 def test_cited_version_is_not_swapped(app: FastAPI) -> None:
@@ -231,3 +243,51 @@ def test_missing_identity_is_denied(app: FastAPI) -> None:
     # Dependency returns FastAPI default format; pipeline returns {'status': 'not_available'}
     body = response.json()
     assert body.get('status') == 'not_available' or body.get('detail') == 'Not available'
+
+
+@pytest.mark.parametrize(
+    ('exception', 'status_code', 'expected'),
+    [
+        (RuntimeError('postgres connection lost'), 503, {'status': 'unavailable'}),
+        (OSError('s3 storage unavailable'), 503, {'status': 'unavailable'}),
+        (OSError('disk full'), 503, {'status': 'unavailable'}),
+        (ConnectionError('reset by peer'), 503, {'status': 'unavailable'}),
+        (RuntimeError('throttling limit reached'), 429, {'status': 'busy'}),
+        (ValueError('tampered locator'), 404, {'status': 'not_available'}),
+    ],
+    ids=[
+        'db_failure',
+        'storage_failure',
+        'storage_type_only',
+        'connection_type_only',
+        'busy',
+        'tampered_locator',
+    ],
+)
+def test_error_mapping_without_existence_leak(
+    exception: Exception, status_code: int, expected: dict[str, str]
+) -> None:
+    """Infrastructure failures map to 503/429; invalid/tampered input stays 404."""
+
+    class _FailingStep:
+        async def run(self, context: SourceViewerContext) -> StepResult:
+            raise exception
+
+    viewer = SourceViewer(
+        authorize_step=AuthorizeStep(permission_policy=_PERMISSIONS_MATRIX),
+        resolve_citation_step=_ContinueStep(),
+        resolve_version_step=_ResolveVersionStep(COMPANY),
+        fetch_content_step=_FailingStep(),
+        fetch_original_step=_FetchOriginalStep(),
+        audit_step=_ContinueStep(),
+    )
+    app_obj, previous = _build_app(viewer)
+    try:
+        with TestClient(app_obj) as client:
+            response = client.get(SOURCE_PATH, headers=HEADERS)
+    finally:
+        providers._container = previous  # type: ignore[attr-defined]
+        reset_config()
+
+    assert response.status_code == status_code
+    assert response.json() == expected

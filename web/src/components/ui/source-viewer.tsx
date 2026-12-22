@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/source-viewer-content';
 import { messages } from '@/lib/messages';
 import {
+  ApiSourceViewerError,
   fetchOriginalDocument,
   fetchSourceViewer,
   reportWrongSource,
@@ -45,49 +46,7 @@ export interface SourceViewerProps {
 }
 
 type SourceViewerState = 'loading' | 'error' | 'success' | 'not_available';
-
-function getText(record: SourceViewerResponse | null | undefined, ...names: string[]): string | undefined {
-  if (!record) return undefined;
-  for (const name of names) {
-    const value = record[name as keyof SourceViewerResponse];
-    if (typeof value === 'string' && value) return value;
-    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  }
-  return undefined;
-}
-
-function getNumber(record: SourceViewerResponse | null | undefined, ...names: string[]): number | undefined {
-  if (!record) return undefined;
-  for (const name of names) {
-    const value = record[name as keyof SourceViewerResponse];
-    if (typeof value === 'number' && Number.isFinite(value)) {
-      return value;
-    }
-    if (typeof value === 'string') {
-      const parsed = Number(value);
-      if (Number.isFinite(parsed)) return parsed;
-    }
-  }
-  return undefined;
-}
-
-/** Total pages are optional and not yet part of the OpenAPI response shape. */
-function getPageTotal(record: SourceViewerResponse | null): number | undefined {
-  const raw = (record as Record<string, unknown> | null)?.total_pages;
-  const parsed = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-}
-
-function getBoolean(record: SourceViewerResponse | null | undefined, ...names: string[]): boolean | undefined {
-  if (!record) return undefined;
-  for (const name of names) {
-    const value = record[name as keyof SourceViewerResponse];
-    if (typeof value === 'boolean') {
-      return value;
-    }
-  }
-  return undefined;
-}
+type SourceViewerErrorKind = 'busy' | 'unavailable' | 'generic';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FOCUSABLE_SELECTOR =
@@ -111,6 +70,7 @@ export function SourceViewer({
 }: SourceViewerProps) {
   const [state, setState] = useState<SourceViewerState>('loading');
   const [data, setData] = useState<SourceViewerResponse | null>(null);
+  const [errorKind, setErrorKind] = useState<SourceViewerErrorKind | null>(null);
   const [originalLoading, setOriginalLoading] = useState(false);
   const [originalError, setOriginalError] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -154,54 +114,36 @@ export function SourceViewer({
   const isNotAvailable = state === 'not_available';
   const isError = state === 'error';
 
-  const documentTitle = useMemo(
-    () => getText(data!, 'document_title', 'title') ?? activeCitation.document_title ?? 'Document',
-    [data, activeCitation.document_title],
-  );
+  const documentTitle = data?.document_title ?? activeCitation.document_title ?? 'Document';
   const version = useMemo(() => {
-    const raw = getText(data!, 'document_version', 'version', 'version_id') ?? String(activeCitation.document_version ?? '');
-    const versionNumber = getText(data!, 'version_number');
-    return versionNumber ?? (UUID_PATTERN.test(raw) ? '' : raw);
-  }, [data, activeCitation.document_version]);
-  const page = useMemo(
-    () => getNumber(data!, 'page_number', 'page') ?? Number(activeCitation.page_number ?? NaN),
-    [data, activeCitation.page_number],
-  );
-  const pageTotal = useMemo(() => getPageTotal(data), [data]);
-  const hasPage = page !== undefined && !Number.isNaN(page);
-  const pageLabel = hasPage
-    ? pageTotal !== undefined
-      ? messages.actions.pageOf(page, pageTotal)
-      : `${messages.actions.page} ${page}`
-    : '';
-  const category = useMemo(
-    () => getText(data!, 'category', 'document_category') ?? activeCitation.category ?? '',
-    [data, activeCitation.category],
-  );
-  const period = useMemo(
-    () => getText(data!, 'period', 'document_period') ?? activeCitation.period ?? '',
-    [data, activeCitation.period],
-  );
-  const documentStatus = useMemo(() => {
-    const raw = getText(data!, 'document_status') ?? activeCitation.document_status;
-    const normalized = raw?.trim().toLowerCase();
-    if (normalized === 'committed' || normalized === 'final') return messages.documents.final;
-    if (normalized === 'draft') return messages.documents.draft;
-    return '';
-  }, [data, activeCitation.document_status]);
-  const needsReview = useMemo(() => getBoolean(data!, 'needs_review') ?? false, [data]);
-  const newerVersionAvailable = useMemo(
-    () => getBoolean(data!, 'newer_version_available') ?? false,
-    [data],
-  );
-  const newerVersionId = useMemo(
-    () => getText(data!, 'newer_version_id') ?? '',
-    [data],
-  );
-  const originalAvailable = useMemo(
-    () => getBoolean(data!, 'original_available') ?? false,
-    [data],
-  );
+    if (data?.version_number !== null && data?.version_number !== undefined) {
+      return String(data.version_number);
+    }
+    const raw = String(activeCitation.document_version ?? '');
+    return UUID_PATTERN.test(raw) ? '' : raw;
+  }, [data?.version_number, activeCitation.document_version]);
+  const page = data?.page_number ?? null;
+  const pageTotal = data?.page_count ?? null;
+  // "Page X of Y" only when both page_number and page_count exist.
+  const pageLabel =
+    page !== null && pageTotal !== null ? messages.actions.pageOf(page, pageTotal) : '';
+  const category = data?.category ?? activeCitation.category ?? '';
+  const period = data?.period ?? activeCitation.period ?? '';
+  // Avoid duplicating the sheet name when a rendered table already shows it as its title.
+  const sheetName =
+    data?.sheet_name && !data.tables.some((table) => table.sheet_name === data.sheet_name)
+      ? data.sheet_name
+      : null;
+  const documentStatus =
+    data?.document_status === 'final'
+      ? messages.documents.final
+      : data?.document_status === 'draft'
+        ? messages.documents.draft
+        : '';
+  const needsReview = data?.needs_review ?? false;
+  const newerVersionAvailable = data?.newer_version_available ?? false;
+  const newerVersionId = data?.newer_version_id ?? '';
+  const originalAvailable = data?.original_available ?? false;
   // Keep the latest citation available to the fetch effect without making the
   // whole (potentially unstable) object a dependency.
   const activeCitationRef = useRef(activeCitation);
@@ -222,14 +164,18 @@ export function SourceViewer({
       try {
         const response = await fetchSourceViewer(activeCitationRef.current);
         if (cancelled) return;
-        setData(response);
+        setErrorKind(null);
         if (response.status === 'not_available') {
+          setData(null);
           setState('not_available');
         } else {
+          setData(response);
           setState('success');
         }
-      } catch {
+      } catch (error) {
         if (cancelled) return;
+        setData(null);
+        setErrorKind(error instanceof ApiSourceViewerError ? error.kind : 'generic');
         setState('error');
       }
     }
@@ -245,11 +191,10 @@ export function SourceViewer({
     if (state !== 'success' || !contentRef.current || scrollDoneRef.current) return;
 
     const highlight = data?.highlight;
-    const targetOffset = sourceHighlightStart(highlight);
-    if (targetOffset === null) return;
+    if (sourceHighlightStart(highlight) === null && highlight?.highlight_type !== 'table') return;
 
-    // Find the highlighted mark or table row and scroll to it
-    const targetEl = contentRef.current.querySelector('mark, tr.hl');
+    // Find the highlighted mark or table region and scroll to it
+    const targetEl = contentRef.current.querySelector('mark, tr.hl, th.hl, td.hl');
     if (targetEl && typeof targetEl.scrollIntoView === 'function') {
       targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
@@ -292,7 +237,7 @@ export function SourceViewer({
     const citationText = [
       `Document: ${documentTitle}`,
       version ? `Version: ${version}` : null,
-      page !== undefined && !Number.isNaN(page) ? `Page: ${page}` : null,
+      page !== null ? `Page: ${page}` : null,
       activeCitation.table_id ? `Table: ${activeCitation.table_id}` : null,
       activeCitation.citation_id ? `Citation ID: ${activeCitation.citation_id}` : null,
     ]
@@ -401,7 +346,13 @@ export function SourceViewer({
     }
     return parts.join(' ');
   }, [activeIndex, total]);
-  const tabRowLabel = pageTotal !== undefined && pageLabel ? pageLabel : total > 1 ? citationLabel : '';
+  const tabRowLabel = pageLabel || (total > 1 ? citationLabel : '');
+  const errorMessage =
+    errorKind === 'busy'
+      ? messages.results.busy
+      : errorKind === 'unavailable'
+        ? messages.results.temporarilyUnavailable
+        : messages.sourceViewer.error;
 
   if (!isOpen) return null;
 
@@ -438,9 +389,14 @@ export function SourceViewer({
                 {messages.actions.version} {version}
               </span>
             )}
-            {pageLabel && (citationList.length <= 1 || pageTotal === undefined) && (
+            {pageLabel && citationList.length <= 1 && (
               <span className="inline-flex items-center rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-secondary shrink-0">
                 {pageLabel}
+              </span>
+            )}
+            {sheetName && (
+              <span className="inline-flex items-center rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-secondary shrink-0">
+                {sheetName}
               </span>
             )}
             {category && (
@@ -536,7 +492,7 @@ export function SourceViewer({
           ) : isError ? (
             <div className="text-center py-8">
               <InlineNotice tone="error">
-                <span>{messages.sourceViewer.error}</span>
+                <span>{errorMessage}</span>
                 <div className="mt-2">
                   <Button type="button" variant="secondary" onClick={() => { setRetryCount((n) => n + 1); }}>
                     {messages.actions.tryAgain}

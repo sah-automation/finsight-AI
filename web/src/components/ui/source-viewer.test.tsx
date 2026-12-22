@@ -6,7 +6,19 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 
 import { SourceViewer } from '@/components/ui/source-viewer';
-import { fetchSourceViewer, fetchOriginalDocument, reportWrongSource } from '@/lib/api/events';
+import {
+  ApiSourceViewerError,
+  fetchSourceViewer,
+  fetchOriginalDocument,
+  reportWrongSource,
+} from '@/lib/api/events';
+import {
+  tableHighlight,
+  textHighlight,
+  v1Fixture,
+  v1Response,
+  v1Table,
+} from '../../../test/support/source-viewer';
 import { findRepoRoot } from '../../../test/support/files';
 
 vi.mock('next/navigation', () => ({
@@ -28,7 +40,6 @@ vi.mock('@/lib/api/events', async () => {
   };
 });
 
-// Mock clipboard API
 Object.assign(navigator, {
   clipboard: {
     writeText: vi.fn().mockResolvedValue(undefined),
@@ -44,65 +55,36 @@ const MOCK_CITATION = {
   table_id: 'table-1',
   category: 'Budget',
   period: '2025-Q1',
-  document_status: 'committed',
+  document_status: 'final',
 };
 
-const MOCK_SOURCE_RESPONSE = {
+const ORIGINAL_RESPONSE = {
   status: 'available' as const,
-  document_id: 'doc-1',
+  original_link: 'https://example.com/original.pdf',
+  original_available: true as const,
+  expires_at: '2026-12-22T20:00:00Z',
+};
+
+const MOCK_SOURCE_RESPONSE = v1Response({
   document_title: 'Test Document',
   document_version: 'v2',
+  version_number: 2,
   page_number: 3,
-  content_type: 'text' as const,
-  text: 'The quick brown fox jumps over the lazy dog.',
-  highlight: { start_char: 4, end_char: 9 },
-  needs_review: false,
+  page_count: 12,
+  category: 'Budget',
+  period: '2025-Q1',
+  document_status: 'final',
   newer_version_available: true,
   newer_version_id: 'v3',
-  original_available: true,
-  original_link: 'https://example.com/original.pdf',
-  category: 'Budget',
-  period: '2025-Q1',
-  document_status: 'committed',
-};
+  highlight: textHighlight(4, 9),
+});
 
-const MOCK_TABLE_RESPONSE = {
-  status: 'available' as const,
-  document_id: 'doc-1',
-  document_title: 'Test Document',
-  document_version: 'v2',
-  page_number: 3,
-  content_type: 'table' as const,
-  text: '',
-  table: {
-    table_id: 'table-1',
-    headers: ['Column A', 'Column B'],
-    rows: [['Row 1 Col A', 'Row 1 Col B'], ['Row 2 Col A', 'Row 2 Col B']],
-    needs_review: false,
-  },
-  tables: [
-    {
-      table_id: 'table-1',
-      headers: ['Column A', 'Column B'],
-      rows: [['Row 1 Col A', 'Row 1 Col B'], ['Row 2 Col A', 'Row 2 Col B']],
-      needs_review: false,
-    },
-  ],
-  highlight: null,
-  needs_review: false,
-  newer_version_available: false,
-  original_available: true,
-  original_link: 'https://example.com/original.pdf',
-  category: 'Budget',
-  period: '2025-Q1',
-  document_status: 'committed',
-};
+const MOCK_TABLE_RESPONSE = v1Response({
+  blocks: [{ block_type: 'table', table_id: 'table-1', start_char: null, end_char: null }],
+  tables: [v1Table()],
+});
 
-const MOCK_NOT_AVAILABLE_RESPONSE = {
-  status: 'not_available' as const,
-};
-
-
+const MOCK_NOT_AVAILABLE_RESPONSE = { status: 'not_available' as const };
 
 describe('SourceViewer', () => {
   beforeEach(() => {
@@ -111,12 +93,7 @@ describe('SourceViewer', () => {
 
   const renderOpenViewer = (props: Partial<Parameters<typeof SourceViewer>[0]> = {}) =>
     render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-        {...props}
-      />,
+      <SourceViewer citation={MOCK_CITATION} isOpen={true} onClose={vi.fn()} {...props} />,
     );
 
   const waitForLoaded = () =>
@@ -130,88 +107,67 @@ describe('SourceViewer', () => {
   it('renders loading state initially', () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
 
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
+    renderOpenViewer();
 
     expect(screen.getByText('Loading source')).toBeInTheDocument();
   });
 
-  it('renders text content with highlight', async () => {
+  it('renders v1 text content with highlight and metadata', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
 
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
+    renderOpenViewer();
 
-    await waitFor(() => {
-      expect(screen.getByText('Test Document')).toBeInTheDocument();
-    });
+    await waitForLoaded();
 
-    expect(screen.getByText('Version v2')).toBeInTheDocument();
-    expect(screen.getByText('Page 3')).toBeInTheDocument();
+    expect(screen.getByText('Version 2')).toBeInTheDocument();
+    expect(screen.getByText('Page 3 of 12')).toBeInTheDocument();
     expect(screen.getByText('Budget')).toBeInTheDocument();
     expect(screen.getByText('2025-Q1')).toBeInTheDocument();
     expect(screen.getByText('Final')).toBeInTheDocument();
 
-    // Check highlighted text
     const mark = screen.getByText('quick');
-    expect(mark).toBeInTheDocument();
     expect(mark.tagName).toBe('MARK');
+  });
+
+  it('shows sheet_name and version_number from the v1 response', async () => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(
+      v1Fixture('excel_budget_with_note'),
+    );
+
+    renderOpenViewer();
+
+    await waitFor(() => {
+      expect(screen.getByText('Budget FY26')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Version 4')).toBeInTheDocument();
+    expect(screen.getByText('Page 1 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Rows 1-2 of 4')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open full document' })).toBeInTheDocument();
   });
 
   it('renders table content', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_TABLE_RESPONSE);
 
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
+    renderOpenViewer();
 
-    await waitFor(() => {
-      expect(screen.getByText('Test Document')).toBeInTheDocument();
-    });
+    await waitForLoaded();
 
-    // Check table headers
     expect(screen.getByText('Column A')).toBeInTheDocument();
     expect(screen.getByText('Column B')).toBeInTheDocument();
-
-    // Check table rows
     expect(screen.getByText('Row 1 Col A')).toBeInTheDocument();
     expect(screen.getByText('Row 1 Col B')).toBeInTheDocument();
   });
 
   it('shows newer version banner', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
-
     const onNewerVersion = vi.fn();
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-        onNewerVersion={onNewerVersion}
-      />
-    );
+    renderOpenViewer({ onNewerVersion });
 
     await waitFor(() => {
       expect(screen.getByText('A newer version of this document exists.')).toBeInTheDocument();
     });
 
     const newerVersionButton = screen.getByRole('button', { name: 'View newer version' });
-    expect(newerVersionButton).toBeInTheDocument();
-
     await userEvent.click(newerVersionButton);
     expect(onNewerVersion).toHaveBeenCalled();
   });
@@ -221,13 +177,7 @@ describe('SourceViewer', () => {
       .mockRejectedValueOnce(new Error('temporary failure'))
       .mockResolvedValueOnce(MOCK_SOURCE_RESPONSE);
 
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
+    renderOpenViewer();
 
     await waitFor(() => {
       expect(screen.getByText('Source temporarily unavailable. Please try again.')).toBeInTheDocument();
@@ -237,22 +187,37 @@ describe('SourceViewer', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     });
 
+    await waitForLoaded();
+    expect(fetchSourceViewer).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['busy', 429, 'We’re busy right now. Please try again in a moment.'],
+    ['unavailable', 503, 'Temporarily unavailable. Please try again.'],
+  ] as const)('shows the 429/503 message for %s and really refetches on Try again', async (kind, status, message) => {
+    vi.mocked(fetchSourceViewer)
+      .mockRejectedValueOnce(new ApiSourceViewerError(kind))
+      .mockResolvedValueOnce(MOCK_SOURCE_RESPONSE);
+
+    renderOpenViewer();
+
+    expect(status).toBeGreaterThanOrEqual(400);
     await waitFor(() => {
-      expect(screen.getByText('Test Document')).toBeInTheDocument();
+      expect(screen.getByText(message)).toBeInTheDocument();
     });
+
+    await act(async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    });
+
+    await waitForLoaded();
     expect(fetchSourceViewer).toHaveBeenCalledTimes(2);
   });
 
   it('shows not available message', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_NOT_AVAILABLE_RESPONSE);
 
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
+    renderOpenViewer();
 
     await waitFor(() => {
       expect(screen.getByText('This source is not available.')).toBeInTheDocument();
@@ -261,81 +226,43 @@ describe('SourceViewer', () => {
 
   it('closes on Escape key', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
-
     const onClose = vi.fn();
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={onClose}
-      />
-    );
+    renderOpenViewer({ onClose });
+    await waitForLoaded();
 
-    await waitFor(() => {
-      expect(screen.getByText('Test Document')).toBeInTheDocument();
-    });
-
-    // Press Escape
     await userEvent.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalled();
   });
 
   it('navigates with J/K keys', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
-
     const onNext = vi.fn();
     const onPrevious = vi.fn();
 
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-        onNext={onNext}
-        onPrevious={onPrevious}
-        hasNext={true}
-        hasPrevious={true}
-        totalCitations={3}
-        currentCitationIndex={1}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Test Document')).toBeInTheDocument();
+    renderOpenViewer({
+      onNext,
+      onPrevious,
+      hasNext: true,
+      hasPrevious: true,
+      totalCitations: 3,
+      currentCitationIndex: 1,
     });
+    await waitForLoaded();
 
-    // Press J for next
     await userEvent.keyboard('j');
     expect(onNext).toHaveBeenCalled();
 
-    // Press K for previous
     await userEvent.keyboard('k');
     expect(onPrevious).toHaveBeenCalled();
   });
 
   it('does not navigate with Arrow keys', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
-
     const onNext = vi.fn();
     const onPrevious = vi.fn();
 
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-        onNext={onNext}
-        onPrevious={onPrevious}
-        hasNext={true}
-        hasPrevious={true}
-        totalCitations={3}
-        currentCitationIndex={1}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Test Document')).toBeInTheDocument();
-    });
+    renderOpenViewer({ onNext, onPrevious, hasNext: true, hasPrevious: true, totalCitations: 3, currentCitationIndex: 1 });
+    await waitForLoaded();
 
     await userEvent.keyboard('{ArrowDown}');
     await userEvent.keyboard('{ArrowUp}');
@@ -347,7 +274,6 @@ describe('SourceViewer', () => {
     'does not navigate with J/K while typing in a %s',
     async (field) => {
       vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
-
       const onNext = vi.fn();
       const onPrevious = vi.fn();
       const onClose = vi.fn();
@@ -372,13 +298,10 @@ describe('SourceViewer', () => {
             totalCitations={3}
             currentCitationIndex={1}
           />
-        </div>
+        </div>,
       );
 
-      await waitFor(() => {
-        expect(screen.getByText('Test Document')).toBeInTheDocument();
-      });
-
+      await waitForLoaded();
       await userEvent.click(screen.getByRole('textbox', { name: 'Notes' }));
       await userEvent.keyboard('jk{Escape}');
       expect(onNext).not.toHaveBeenCalled();
@@ -389,46 +312,22 @@ describe('SourceViewer', () => {
 
   it('copies citation to clipboard', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+    renderOpenViewer();
+    await waitForLoaded();
 
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Test Document')).toBeInTheDocument();
-    });
-
-    // Just verify the copy button works
     const copyButton = screen.getByRole('button', { name: 'Copy citation' });
     await userEvent.click(copyButton);
-
-    // In jsdom, clipboard API may not work, so just verify the button exists and is clickable
     expect(copyButton).toBeInTheDocument();
   });
 
   it('reports wrong source', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
     vi.mocked(reportWrongSource).mockResolvedValue(undefined);
+    renderOpenViewer();
+    await waitForLoaded();
 
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Test Document')).toBeInTheDocument();
-    });
-
-    const reportButton = screen.getByRole('button', { name: 'Report wrong source' });
     await act(async () => {
-      await userEvent.click(reportButton);
+      await userEvent.click(screen.getByRole('button', { name: 'Report wrong source' }));
     });
 
     await waitFor(() => {
@@ -439,26 +338,12 @@ describe('SourceViewer', () => {
   it('opens original document', async () => {
     const openSpy = mockWindowOpen({ location: { href: '' } });
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
-    vi.mocked(fetchOriginalDocument).mockResolvedValue({
-      status: 'available' as const,
-      original_link: 'https://example.com/original.pdf',
-      original_available: true,
-    });
+    vi.mocked(fetchOriginalDocument).mockResolvedValue(ORIGINAL_RESPONSE);
 
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
+    renderOpenViewer();
+    await waitForLoaded();
 
-    await waitFor(() => {
-      expect(screen.getByText('Test Document')).toBeInTheDocument();
-    });
-
-    const openButton = screen.getByRole('button', { name: 'Open full document' });
-    await userEvent.click(openButton);
+    await userEvent.click(screen.getByRole('button', { name: 'Open full document' }));
 
     expect(fetchOriginalDocument).toHaveBeenCalled();
     expect(openSpy).toHaveBeenCalledWith('', '_blank');
@@ -469,11 +354,7 @@ describe('SourceViewer', () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
 
     const { queryByText } = render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={false}
-        onClose={vi.fn()}
-      />
+      <SourceViewer citation={MOCK_CITATION} isOpen={false} onClose={vi.fn()} />,
     );
 
     expect(queryByText('Test Document')).not.toBeInTheDocument();
@@ -481,16 +362,11 @@ describe('SourceViewer', () => {
   });
 
   it('shows needs review badge when applicable', async () => {
-    const responseWithReview = { ...MOCK_SOURCE_RESPONSE, needs_review: true, status: 'available' as const, content_type: 'text' as const };
-    vi.mocked(fetchSourceViewer).mockResolvedValue(responseWithReview);
-
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
+    vi.mocked(fetchSourceViewer).mockResolvedValue(
+      v1Response({ needs_review: true }),
     );
+
+    renderOpenViewer();
 
     await waitFor(() => {
       expect(screen.getByText("Needs review. Some numbers couldn’t be read with confidence.")).toBeInTheDocument();
@@ -499,7 +375,6 @@ describe('SourceViewer', () => {
 
   it('matches the prototype layout: bottom sheet on mobile, floating 901–1180px, in-flow above 1180px', () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
-
     const { container } = renderOpenViewer();
 
     const panel = screen.getByTestId('shared-source-viewer');
@@ -540,27 +415,20 @@ describe('SourceViewer', () => {
       configurable: true,
       writable: true,
     });
-    const text = 'Description | Amount\nSteel sheets | 45,000.00\nTotal | 70,500.00';
-    const start = text.indexOf('Steel sheets');
-    const payload = {
+    const table = v1Table({
       headers: ['Description', 'Amount'],
       rows: [['Steel sheets', '45,000.00'], ['Total', '70,500.00']],
-    };
-    vi.mocked(fetchSourceViewer).mockResolvedValue({
-      ...MOCK_TABLE_RESPONSE,
-      text,
-      highlight: { start_char: start, end_char: start + 12 },
-      table: { table_id: 'table-1', payload },
-      tables: [{ table_id: 'table-1', payload }],
+      column_types: ['text', 'currency'],
     });
-
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
+    vi.mocked(fetchSourceViewer).mockResolvedValue(
+      v1Response({
+        blocks: [{ block_type: 'table', table_id: table.table_id, start_char: null, end_char: null }],
+        tables: [table],
+        highlight: tableHighlight({ region: 'row', row_index: 0, col_index: null }),
+      }),
     );
+
+    renderOpenViewer();
 
     await waitFor(() => {
       expect(screen.getByText('Steel sheets')).toBeInTheDocument();
@@ -581,7 +449,7 @@ describe('SourceViewer', () => {
         onClose={vi.fn()}
         layout="inline"
         className="panel open"
-      />
+      />,
     );
 
     const panel = screen.getByTestId('shared-source-viewer');
@@ -592,13 +460,11 @@ describe('SourceViewer', () => {
   });
 
   it('shows Draft or Final only and never shows raw internal status values', async () => {
-    vi.mocked(fetchSourceViewer).mockResolvedValue({
-      ...MOCK_SOURCE_RESPONSE,
-      document_status: 'available',
-      status: 'available',
-    });
+    vi.mocked(fetchSourceViewer).mockResolvedValue(
+      v1Response({ document_status: null }),
+    );
 
-    renderOpenViewer({ citation: { ...MOCK_CITATION, document_status: 'available' } });
+    renderOpenViewer({ citation: { ...MOCK_CITATION, document_status: 'committed' } });
     await waitForLoaded();
 
     expect(screen.queryByText('available')).not.toBeInTheDocument();
@@ -607,10 +473,9 @@ describe('SourceViewer', () => {
   });
 
   it('shows Draft status when document is draft', async () => {
-    vi.mocked(fetchSourceViewer).mockResolvedValue({
-      ...MOCK_SOURCE_RESPONSE,
-      document_status: 'draft',
-    });
+    vi.mocked(fetchSourceViewer).mockResolvedValue(
+      v1Response({ document_status: 'draft' }),
+    );
 
     renderOpenViewer({ citation: { ...MOCK_CITATION, document_status: 'draft' } });
 
@@ -621,17 +486,19 @@ describe('SourceViewer', () => {
 
   it('opens original document in a window before fetch resolves (Safari-safe)', async () => {
     const openSpy = mockWindowOpen({ location: { href: '' } });
-    let resolveOriginal!: (value: { status: 'available'; original_link: string; original_available: boolean }) => void;
+    let resolveOriginal!: (value: typeof ORIGINAL_RESPONSE) => void;
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
-    vi.mocked(fetchOriginalDocument).mockReturnValue(new Promise((resolve) => { resolveOriginal = resolve; }));
+    vi.mocked(fetchOriginalDocument).mockReturnValue(
+      new Promise((resolve) => {
+        resolveOriginal = resolve;
+      }),
+    );
 
     renderOpenViewer();
     await waitForLoaded();
 
-    const openButton = screen.getByRole('button', { name: 'Open full document' });
-    await userEvent.click(openButton);
+    await userEvent.click(screen.getByRole('button', { name: 'Open full document' }));
 
-    // Window must be opened before the fetch resolves (popup-safe).
     expect(openSpy).toHaveBeenCalledWith('', '_blank');
     expect(fetchOriginalDocument).toHaveBeenCalled();
 
@@ -639,11 +506,7 @@ describe('SourceViewer', () => {
     expect(popup.location.href).toBe('');
 
     await act(async () => {
-      resolveOriginal({
-        status: 'available',
-        original_link: 'https://example.com/original.pdf',
-        original_available: true,
-      });
+      resolveOriginal(ORIGINAL_RESPONSE);
     });
 
     expect(popup.location.href).toBe('https://example.com/original.pdf');
@@ -662,7 +525,7 @@ describe('SourceViewer', () => {
         citation={{ ...MOCK_CITATION, document_title: 'Different Title' }}
         isOpen={true}
         onClose={vi.fn()}
-      />
+      />,
     );
 
     expect(fetchSourceViewer).toHaveBeenCalledTimes(1);
@@ -679,7 +542,7 @@ describe('SourceViewer', () => {
         citation={{ ...MOCK_CITATION, citation_id: 'cite-2' }}
         isOpen={true}
         onClose={vi.fn()}
-      />
+      />,
     );
 
     await waitFor(() => {
@@ -727,25 +590,18 @@ describe('SourceViewer', () => {
     const onNext = vi.fn();
     const onPrevious = vi.fn();
 
-    renderOpenViewer({
-      onNext,
-      onPrevious,
-      hasNext: true,
-      hasPrevious: true,
-      totalCitations: 3,
-      currentCitationIndex: 1,
-    });
+    renderOpenViewer({ onNext, onPrevious, hasNext: true, hasPrevious: true, totalCitations: 3, currentCitationIndex: 1 });
     await waitForLoaded();
 
     await userEvent.keyboard('{Control>}j{/Control}');
-    await userEvent.keyboard('{Meta>}k{/Meta}');
+    await userEvent.keyboard('{Meta>}k{/Meta>}');
     expect(onNext).not.toHaveBeenCalled();
     expect(onPrevious).not.toHaveBeenCalled();
   });
 
-  it('shows Page X of Y in the tab row when total pages are provided', async () => {
+  it('shows Page X of Y in the tab row only when both page_number and page_count exist', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(
-      Object.assign({}, MOCK_SOURCE_RESPONSE, { page_number: 3, total_pages: 12 }),
+      v1Response({ page_number: 3, page_count: 12 }),
     );
 
     renderOpenViewer({ citations: [MOCK_CITATION, { ...MOCK_CITATION, citation_id: 'cite-2' }] });
@@ -754,5 +610,17 @@ describe('SourceViewer', () => {
       expect(screen.getByText('Page 3 of 12')).toBeInTheDocument();
     });
     expect(screen.getByRole('tablist')).toBeInTheDocument();
+  });
+
+  it('does not show a page label when page_count is null', async () => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(
+      v1Response({ page_number: 3, page_count: null }),
+    );
+
+    renderOpenViewer();
+    await waitForLoaded();
+
+    expect(screen.queryByText('Page 3')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Page 3 of/)).not.toBeInTheDocument();
   });
 });
