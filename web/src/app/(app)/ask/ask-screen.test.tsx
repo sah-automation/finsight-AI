@@ -5,6 +5,7 @@ import { AskScreen } from './ask-screen';
 import { fetchSourceViewer, reportWrongSource, streamAskQuestion } from '@/lib/api/events';
 
 import type { CurrentUser } from '@/lib/auth/current-user';
+import { v1Response } from '../../../../test/support/source-viewer';
 
 const USER = {
   company_id: 'company-1',
@@ -103,15 +104,16 @@ describe('AskScreen', () => {
     Object.assign(navigator, { clipboard: { writeText: MOCK_CLIPBOARD } });
     MOCKED_REPORT.mockResolvedValue(undefined);
     mockDemoStream();
-    MOCKED_SOURCE.mockImplementation(async (citation) => ({
-      status: 'available',
-      document_id: citation.document_id,
-      document_title: citation.document_title ?? 'Document',
-      document_version: citation.document_version,
-      page_number: citation.page_number,
-      content_type: 'text',
-      text: `Verified text for ${citation.document_id}`,
-    }));
+    MOCKED_SOURCE.mockImplementation(async (citation) => {
+      const text = `Verified text for ${citation.document_id}`;
+      return v1Response({
+        document_id: citation.document_id,
+        document_title: citation.document_title ?? 'Document',
+        document_version: String(citation.document_version ?? 'v1'),
+        page_number: typeof citation.page_number === 'number' ? citation.page_number : null,
+        blocks: [{ block_type: 'paragraph', text, start_char: 0, end_char: text.length }],
+      });
+    });
   });
 
   afterEach(() => {
@@ -283,17 +285,16 @@ describe('AskScreen', () => {
 
   it('shows a readable version number instead of a UUID in the source panel', async () => {
     const uuid = 'bcb284f1-986b-4ed8-a79a-89aa2485c7a4';
-    MOCKED_SOURCE.mockImplementationOnce(async (citation) => ({
-      status: 'available',
-      document_id: citation.document_id,
-      document_title: citation.document_title ?? 'Document',
-      document_version: uuid,
-      version: uuid,
-      version_number: 1,
-      page_number: citation.page_number,
-      content_type: 'text',
-      text: 'Verified text',
-    }));
+    MOCKED_SOURCE.mockImplementationOnce(async (citation) =>
+      v1Response({
+        document_id: citation.document_id,
+        document_title: citation.document_title ?? 'Document',
+        document_version: uuid,
+        version_number: 1,
+        page_number: typeof citation.page_number === 'number' ? citation.page_number : null,
+        blocks: [{ block_type: 'paragraph', text: 'Verified text', start_char: 0, end_char: 13 }],
+      }),
+    );
 
     renderAsk();
     sendQuestion();

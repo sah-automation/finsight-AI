@@ -27,8 +27,8 @@
   "tables": [],
   "highlight": {
     "highlight_type": "text",
-    "start_char": 9,
-    "end_char": 19,
+    "start_char": 13,
+    "end_char": 22,
     "table_id": null,
     "region": null,
     "row_index": null,

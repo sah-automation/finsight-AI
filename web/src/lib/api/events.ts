@@ -1,67 +1,16 @@
 import { api, API_BASE_PATH } from '@/lib/api/client';
-import type { paths } from '@/generated/api';
+import type { components, paths } from '@/generated/api';
 
-export interface SourceViewerHighlight {
-  start_char?: number;
-  end_char?: number;
-  char_start?: number;
-  char_end?: number;
-  start?: number;
-  end?: number;
-  s?: number;
-  e?: number;
-}
-
-export interface SourceViewerTable {
-  table_id?: string;
-  id?: string;
-  page?: number;
-  page_number?: number;
-  headers?: string[] | null;
-  rows?: Array<string[] | Record<string, unknown>> | null;
-  data?: unknown;
-  text?: string | null;
-  needs_review?: boolean;
-  [key: string]: unknown;
-}
-
-export interface SourceViewerResponse {
-  status: 'available' | 'not_available';
-  document_id?: string | null;
-  document_title?: string | null;
-  title?: string | null;
-  document_version?: string | number | null;
-  version?: string | number | null;
-  version_number?: string | number | null;
-  version_id?: string | null;
-  page_number?: number | string | null;
-  page?: number | string | null;
-  total_pages?: number | string | null;
-  page_count?: number | string | null;
-  content_type?: 'text' | 'table';
-  text?: string | null;
-  table?: SourceViewerTable | null;
-  tables?: SourceViewerTable[] | null;
-  highlight?: SourceViewerHighlight | null;
-  needs_review?: boolean;
-  newer_version_available?: boolean;
-  newer_version_id?: string | null;
-  original_available?: boolean;
-  original_link?: string | null;
-  citation?: string | null;
-  citation_locator?: string | null;
-  locator?: string | null;
-  company_id?: string | null;
-  user_id?: string | null;
-  role?: string | null;
-  trace_id?: string | null;
-  outcome?: string;
-  result?: string;
-  // Document metadata fields
-  category?: string | null;
-  period?: string | null;
-  document_status?: string | null;
-}
+/** Source-viewer v1 contract types mirror the published OpenAPI schema. */
+export type SourceViewerHighlight = components['schemas']['SourceViewerHighlight'];
+export type SourceViewerTable = components['schemas']['SourceViewerTable'];
+export type SourceViewerParagraphBlock = components['schemas']['SourceViewerParagraphBlock'];
+export type SourceViewerTableBlockRef = components['schemas']['SourceViewerTableBlockRef'];
+export type SourceViewerBlock = SourceViewerParagraphBlock | SourceViewerTableBlockRef;
+export type SourceViewerResponse = components['schemas']['SourceViewerResponse'];
+export type SourceViewerNotAvailableResponse = { status: 'not_available' };
+export type SourceViewerClientResponse = SourceViewerResponse | SourceViewerNotAvailableResponse;
+export type SourceViewerOriginalResponse = components['schemas']['SourceViewerOriginalResponse'];
 
 export interface SourceViewerCitation {
   document_id: string;
@@ -75,10 +24,14 @@ export interface SourceViewerCitation {
   document_status?: string | null;
 }
 
-export interface SourceViewerOriginalResponse {
-  status: 'available';
-  original_link: string;
-  original_available: boolean;
+export type SourceViewerErrorKind = 'busy' | 'unavailable';
+
+/** 429 (busy) and 503 (unavailable) get distinct user-facing messages and retry. */
+export class ApiSourceViewerError extends Error {
+  constructor(public readonly kind: SourceViewerErrorKind) {
+    super(kind === 'busy' ? 'Service busy' : 'Service unavailable');
+    this.name = 'ApiSourceViewerError';
+  }
 }
 
 export interface AskStatusEvent {
@@ -478,6 +431,16 @@ export async function streamAskQuestion(
 
 const CITATION_UNAVAILABLE_STATUSES = new Set([403, 404, 410]);
 
+function sourceViewerErrorForStatus(status: number, body: unknown): ApiSourceViewerError | null {
+  if (status === 429) return new ApiSourceViewerError('busy');
+  if (status === 503) return new ApiSourceViewerError('unavailable');
+  if (isRecord(body) && body.status === 'busy') return new ApiSourceViewerError('busy');
+  if (isRecord(body) && body.status === 'unavailable') {
+    return new ApiSourceViewerError('unavailable');
+  }
+  return null;
+}
+
 /**
  * Fetch source viewer content using the generated API client.
  * Returns typed response from the OpenAPI schema.
@@ -486,7 +449,7 @@ const CITATION_UNAVAILABLE_STATUSES = new Set([403, 404, 410]);
 export async function fetchSourceViewer(
   citation: SourceViewerCitation,
   options?: { signal?: AbortSignal; fetchImpl?: typeof fetch },
-): Promise<SourceViewerResponse> {
+): Promise<SourceViewerClientResponse> {
   // If fetchImpl is provided (for testing), use direct fetch
   if (options?.fetchImpl) {
     const fetchImpl = options.fetchImpl;
@@ -504,18 +467,18 @@ export async function fetchSourceViewer(
     if (response.status === 401) {
       throw new ApiSessionExpiredError();
     }
+    const body: unknown = await response.json().catch(() => ({}));
     if (!response.ok) {
       if (CITATION_UNAVAILABLE_STATUSES.has(response.status)) {
-        return { status: 'not_available' } as SourceViewerResponse;
+        return { status: 'not_available' };
       }
-      const errorBody = await response.json().catch(() => ({}));
-      if (errorBody?.status === 'not_available') {
-        return { status: 'not_available' } as SourceViewerResponse;
+      if (isRecord(body) && body.status === 'not_available') {
+        return { status: 'not_available' };
       }
-      throw new ApiUnavailableError();
+      throw sourceViewerErrorForStatus(response.status, body) ?? new ApiUnavailableError();
     }
 
-    return response.json() as Promise<SourceViewerResponse>;
+    return body as SourceViewerResponse;
   }
 
   // Otherwise use the generated API client
@@ -539,15 +502,15 @@ export async function fetchSourceViewer(
     // Cross-company, unauthorized, and unavailable citations must never expose
     // another company's content; surface them as not available instead.
     if (CITATION_UNAVAILABLE_STATUSES.has(response.status)) {
-      return { status: 'not_available' } as SourceViewerResponse;
+      return { status: 'not_available' };
     }
     if (error && typeof error === 'object' && 'status' in error && error.status === 'not_available') {
-      return { status: 'not_available' } as SourceViewerResponse;
+      return { status: 'not_available' };
     }
-    throw new ApiUnavailableError();
+    throw sourceViewerErrorForStatus(response.status, error) ?? new ApiUnavailableError();
   }
 
-  return data as SourceViewerResponse;
+  return data;
 }
 
 /**

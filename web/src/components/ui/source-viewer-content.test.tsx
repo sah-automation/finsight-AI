@@ -5,295 +5,158 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { SourceViewerContent } from '@/components/ui/source-viewer-content';
-import type { SourceViewerResponse } from '@/lib/api/events';
+import { tableHighlight, textHighlight, v1Fixture, v1Response, v1Table } from '../../../test/support/source-viewer';
 import { applyResolvedRule } from '../../../test/support/css';
 import { findRepoRoot } from '../../../test/support/files';
 
-const FLAT_TABLE_TEXT = [
-  'Management discussion and analysis',
-  'Overview',
-  'Total net revenue increased 6.4% to $416,161 million in fiscal 2025.',
-  'Key ratios',
-  'Ratio FY2025 FY2024 FY2023',
-  'Gross margin (%) 46.9% 46.2% 44.1%',
-  'Operating margin (%) 32.0% 31.5% 29.8%',
-  'Net margin (%) 26.9% 24.0% 25.3%',
-  'Effective tax rate (%) 15.6% 24.1% 14.7%',
-  'Margins are calculated on total net revenue.',
-].join('\n');
-
-function response(overrides: Partial<SourceViewerResponse> = {}): SourceViewerResponse {
-  return {
-    status: 'available',
-    text: FLAT_TABLE_TEXT,
-    content_type: 'text',
-    ...overrides,
-  };
-}
-
-describe('SourceViewerContent flat text rendering', () => {
-  it('renders an embedded table as a real table instead of a text blob', () => {
-    render(<SourceViewerContent data={response()} />);
-
-    const table = screen.getByRole('table');
-    expect(table).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'FY2025' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: 'Gross margin (%)' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: '46.9%' })).toBeInTheDocument();
-    expect(table.closest('.fig')).not.toBeNull();
-  });
-
-  it('renders the label above the table as the table title', () => {
-    render(<SourceViewerContent data={response()} />);
-    expect(screen.getByRole('heading', { name: 'Key ratios' })).toBeInTheDocument();
-  });
-
-  it('keeps prose outside the table as context paragraphs', () => {
-    render(<SourceViewerContent data={response()} />);
-    expect(screen.getByText('Overview')).toBeInTheDocument();
-    expect(
-      screen.getByText('Total net revenue increased 6.4% to $416,161 million in fiscal 2025.'),
-    ).toBeInTheDocument();
-  });
-
-  it('highlights the cited row when the highlight offset lands on it', () => {
-    const rowStart = FLAT_TABLE_TEXT.indexOf('Gross margin (%)');
-    render(
-      <SourceViewerContent
-        data={response({ highlight: { start_char: rowStart, end_char: rowStart + 5 } })}
-      />,
+describe('SourceViewerContent v1 block rendering', () => {
+  it('renders an old/unstructured document from its single paragraph block', () => {
+    const { container } = render(
+      <SourceViewerContent data={v1Fixture('old_doc_single_paragraph')} />,
     );
 
-    const highlighted = document.querySelector('tr.hl');
-    expect(highlighted).not.toBeNull();
-    expect(highlighted?.textContent).toContain('Gross margin (%)');
+    expect(container.textContent).toContain('Revenue grew 12% in Q4.');
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByText('12% in Q4').tagName).toBe('MARK');
   });
 
-  it('wraps a cited span in mark for text-only sources', () => {
-    const text = 'Total net revenue grew to $416,161 million in fiscal 2025.';
-    render(
-      <SourceViewerContent
-        data={response({ text, highlight: { start_char: 0, end_char: 5 } })}
-      />,
-    );
-    expect(screen.getByText('Total').tagName).toBe('MARK');
-  });
-
-  it('renders a structured table response with title, units and highlighted row', () => {
-    const tableText = 'Ratio FY2025 FY2024\nGross margin 46.9% 46.2%\nNet margin 26.9% 24.0%';
-    const rowStart = tableText.indexOf('Gross margin');
-    render(
-      <SourceViewerContent
-        data={response({
-          content_type: 'table',
-          text: tableText,
-          highlight: { start_char: rowStart, end_char: rowStart + 5 },
-          table: {
-            table_id: '4',
-            context: 'Margins improved in absolute terms.',
-            unit: 'Percent of revenue',
-            headers: ['Ratio', 'FY2025', 'FY2024'],
-            rows: [
-              ['Gross margin', '46.9%', '46.2%'],
-              ['Net margin', '26.9%', '24.0%'],
-            ],
-          },
-          tables: [],
-        })}
-      />,
-    );
-
-    expect(screen.getByText('Margins improved in absolute terms.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Table 4' })).toBeInTheDocument();
-    expect(screen.getByText('Percent of revenue')).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: 'Gross margin' }).closest('tr')).toHaveClass('hl');
-  });
-});
-
-/** Shape returned by the live source-viewer API for a chunk citation. */
-function nestedTable(
-  tableId: string,
-  headers: string[],
-  rows: string[][],
-): Record<string, unknown> {
-  const payload = { headers, rows, page: 1 };
-  return {
-    table_id: tableId,
-    id: tableId,
-    payload,
-    data: payload,
-    structured: payload,
-    json: payload,
-    html: '<table></table>',
-    needs_review: false,
-    page: 1,
-    page_number: 1,
-    index: 0,
-  };
-}
-
-function nestedResponse(
-  text: string,
-  table: Record<string, unknown>,
-  highlight?: SourceViewerResponse['highlight'],
-): SourceViewerResponse {
-  return response({
-    status: 'available',
-    content_type: 'text',
-    text,
-    highlight,
-    table: table as SourceViewerResponse['table'],
-    tables: [table] as SourceViewerResponse['tables'],
-  });
-}
-
-describe('SourceViewerContent live chunk citations', () => {
-  it('renders the nested table payload as a table instead of flat headings', () => {
-    const text = [
-      'INVOICE',
-      'From: SteelWorks Ltd, 45 Industrial Road, Chicago, IL',
-      'To: Test Company',
-      'Invoice No: INV-2026-0912',
-      'Description',
-      'Qty',
-      'Unit price',
-      'Amount',
-      'Steel sheets 2mm',
-      '100',
-      '450.00',
-      '45,000.00',
-      'Total (USD): 70,500.00',
-    ].join('\n');
-    const table = nestedTable(
-      'table-1',
-      ['Description', 'Qty', 'Unit price', 'Amount'],
-      [
-        ['Steel sheets 2mm', '100', '450.00', '45,000.00'],
-        ['', '', 'Total (USD):', '70,500.00'],
+  it('subtracts block.start_char from absolute UTF-16 highlight offsets', () => {
+    const data = v1Response({
+      blocks: [
+        { block_type: 'paragraph', text: 'Header\n', start_char: 0, end_char: 7 },
+        { block_type: 'paragraph', text: 'Total revenue is 416.', start_char: 7, end_char: 28 },
       ],
-    );
+      highlight: textHighlight(13, 20),
+    });
 
-    render(<SourceViewerContent data={nestedResponse(text, table)} />);
+    const { container } = render(<SourceViewerContent data={data} />);
 
-    expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Qty' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: 'Steel sheets 2mm' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: '70,500.00' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Qty' })).toBeNull();
+    expect(screen.getByText('revenue').tagName).toBe('MARK');
+    expect(container.textContent).toContain('Total revenue is 416.');
   });
 
-  it('does not derive a two-column table from prose when a structured table exists', () => {
-    const text = [
-      'Test Company',
-      'Income Statement, Fiscal Year 2026',
-      'Line item Q1 2026 Q2 2026 Q3 2026 Q4 2026 FY 2026',
-      'Revenue 1,200,000 1,350,000 1,280,000 1,500,000 5,330,000',
-      'Gross profit 480,000 567,000 460,800 630,000 2,137,800',
-    ].join('\n');
-    const table = nestedTable(
-      'table-1',
-      ['Line item', 'Q1 2026', 'Q2 2026', 'Q3 2026', 'Q4 2026', 'FY 2026'],
-      [
-        ['Revenue', '1,200,000', '1,350,000', '1,280,000', '1,500,000', '5,330,000'],
-        ['Gross profit', '480,000', '567,000', '460,800', '630,000', '2,137,800'],
+  it('renders the ordered block stream: prose, table, then prose', () => {
+    const table = v1Table({
+      table_id: 'ratios',
+      headers: ['Metric', 'FY2025'],
+      rows: [['Gross margin', '42.5%']],
+      column_types: ['text', 'percent'],
+    });
+    const data = v1Response({
+      blocks: [
+        { block_type: 'paragraph', text: 'Intro.', start_char: 0, end_char: 6 },
+        { block_type: 'table', table_id: 'ratios', start_char: null, end_char: null },
+        { block_type: 'paragraph', text: 'Closing note.', start_char: 6, end_char: 19 },
       ],
-    );
+      tables: [table],
+    });
 
-    render(<SourceViewerContent data={nestedResponse(text, table)} />);
+    render(<SourceViewerContent data={data} />);
 
-    const tables = screen.getAllByRole('table');
-    expect(tables).toHaveLength(1);
-    expect(screen.getAllByRole('columnheader')).toHaveLength(6);
-    expect(screen.getByRole('columnheader', { name: 'FY 2026' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: '1,200,000' })).toBeInTheDocument();
-    expect(screen.queryByRole('columnheader', { name: 'FY' })).toBeNull();
+    const container = document.querySelector('.space-y-4');
+    const elements = Array.from(container?.children ?? []);
+    expect(elements).toHaveLength(3);
+    expect(elements[0]?.textContent).toBe('Intro.');
+    expect(elements[1]?.querySelector('table')).not.toBeNull();
+    expect(elements[2]?.textContent).toBe('Closing note.');
   });
 
-  it('does not repeat tab-delimited xlsx text when a structured table exists', () => {
-    const text = [
-      'Sheet: Budget vs Actual',
-      'Test Company - Budget vs Actual FY2026 (USD)',
-      'Line item\tQuarter\tBudget\tActual\tVariance\tVariance %',
-      'Revenue\tQ1 2026\t1250000\t1200000\t-50000\t-0.04',
-      'Revenue\tQ2 2026\t1300000\t1350000\t50000\t0.0384615384615385',
-      'Note: Budget and Actual are fictional test data. Blue = typed inputs, black = formulas.',
-    ].join('\n');
-    const payload = {
-      headers: ['Line item', 'Quarter', 'Budget', 'Actual', 'Variance', 'Variance %'],
-      rows: [
-        ['Revenue', 'Q1 2026', 1250000, 1200000, -50000, -0.04],
-        ['Revenue', 'Q2 2026', 1300000, 1350000, 50000, 0.0384615384615385],
-        ['Note: Budget and Actual are fictional test data. Blue = typed inputs, black = formulas.'],
-      ],
-      metadata: { name: 'Budget vs Actual', sheet: 'Budget vs Actual' },
-      table_id: 'Budget vs Actual',
-      page: 1,
-    };
-    const table = {
-      table_id: 'Budget vs Actual',
-      id: 'Budget vs Actual',
-      payload,
-      data: payload,
-      structured: payload,
-      json: payload,
-      html: '<table></table>',
-      needs_review: false,
-      page: 1,
-      page_number: 1,
-      index: 0,
-    };
+  it('renders a table from the shared key ratios fixture with the cited header highlighted', () => {
+    render(<SourceViewerContent data={v1Fixture('key_ratios_percent_only')} />);
 
-    render(<SourceViewerContent data={nestedResponse(text, table)} />);
-
-    expect(screen.getAllByRole('table')).toHaveLength(1);
-    expect(screen.getByRole('columnheader', { name: 'Variance %' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: '1250000' })).toBeInTheDocument();
-    expect(screen.queryByText('Line item\tQuarter\tBudget\tActual\tVariance\tVariance %')).toBeNull();
-    // table name should be human-friendly, not "Table Budget vs Actual"
-    expect(screen.queryByRole('heading', { name: 'Table Budget vs Actual' })).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Budget vs Actual' })).toBeInTheDocument();
+    expect(screen.getByText('Key ratios for FY2025.')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'FY2025' })).toHaveClass('hl');
+    expect(screen.getByRole('columnheader', { name: 'Metric' })).not.toHaveClass('hl');
+    expect(screen.getByRole('cell', { name: '0.0384615384615385%' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '0.0384615384615385%' })).toHaveClass('num');
   });
 
-  it('renders csv/docx style flat text into readable blocks', () => {
-    const text = [
-      'Quarterly Business Review',
-      'Prepared by Finance Team',
-      '',
-      'Revenue grew 12% quarter over quarter.',
-      'Operating expenses remained stable.',
-    ].join('\n');
-    render(<SourceViewerContent data={response({ text, content_type: 'text' })} />);
+  it('highlights the cited row relative to the sent window', () => {
+    const table = v1Table({
+      row_offset: 10,
+      total_rows: 30,
+      rows_truncated: true,
+      rows: [['Salaries', '500000'], ['Travel', '30000']],
+      headers: ['Item', 'Amount'],
+      column_types: ['text', 'currency'],
+    });
+    const data = v1Response({
+      blocks: [{ block_type: 'table', table_id: table.table_id, start_char: null, end_char: null }],
+      tables: [table],
+      highlight: tableHighlight({ region: 'row', row_index: 1, col_index: null }),
+    });
 
-    expect(screen.getByRole('heading', { name: 'Quarterly Business Review' })).toBeInTheDocument();
-    expect(screen.getByText(/Revenue grew 12% quarter over quarter/)).toBeInTheDocument();
+    render(<SourceViewerContent data={data} />);
+
+    expect(screen.getByRole('cell', { name: 'Travel' }).closest('tr')).toHaveClass('hl');
+    expect(screen.getByRole('cell', { name: 'Salaries' }).closest('tr')).not.toHaveClass('hl');
+    expect(screen.getByText('Rows 11-12 of 30')).toBeInTheDocument();
   });
-});
 
-describe('SourceViewerContent highlighted-row styling', () => {
-  it('paints every cited table cell with the global highlight rule, not just the hl class', () => {
-    const text = 'Gross margin 46.9% 46.2%\nNet margin 26.9% 24.0%';
-    const rowStart = text.indexOf('Gross margin');
-    render(
-      <SourceViewerContent
-        data={nestedResponse(
-          text,
-          nestedTable('4', ['Ratio', 'FY2025', 'FY2024'], [
-            ['Gross margin', '46.9%', '46.2%'],
-            ['Net margin', '26.9%', '24.0%'],
-          ]),
-          { start_char: rowStart, end_char: rowStart + 5 },
-        )}
-      />,
-    );
+  it('shows note highlight, sheet title and row range for a truncated Excel fixture', () => {
+    render(<SourceViewerContent data={v1Fixture('excel_budget_with_note')} />);
+
+    expect(screen.getByRole('heading', { name: 'Budget FY26' })).toBeInTheDocument();
+    expect(screen.getByText('Rows 1-2 of 4')).toBeInTheDocument();
+    const noteCell = screen.getByText('Prepared by Finance.');
+    expect(noteCell.closest('tr')).toHaveClass('hl');
+    expect(noteCell).toHaveAttribute('colspan', '3');
+  });
+
+  it('aligns cells by column_types (number/percent/currency right, text/date left)', () => {
+    const table = v1Table({
+      headers: ['Label', 'Date', 'Amount', 'Share'],
+      rows: [['Revenue', '2026-01-31', '1250000', '42.5%']],
+      column_types: ['text', 'date', 'number', 'percent'],
+    });
+    const data = v1Response({
+      blocks: [{ block_type: 'table', table_id: table.table_id, start_char: null, end_char: null }],
+      tables: [table],
+    });
+
+    render(<SourceViewerContent data={data} />);
+
+    const right = ['1250000', '42.5%'].map((name) => screen.getByRole('cell', { name }));
+    const left = ['Revenue', '2026-01-31'].map((name) => screen.getByRole('cell', { name }));
+    for (const cell of right) expect(cell).toHaveClass('num');
+    for (const cell of left) expect(cell).not.toHaveClass('num');
+
+    const css = readFileSync(join(findRepoRoot(), 'web', 'src', 'app', 'globals.css'), 'utf8');
+    const restoreAlign = applyResolvedRule(css, '.fig td.num');
+    const restoreTabular = applyResolvedRule(css, '.num');
+    expect(restoreAlign, 'globals.css must right-align numeric table cells').toBeTypeOf('function');
+    expect(restoreTabular, 'globals.css must set tabular numbers').toBeTypeOf('function');
+    try {
+      for (const cell of right) {
+        expect(getComputedStyle(cell).textAlign).toBe('right');
+        expect(getComputedStyle(cell).fontVariantNumeric).toBe('tabular-nums');
+      }
+      for (const cell of left) expect(getComputedStyle(cell).textAlign).not.toBe('right');
+    } finally {
+      restoreAlign?.();
+      restoreTabular?.();
+    }
+  });
+
+  it('paints every cited table cell with the global highlight rule', () => {
+    const table = v1Table({
+      headers: ['Ratio', 'FY2025', 'FY2024'],
+      rows: [['Gross margin', '46.9%', '46.2%'], ['Net margin', '26.9%', '24.0%']],
+      column_types: ['text', 'percent', 'percent'],
+    });
+    const data = v1Response({
+      blocks: [{ block_type: 'table', table_id: table.table_id, start_char: null, end_char: null }],
+      tables: [table],
+      highlight: tableHighlight({ region: 'row', row_index: 0, col_index: null }),
+    });
+
+    render(<SourceViewerContent data={data} />);
 
     const citedRow = screen.getByRole('cell', { name: 'Gross margin' }).closest('tr');
     expect(citedRow).toHaveClass('hl');
-    expect(citedRow?.closest('.fig')).not.toBeNull();
     const citedCells = Array.from(citedRow?.querySelectorAll('td') ?? []);
     expect(citedCells).toHaveLength(3);
 
-    // jsdom loads no global CSS and does not resolve var() in getComputedStyle,
-    // so apply the stylesheet's real rule with its token resolved.
     const css = readFileSync(join(findRepoRoot(), 'web', 'src', 'app', 'globals.css'), 'utf8');
     const restore = applyResolvedRule(css, '.fig tr.hl td');
     expect(restore, 'globals.css must style .fig tr.hl td').toBeTypeOf('function');
@@ -302,147 +165,40 @@ describe('SourceViewerContent highlighted-row styling', () => {
         expect(getComputedStyle(cell).backgroundColor).toBe('rgb(255, 243, 163)');
         expect(getComputedStyle(cell).fontWeight).toBe('500');
       }
-      expect(getComputedStyle(screen.getByRole('cell', { name: 'Net margin' })).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+      expect(getComputedStyle(screen.getByRole('cell', { name: 'Net margin' })).backgroundColor).toBe(
+        'rgba(0, 0, 0, 0)',
+      );
     } finally {
       restore?.();
     }
   });
-});
 
-describe('SourceViewerContent rendering correctness', () => {
-  it('renders null and undefined cells empty, never as literal text', () => {
-    const table = nestedTable('budget', ['Line item', 'Q1', 'Q2'], [
-      ['Revenue', null, undefined] as unknown as string[],
-    ]);
-
-    render(<SourceViewerContent data={nestedResponse('', table)} />);
-
-    const row = screen.getByRole('cell', { name: 'Revenue' }).closest('tr');
-    const cells = Array.from(row?.querySelectorAll('td') ?? []);
-    expect(cells.map((cell) => cell.textContent)).toEqual(['Revenue', '', '']);
-    expect(screen.queryByText('null')).toBeNull();
-    expect(screen.queryByText('undefined')).toBeNull();
-  });
-
-  it('spans a one-cell note row across all header columns', () => {
-    const table = nestedTable('budget', ['Line item', 'Budget', 'Actual'], [
-      ['Revenue', '1250000', '1200000'],
-      ['Note: figures are in USD.'],
-    ]);
-
-    render(<SourceViewerContent data={nestedResponse('', table)} />);
-
-    const noteCell = screen.getByRole('cell', { name: 'Note: figures are in USD.' });
-    expect(noteCell).toHaveAttribute('colspan', '3');
-    expect(noteCell.closest('tr')?.querySelectorAll('td')).toHaveLength(1);
-  });
-
-  it('falls back to the widest row when a one-cell row has no headers', () => {
-    const table = nestedTable('notes', [], [
-      ['Revenue', '100', '200'],
-      ['Note: unaudited.'],
-    ]);
-
-    render(<SourceViewerContent data={nestedResponse('', table)} />);
-
-    expect(screen.getByRole('cell', { name: 'Note: unaudited.' })).toHaveAttribute('colspan', '3');
-  });
-
-  it('aligns numeric-looking cells with num/tabular styling without changing their values', () => {
-    const table = nestedTable('4', ['Ratio', 'FY2025', 'FY2024'], [
-      ['Gross margin', '46.9%', '-1,234.50'],
-      ['Currency', '$416,161', '(2,500)'],
-      ['Q1 2026', '100', '+4.6%'],
-    ]);
-
-    render(<SourceViewerContent data={nestedResponse('', table)} />);
-
-    const numericValues = ['46.9%', '-1,234.50', '$416,161', '(2,500)', '100', '+4.6%'];
-    const numericCells = numericValues.map((value) => screen.getByRole('cell', { name: value }));
-    const labelCell = screen.getByRole('cell', { name: 'Gross margin' });
-    const periodCell = screen.getByRole('cell', { name: 'Q1 2026' });
-
-    expect(labelCell).not.toHaveClass('num');
-    expect(periodCell).not.toHaveClass('num');
-    for (const cell of numericCells) {
-      expect(cell).toHaveClass('num');
-    }
-
-    const css = readFileSync(join(findRepoRoot(), 'web', 'src', 'app', 'globals.css'), 'utf8');
-    const restoreAlign = applyResolvedRule(css, '.fig td.num');
-    const restoreTabular = applyResolvedRule(css, '.num');
-    expect(restoreAlign, 'globals.css must right-align numeric table cells').toBeTypeOf('function');
-    expect(restoreTabular, 'globals.css must set tabular numbers').toBeTypeOf('function');
-    try {
-      for (const cell of numericCells) {
-        expect(getComputedStyle(cell).textAlign).toBe('right');
-        expect(getComputedStyle(cell).fontVariantNumeric).toBe('tabular-nums');
-      }
-      expect(getComputedStyle(labelCell).textAlign).not.toBe('right');
-      expect(getComputedStyle(periodCell).textAlign).not.toBe('right');
-    } finally {
-      restoreAlign?.();
-      restoreTabular?.();
-    }
-  });
-
-  it('preserves citation highlighting in heading blocks', () => {
-    const text = 'Overview\nRevenue grew 12% quarter over quarter.';
+  it('shows units and currency captions without guessing them from prose', () => {
+    const table = v1Table({ units: 'USD millions', currency: 'USD' });
     render(
       <SourceViewerContent
-        data={response({ text, highlight: { start_char: 0, end_char: 8 } })}
+        data={v1Response({
+          blocks: [{ block_type: 'table', table_id: table.table_id, start_char: null, end_char: null }],
+          tables: [table],
+        })}
       />,
     );
 
-    const heading = screen.getByRole('heading', { name: 'Overview' });
-    expect(heading.querySelector('mark')?.textContent).toBe('Overview');
+    expect(screen.getByText('Units: USD millions · Currency: USD')).toBeInTheDocument();
   });
 
-  it('preserves citation highlighting in prose heading lines beside structured tables', () => {
-    const text = 'Overview\nDescription | Amount\nSteel sheets | 45,000.00';
-    const table = nestedTable('table-1', ['Description', 'Amount'], [
-      ['Steel sheets', '45,000.00'],
-    ]);
+  it('highlights the cited column header', () => {
+    const table = v1Table();
+    const data = v1Response({
+      blocks: [{ block_type: 'table', table_id: table.table_id, start_char: null, end_char: null }],
+      tables: [table],
+      highlight: tableHighlight({ region: 'header', row_index: null, col_index: 1 }),
+    });
 
-    render(
-      <SourceViewerContent
-        data={nestedResponse(text, table, { start_char: 0, end_char: 8 })}
-      />,
-    );
+    render(<SourceViewerContent data={data} />);
 
-    const heading = screen.getByRole('heading', { name: 'Overview' });
-    expect(heading.querySelector('mark')?.textContent).toBe('Overview');
-  });
-
-  it('does not promote plain numbers to headings', () => {
-    render(
-      <SourceViewerContent
-        data={response({ text: '100\n\nRevenue grew 12%.', highlight: { start_char: 0, end_char: 3 } })}
-      />,
-    );
-
-    expect(screen.queryByRole('heading', { name: '100' })).toBeNull();
-    expect(screen.getByText('100').tagName).toBe('MARK');
-    expect(screen.getByText('100').closest('p')).not.toBeNull();
-  });
-
-  it('exposes a highlighted table row as a mark, tr.hl scroll target when no mark exists', () => {
-    const text = 'Description | Amount\nSteel sheets | 45,000.00\nTotal | 70,500.00';
-    const start = text.indexOf('Steel sheets');
-    const table = nestedTable('table-1', ['Description', 'Amount'], [
-      ['Steel sheets', '45,000.00'],
-      ['Total', '70,500.00'],
-    ]);
-    const { container } = render(
-      <SourceViewerContent
-        data={nestedResponse(text, table, { start_char: start, end_char: start + 12 })}
-      />,
-    );
-
-    expect(container.querySelector('mark')).toBeNull();
-    const target = container.querySelector('mark, tr.hl');
-    expect(target?.tagName).toBe('TR');
-    expect(target).toHaveClass('hl');
-    expect(target?.textContent).toContain('Steel sheets');
+    expect(screen.getByRole('columnheader', { name: 'Column B' })).toHaveClass('hl');
+    expect(screen.getByRole('columnheader', { name: 'Column A' })).not.toHaveClass('hl');
+    expect(document.querySelector('tr.hl')).toBeNull();
   });
 });
