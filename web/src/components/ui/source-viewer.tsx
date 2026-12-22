@@ -56,10 +56,13 @@ function getText(record: SourceViewerResponse | null | undefined, ...names: stri
   return undefined;
 }
 
-function getNumber(record: SourceViewerResponse | null | undefined, ...names: string[]): number | undefined {
+function getNumber(
+  record: SourceViewerResponse | Record<string, unknown> | null | undefined,
+  ...names: string[]
+): number | undefined {
   if (!record) return undefined;
   for (const name of names) {
-    const value = record[name as keyof SourceViewerResponse];
+    const value = (record as Record<string, unknown>)[name];
     if (typeof value === 'number' && Number.isFinite(value)) {
       return value;
     }
@@ -121,6 +124,8 @@ export function SourceViewer({
     return byId >= 0 ? byId : 0;
   }, [citationList, citation, currentCitationIndex]);
   const activeCitation = citationList[activeIndex] ?? citation;
+  const activeDocumentId = activeCitation.document_id;
+  const activeCitationId = activeCitation.citation_id;
   const total = totalCitations ?? citationList.length;
   const canGoPrevious = hasPrevious ?? activeIndex > 0;
   const canGoNext = hasNext ?? activeIndex < total - 1;
@@ -157,6 +162,10 @@ export function SourceViewer({
     () => getNumber(data!, 'page_number', 'page') ?? Number(activeCitation.page_number ?? NaN),
     [data, activeCitation.page_number],
   );
+  const pageTotal = useMemo(() => {
+    const totalPages = getNumber(data!, 'total_pages', 'page_count');
+    return totalPages !== undefined && totalPages > 0 ? totalPages : undefined;
+  }, [data]);
   const category = useMemo(
     () => getText(data!, 'category', 'document_category') ?? activeCitation.category ?? '',
     [data, activeCitation.category],
@@ -166,10 +175,11 @@ export function SourceViewer({
     [data, activeCitation.period],
   );
   const documentStatus = useMemo(() => {
-    const raw = getText(data!, 'document_status', 'status') ?? activeCitation.document_status ?? '';
-    if (raw === 'committed') return messages.documents.final;
-    if (raw === 'draft') return messages.documents.draft;
-    return raw;
+    const raw = getText(data!, 'document_status') ?? activeCitation.document_status;
+    const normalized = raw?.trim().toLowerCase();
+    if (normalized === 'committed' || normalized === 'final') return messages.documents.final;
+    if (normalized === 'draft') return messages.documents.draft;
+    return '';
   }, [data, activeCitation.document_status]);
   const needsReview = useMemo(() => getBoolean(data!, 'needs_review') ?? false, [data]);
   const newerVersionAvailable = useMemo(
@@ -184,6 +194,13 @@ export function SourceViewer({
     () => getBoolean(data!, 'original_available') ?? false,
     [data],
   );
+  // Keep the latest citation available to the fetch effect without making the
+  // whole (potentially unstable) object a dependency.
+  const activeCitationRef = useRef(activeCitation);
+  useEffect(() => {
+    activeCitationRef.current = activeCitation;
+  }, [activeCitation]);
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -195,7 +212,7 @@ export function SourceViewer({
 
     async function load() {
       try {
-        const response = await fetchSourceViewer(activeCitation);
+        const response = await fetchSourceViewer(activeCitationRef.current);
         if (cancelled) return;
         setData(response);
         if (response.status === 'not_available') {
@@ -213,7 +230,7 @@ export function SourceViewer({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, activeCitation, retryCount]);
+  }, [isOpen, activeDocumentId, activeCitationId, retryCount]);
 
   // Scroll to highlight after content renders
   useEffect(() => {
@@ -234,17 +251,30 @@ export function SourceViewer({
   const handleOpenOriginal = useCallback(async () => {
     if (!originalAvailable) return;
     setOriginalLoading(true);
+    // Open the window synchronously in the click handler so Safari does not block it,
+    // then navigate to the original link once the API returns it.
+    const popup = window.open('', '_blank');
     try {
-      const response = await fetchOriginalDocument(activeCitation);
+      const response = await fetchOriginalDocument({
+        document_id: activeDocumentId,
+        citation_id: activeCitationId,
+      });
       if (response.original_link) {
-        window.open(response.original_link, '_blank', 'noopener,noreferrer');
+        if (popup) {
+          popup.opener = null;
+          popup.location.href = response.original_link;
+        } else {
+          window.open(response.original_link, '_blank', 'noopener,noreferrer');
+        }
+      } else {
+        popup?.close();
       }
     } catch {
-      // ignore
+      popup?.close();
     } finally {
       setOriginalLoading(false);
     }
-  }, [activeCitation, originalAvailable]);
+  }, [activeDocumentId, activeCitationId, originalAvailable]);
 
   const handleCopyCitation = useCallback(async () => {
     const citationText = [
@@ -285,17 +315,23 @@ export function SourceViewer({
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      const isEditable =
+        tag === 'input' ||
+        tag === 'textarea' ||
+        target?.isContentEditable === true ||
+        (typeof target?.closest === 'function' &&
+          !!target.closest('[contenteditable]:not([contenteditable="false"])'));
+      if (isEditable) return;
       if (event.key === 'Escape') {
         onClose();
         return;
       }
-      const target = event.target as HTMLElement | null;
-      const tag = target?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
-      if ((event.key === 'j' || event.key === 'ArrowDown') && canGoNext) {
+      if (event.key === 'j' && canGoNext) {
         event.preventDefault();
         goNext();
-      } else if ((event.key === 'k' || event.key === 'ArrowUp') && canGoPrevious) {
+      } else if (event.key === 'k' && canGoPrevious) {
         event.preventDefault();
         goPrevious();
       }
@@ -360,16 +396,15 @@ export function SourceViewer({
   const asideClassName = [
     isInline
       ? ''
-      : `
-          fixed z-50 w-full max-w-xl lg:max-w-lg
-          border-l border-line bg-surface shadow-xl
-          ${isOpen ? 'translate-x-0 translate-y-0' : 'translate-x-full translate-y-full'}
-          transition-transform duration-200 ease-out
-          lg:relative lg:translate-x-0 lg:translate-y-0 lg:shadow-none lg:border-0 lg:max-w-none lg:flex-1
-          /* Mobile: bottom sheet */
-          lg:inset-auto inset-x-0 bottom-0 rounded-t-2xl border-t border-l-0
-          lg:inset-y-0 lg:right-0 lg:rounded-none lg:border-l lg:border-t-0
-        `,
+      : [
+          'fixed inset-x-0 bottom-0 z-50',
+          'rounded-t-2xl border-t border-line bg-surface shadow-xl',
+          'transition-transform duration-200 ease-out',
+          isOpen ? 'translate-x-0 translate-y-0' : 'translate-x-full translate-y-full',
+          // Desktop: stay in flow so the panel pushes the chat narrower.
+          'lg:relative lg:inset-auto lg:z-auto lg:w-auto lg:max-w-none lg:flex-1',
+          'lg:translate-x-0 lg:translate-y-0 lg:rounded-none lg:border-0 lg:border-l lg:shadow-none lg:transition-none',
+        ].join(' '),
     'flex min-h-0 flex-col',
     className ?? '',
   ].join(' ');
@@ -377,20 +412,12 @@ export function SourceViewer({
   return (
     <>
       {!isInline ? (
-        <>
-          {/* Overlay for mobile bottom sheet */}
-          <div
-            className="fixed inset-0 z-40 lg:hidden bg-canvas/40"
-            onClick={onClose}
-            aria-hidden="true"
-          />
-          {/* Overlay for desktop side panel (click outside to close) */}
-          <div
-            className="fixed inset-0 z-40 hidden lg:block bg-canvas/40"
-            onClick={onClose}
-            aria-hidden="true"
-          />
-        </>
+        /* Mobile bottom sheet backdrop only; desktop has no overlay. */
+        <div
+          className="fixed inset-0 z-40 lg:hidden bg-canvas/40"
+          onClick={onClose}
+          aria-hidden="true"
+        />
       ) : null}
       <aside
         ref={contentRef}
@@ -413,7 +440,7 @@ export function SourceViewer({
             )}
             {page !== undefined && !Number.isNaN(page) && (
               <span className="inline-flex items-center rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-secondary shrink-0">
-                {messages.actions.page} {page}
+                {messages.actions.page} {page}{pageTotal !== undefined ? ` of ${pageTotal}` : ''}
               </span>
             )}
             {category && (
