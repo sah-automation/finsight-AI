@@ -446,6 +446,44 @@ describe('SourceViewer', () => {
     expect(container.querySelectorAll('div[aria-hidden="true"]')).toHaveLength(2);
   });
 
+  it('scrolls to a highlighted table row when no text mark is rendered', async () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      value: scrollIntoView,
+      configurable: true,
+      writable: true,
+    });
+    const text = 'Description | Amount\nSteel sheets | 45,000.00\nTotal | 70,500.00';
+    const start = text.indexOf('Steel sheets');
+    const payload = {
+      headers: ['Description', 'Amount'],
+      rows: [['Steel sheets', '45,000.00'], ['Total', '70,500.00']],
+    };
+    vi.mocked(fetchSourceViewer).mockResolvedValue({
+      ...MOCK_TABLE_RESPONSE,
+      text,
+      highlight: { start_char: start, end_char: start + 12 },
+      table: { table_id: 'table-1', payload },
+      tables: [{ table_id: 'table-1', payload }],
+    });
+
+    render(
+      <SourceViewer
+        citation={MOCK_CITATION}
+        isOpen={true}
+        onClose={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Steel sheets')).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+    });
+    expect(scrollIntoView.mock.instances[0]).toBe(screen.getByText('Steel sheets').closest('tr'));
+  });
+
   it('supports an inline layout without fixed positioning or overlays', () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
 

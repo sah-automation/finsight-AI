@@ -223,10 +223,10 @@ export function SourceViewer({
     const targetOffset = sourceHighlightStart(highlight);
     if (targetOffset === null) return;
 
-    // Find the mark element and scroll to it
-    const markEl = contentRef.current.querySelector('mark');
-    if (markEl && typeof markEl.scrollIntoView === 'function') {
-      markEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // Find the highlighted mark or table row and scroll to it
+    const targetEl = contentRef.current.querySelector('mark, tr.hl');
+    if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
     scrollDoneRef.current = true;
   }, [state, data?.highlight]);
