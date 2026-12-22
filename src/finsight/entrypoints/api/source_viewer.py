@@ -51,8 +51,7 @@ from ._permissions import (
 )
 from .correlation_identity import extract_identity, extract_access_scope
 from .effective_identity import resolve_effective_role
-from finsight.application.source_viewer import SourceViewerResult
-from finsight.application.source_viewer.source_viewer import _classify_error
+from finsight.application.source_viewer import SourceViewerResult, classify_source_viewer_error
 from .source_viewer_response import (
     SourceViewerBusyResponse,
     SourceViewerNotAvailableResponse,
@@ -681,7 +680,7 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
     except HTTPException:
         raise
     except Exception as exc:
-        raise _error_for_kind(_classify_error(exc))
+        raise _error_for_kind(classify_source_viewer_error(exc))
 
     # Normalize None fields
     if payload.get('table') is None and payload.get('tables'):
@@ -827,7 +826,7 @@ async def http_source(
     except HTTPException as exc:
         return _error_response(exc)
     except Exception as exc:
-        return _error_response(_error_for_kind(_classify_error(exc)))
+        return _error_response(_error_for_kind(classify_source_viewer_error(exc)))
 
 
 async def http_original(
@@ -843,7 +842,7 @@ async def http_original(
     except HTTPException as exc:
         return _error_response(exc)
     except Exception as exc:
-        return _error_response(_error_for_kind(_classify_error(exc)))
+        return _error_response(_error_for_kind(classify_source_viewer_error(exc)))
 
 
 def _source_viewer_context(principal: ApiPrincipal) -> dict[str, Any]:

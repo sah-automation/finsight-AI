@@ -26,6 +26,7 @@ from finsight.application.source_viewer.steps.authorize_step import AuthorizeSte
 from finsight.composition import providers
 from finsight.composition.composition_container import CompositionContainer
 from finsight.core.config import reset_config
+from finsight.core.config.models.documents_config import DocumentsConfig
 from finsight.entrypoints.api import source_viewer
 
 if TYPE_CHECKING:
@@ -91,6 +92,7 @@ class _FetchContentStep:
         context.text = 'The revenue figure is $1.2M.'
         context.content_type = 'text'
         context.needs_review = False
+        context.max_table_rows = DocumentsConfig().source_viewer_max_table_rows
         return StepResult.continue_(context)
 
 
@@ -248,15 +250,24 @@ def test_missing_identity_is_denied(app: FastAPI) -> None:
     [
         (RuntimeError('postgres connection lost'), 503, {'status': 'unavailable'}),
         (OSError('s3 storage unavailable'), 503, {'status': 'unavailable'}),
+        (OSError('disk full'), 503, {'status': 'unavailable'}),
+        (ConnectionError('reset by peer'), 503, {'status': 'unavailable'}),
         (RuntimeError('throttling limit reached'), 429, {'status': 'busy'}),
         (ValueError('tampered locator'), 404, {'status': 'not_available'}),
     ],
-    ids=['db_failure', 'storage_failure', 'busy', 'tampered_locator'],
+    ids=[
+        'db_failure',
+        'storage_failure',
+        'storage_type_only',
+        'connection_type_only',
+        'busy',
+        'tampered_locator',
+    ],
 )
 def test_error_mapping_without_existence_leak(
     exception: Exception, status_code: int, expected: dict[str, str]
 ) -> None:
-    """Infrastructure failures map to 503/429; all other failures stay 404."""
+    """Infrastructure failures map to 503/429; invalid/tampered input stays 404."""
 
     class _FailingStep:
         async def run(self, context: SourceViewerContext) -> StepResult:

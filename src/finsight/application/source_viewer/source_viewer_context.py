@@ -46,7 +46,7 @@ class SourceViewerContext:
     signed_original_link: Any = None
     original_link_expires_at: Any = None
     error_kind: str | None = None
-    max_table_rows: int = 200
+    max_table_rows: int | None = None
     locator_token: Any = None
     locator_payload: Any = None
 

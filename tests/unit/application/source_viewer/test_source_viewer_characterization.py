@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from finsight.application.source_viewer import SourceViewer
+from finsight.core.config.models.documents_config import DocumentsConfig
 from finsight.core.security.citation_locator import mint_citation_locator
 
 SECRET = 'secret-key-1234567890-abcdefghijklmnopqrstuvwxyz'  # pragma: allowlist secret
@@ -203,7 +204,9 @@ def _viewer(
             document_repository=doc_repo, version_retention_days=365
         ),
         fetch_content_step=FetchContentStep(
-            chunk_repository=chunk_repo, table_repository=table_repo
+            chunk_repository=chunk_repo,
+            table_repository=table_repo,
+            max_table_rows=DocumentsConfig().source_viewer_max_table_rows,
         ),
         fetch_original_step=FetchOriginalStep(
             object_storage=storage, document_repository=doc_repo, ttl_seconds=300
@@ -441,7 +444,10 @@ def test_audit_record_captured_success_and_denial() -> None:
             resolve_version_step=ResolveVersionStep(
                 document_repository=_DocRepo({'v1': v1}), version_retention_days=365
             ),
-            fetch_content_step=FetchContentStep(chunk_repository=_ChunkRepo(chunks=chunks)),
+            fetch_content_step=FetchContentStep(
+                chunk_repository=_ChunkRepo(chunks=chunks),
+                max_table_rows=DocumentsConfig().source_viewer_max_table_rows,
+            ),
             fetch_original_step=FetchOriginalStep(
                 object_storage=None, document_repository=_DocRepo({'v1': v1}), ttl_seconds=300
             ),
@@ -471,7 +477,10 @@ def test_result_shape_not_available_and_error() -> None:
             resolve_version_step=ResolveVersionStep(
                 document_repository=doc_repo, version_retention_days=365
             ),
-            fetch_content_step=FetchContentStep(chunk_repository=_ChunkRepo(chunks=[])),
+            fetch_content_step=FetchContentStep(
+                chunk_repository=_ChunkRepo(chunks=[]),
+                max_table_rows=DocumentsConfig().source_viewer_max_table_rows,
+            ),
             fetch_original_step=FetchOriginalStep(
                 object_storage=None, document_repository=doc_repo, ttl_seconds=300
             ),

@@ -42,19 +42,31 @@ _STORAGE_MARKERS = (
     'storage',
     's3',
     'boto',
+    'botocore',
+    'boto3',
+    'clienterror',
     'database',
     'db',
     'postgres',
     'psycopg',
+    'sqlalchemy',
+    'sqlite',
+    'dynamodb',
     'connection',
+    'connectionerror',
     'operationalerror',
     'interfaceerror',
     'timeout',
+    'timeouterror',
+    'oserror',
+    'redis',
+    'pymongo',
+    'motor',
     'i/o',
 )
 
 
-def _classify_error(exc: Exception) -> str:
+def classify_source_viewer_error(exc: Exception) -> str:
     """Classify infrastructure failures without disclosing details to callers."""
     names = f'{type(exc).__name__} {type(exc).__module__}'.lower()
     if any(marker in names for marker in _BUSY_MARKERS):
@@ -130,7 +142,7 @@ class SourceViewer:
                     self._tracing, context.company_id, operation, _run_step
                 )
             except Exception as exc:  # noqa: BLE001, pragma: no cover
-                context.error_kind = _classify_error(exc)
+                context.error_kind = classify_source_viewer_error(exc)
                 result = StepResult.stop_with_error(context, exc)
             if not isinstance(result, StepResult):
                 continue

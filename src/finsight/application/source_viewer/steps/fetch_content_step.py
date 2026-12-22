@@ -37,7 +37,7 @@ class FetchContentStep:
         *,
         chunk_repository: ChunkRepository | None = None,
         table_repository: DocumentTableRepository | None = None,
-        max_table_rows: int = 200,
+        max_table_rows: int | None = None,
     ) -> None:
         self._chunk_repository = chunk_repository
         self._table_repository = table_repository

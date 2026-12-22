@@ -5,18 +5,20 @@ from __future__ import annotations
 import asyncio
 import logging
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import pytest
 
 from finsight.application.source_viewer import SourceViewer
-
-if TYPE_CHECKING:
-    import pytest
+from finsight.application.source_viewer._result import build_source_viewer_result
+from finsight.application.source_viewer.source_viewer_context import SourceViewerContext
 from finsight.application.source_viewer.steps.audit_step import AuditStep
 from finsight.application.source_viewer.steps.authorize_step import AuthorizeStep
 from finsight.application.source_viewer.steps.fetch_content_step import FetchContentStep
 from finsight.application.source_viewer.steps.fetch_original_step import FetchOriginalStep
 from finsight.application.source_viewer.steps.resolve_citation_step import ResolveCitationStep
 from finsight.application.source_viewer.steps.resolve_version_step import ResolveVersionStep
+from finsight.core.config.models.documents_config import DocumentsConfig
 from finsight.core.security.citation_locator import mint_citation_locator
 from finsight.entrypoints.api.source_viewer_response import SourceViewerResponse
 
@@ -114,7 +116,7 @@ def _viewer(
     chunk_text: Any = 'Revenue was 10m',
     chunks: list[dict[str, Any]] | None = None,
     tables: list[dict[str, Any]] | None = None,
-    max_table_rows: int = 200,
+    max_table_rows: int | None = None,
     version: dict[str, Any] | None = None,
     audit: _Audit | None = None,
     policy: Any = None,
@@ -152,7 +154,11 @@ def _viewer(
         fetch_content_step=FetchContentStep(
             chunk_repository=_ChunkRepo(chunks),
             table_repository=_TableRepo(tables),
-            max_table_rows=max_table_rows,
+            max_table_rows=(
+                max_table_rows
+                if max_table_rows is not None
+                else DocumentsConfig().source_viewer_max_table_rows
+            ),
         ),
         fetch_original_step=FetchOriginalStep(object_storage=_Storage(), ttl_seconds=300),
         audit_step=AuditStep(audit_log=audit or _Audit()),
@@ -343,3 +349,44 @@ def test_v1_no_sensitive_fields_in_logs(caplog: pytest.LogCaptureFixture) -> Non
     with caplog.at_level(logging.DEBUG):
         _run(_viewer(chunk_text=secret_marker))
     assert secret_marker not in caplog.text
+
+
+def test_v1_missing_max_table_rows_fails_loudly() -> None:
+    """Config-driven row limit never falls back to a silent hard-coded default."""
+    ctx = SourceViewerContext(text='Revenue was 10m')
+    with pytest.raises(ValueError, match='max_table_rows'):
+        build_source_viewer_result(ctx, 'success', {'document_id': 'd1'})
+
+
+def test_v1_utf16_offsets_with_astral_character() -> None:
+    """Code-point locator offsets map to UTF-16 offsets for non-BMP characters."""
+    raw = 'A😀\r\nB'
+    # Code-point index of 'B' is 5; in normalized UTF-16 text 'B' starts at 4.
+    locator = _locator('co1', 'v1', 'c1', s=5, e=6)
+    d = _run(_viewer(chunk_text=raw), citation_locator=locator)
+    assert SourceViewerResponse.model_validate(d)
+    normalized = d['blocks'][0]['text']
+    assert normalized == 'A😀\nB'
+    assert d['highlight'] == {
+        'highlight_type': 'text',
+        'start_char': 4,
+        'end_char': 5,
+        'table_id': None,
+        'region': None,
+        'row_index': None,
+        'col_index': None,
+    }
+
+
+def test_v1_table_citation_without_cited_row_has_no_highlight() -> None:
+    """Never fabricate row 0 when the locator has no cited row in the window."""
+    table = {
+        'table_id': 't1',
+        'headers': ['Name', 'Value'],
+        'rows': [['First', '1'], ['Second', '2']],
+        'units': 'units',
+    }
+    locator = _locator('co1', 'v1', 'c1', t='table', c='t1')
+    d = _run(_viewer(chunk_text='', tables=[table], max_table_rows=1), citation_locator=locator)
+    assert SourceViewerResponse.model_validate(d)
+    assert d['highlight'] is None

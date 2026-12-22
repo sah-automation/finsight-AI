@@ -54,7 +54,9 @@ def _page_fields(
 
 def _available_result(context: SourceViewerContext, initial: dict[str, Any]) -> SourceViewerResult:
     page_number, page_count = _page_fields(context, initial)
-    max_rows = _as_int(_get_attr(context, 'max_table_rows')) or 200
+    max_rows = _as_int(_get_attr(context, 'max_table_rows'))
+    if max_rows is None:
+        raise ValueError('max_table_rows must be supplied from config')
     blocks, tables, highlight = build_v1_content(
         context, max_rows=max_rows, page_number=page_number, page_count=page_count
     )

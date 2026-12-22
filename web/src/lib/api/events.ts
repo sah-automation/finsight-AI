@@ -431,13 +431,9 @@ export async function streamAskQuestion(
 
 const CITATION_UNAVAILABLE_STATUSES = new Set([403, 404, 410]);
 
-function sourceViewerErrorForStatus(status: number, body: unknown): ApiSourceViewerError | null {
+function sourceViewerErrorForStatus(status: number): ApiSourceViewerError | null {
   if (status === 429) return new ApiSourceViewerError('busy');
   if (status === 503) return new ApiSourceViewerError('unavailable');
-  if (isRecord(body) && body.status === 'busy') return new ApiSourceViewerError('busy');
-  if (isRecord(body) && body.status === 'unavailable') {
-    return new ApiSourceViewerError('unavailable');
-  }
   return null;
 }
 
@@ -475,7 +471,7 @@ export async function fetchSourceViewer(
       if (isRecord(body) && body.status === 'not_available') {
         return { status: 'not_available' };
       }
-      throw sourceViewerErrorForStatus(response.status, body) ?? new ApiUnavailableError();
+      throw sourceViewerErrorForStatus(response.status) ?? new ApiUnavailableError();
     }
 
     return body as SourceViewerResponse;
@@ -507,7 +503,7 @@ export async function fetchSourceViewer(
     if (error && typeof error === 'object' && 'status' in error && error.status === 'not_available') {
       return { status: 'not_available' };
     }
-    throw sourceViewerErrorForStatus(response.status, error) ?? new ApiUnavailableError();
+    throw sourceViewerErrorForStatus(response.status) ?? new ApiUnavailableError();
   }
 
   return data;

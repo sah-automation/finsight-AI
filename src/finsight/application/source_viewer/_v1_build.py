@@ -78,11 +78,9 @@ def _region_indices(
             return None
         row_index = None
     else:
-        row_index = (
-            cited_row - table['row_offset']
-            if cited_row is not None and cited_row >= table['row_offset']
-            else 0
-        )
+        if cited_row is None or cited_row < table['row_offset']:
+            return None
+        row_index = cited_row - table['row_offset']
         if row_index >= len(table['rows']):
             return None
     if col_index is not None and col_index >= len(table['headers']):

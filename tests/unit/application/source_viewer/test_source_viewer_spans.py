@@ -11,6 +11,7 @@ from finsight.adapters.tracing.disabled_tracer import DisabledTracer
 from finsight.application.source_viewer import SourceViewer
 from finsight.application.source_viewer.source_viewer_context import SourceViewerContext
 from finsight.application.source_viewer.step_result import StepResult
+from finsight.core.config.models.documents_config import DocumentsConfig
 from finsight.core.logging.context import bind_request_context, reset_request_context
 
 pytestmark = pytest.mark.unit
@@ -52,6 +53,7 @@ def test_source_viewer_emits_completion_spans_with_duration_and_outcome() -> Non
             company_id=COMPANY,
             document_id='doc1',
             page=1,
+            max_table_rows=DocumentsConfig().source_viewer_max_table_rows,
         )
         result = asyncio.run(viewer.run(ctx))
         assert result.status == 'available'
@@ -98,6 +100,11 @@ def test_source_viewer_failed_step_emits_failure_span() -> None:
 
 def test_source_viewer_without_tracer_still_works() -> None:
     viewer = _build_viewer(tracing=None)
-    ctx = SourceViewerContext(company_id=COMPANY, document_id='doc1', page=1)
+    ctx = SourceViewerContext(
+        company_id=COMPANY,
+        document_id='doc1',
+        page=1,
+        max_table_rows=DocumentsConfig().source_viewer_max_table_rows,
+    )
     result = asyncio.run(viewer.run(ctx))
     assert result.status == 'available'
