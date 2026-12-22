@@ -117,15 +117,19 @@ export function customProperties(
  */
 export function applyResolvedRule(css: string, selector: string): (() => void) | null {
   const rules = parseRules(css);
-  const rule = rules.find((item) => item.selector === selector);
-  if (!rule) return null;
+  const match = rules
+    .flatMap((rule) =>
+      rule.selector.split(',').map((part) => ({ selector: part.trim(), declarations: rule.declarations })),
+    )
+    .find((item) => item.selector === selector);
+  if (!match) return null;
   const tokens = customProperties(rules, (item) => item.includes(':root'));
-  const declarationTexts = rule.declarations.map(({ property, value }) => {
-    const resolved = value.replace(/var\((--[\w-]+)\)/g, (match, name: string) => tokens.get(name) ?? match);
+  const declarationTexts = match.declarations.map(({ property, value }) => {
+    const resolved = value.replace(/var\((--[\w-]+)\)/g, (replaceMatch, name: string) => tokens.get(name) ?? replaceMatch);
     return `${property}: ${resolved}`;
   });
   const style = document.createElement('style');
-  style.textContent = `${rule.selector} { ${declarationTexts.join('; ')} }`;
+  style.textContent = `${match.selector} { ${declarationTexts.join('; ')} }`;
   document.head.appendChild(style);
   return () => style.remove();
 }

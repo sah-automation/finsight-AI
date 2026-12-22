@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { parseSourceText, type SourceTextOffsetRange } from '@/components/ui/source-text-blocks';
 import {
+  isNumericSourceCell,
   removeTableLines,
   resolveSourceTable,
   sourceProseSegments,
@@ -147,6 +148,9 @@ export function formatSourceTable(
     return <pre className="text-xs text-secondary whitespace-pre-wrap">{table.text ?? ''}</pre>;
   }
 
+  // One-cell note/summary rows span the whole table; without headers, use the widest row.
+  const fullSpan = headers.length || Math.max(1, ...rows.map((row) => row.length));
+
   return (
     <div className="fig">
       <table className="min-w-full border-collapse text-sm">
@@ -155,7 +159,7 @@ export function formatSourceTable(
             <tr>
               {headers.map((header, i) => (
                 <th key={i} scope="col" className="h-[40px] px-3 text-left text-[12px] font-medium bg-subtle border-b border-line whitespace-nowrap">
-                  {String(header)}
+                  {header}
                 </th>
               ))}
             </tr>
@@ -164,11 +168,18 @@ export function formatSourceTable(
         <tbody>
           {rows.map((row, rowIndex) => (
             <tr key={rowIndex} className={rowIndex === highlightedRow ? 'hl' : undefined}>
-              {row.map((cell, cellIndex) => (
-                <td key={cellIndex} className="h-[40px] px-3 text-left border-b border-line whitespace-nowrap text-primary">
-                  {cell}
-                </td>
-              ))}
+              {row.map((cell, cellIndex) => {
+                const numeric = isNumericSourceCell(cell);
+                return (
+                  <td
+                    key={cellIndex}
+                    colSpan={row.length === 1 ? fullSpan : undefined}
+                    className={`h-[40px] px-3 border-b border-line whitespace-nowrap text-primary ${numeric ? 'num text-right' : 'text-left'}`}
+                  >
+                    {cell}
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>
@@ -205,6 +216,9 @@ function looksLikeSourceHeading(text: string): boolean {
   if (!value || value.length > 90) return false;
   if (/[.!?;:]$/.test(value)) return false;
   if (value.includes('\t') || value.includes('|')) return false;
+  // Avoid turning data-like numeric lines into headings (same guard as source-text-blocks.ts).
+  if (/^[−-]?\d[\d,./-]*$/.test(value)) return false;
+  if (/^[$€£−-]?\d/.test(value)) return false;
   const words = value.split(/\s+/).filter(Boolean);
   if (words.length === 0 || words.length > 10) return false;
   // common document labels/headings
@@ -233,7 +247,11 @@ function renderProseText(
     );
   }
   if (looksLikeSourceHeading(trimmed)) {
-    return <h3 key={key} className="text-[14px] leading-5 font-semibold text-primary">{trimmed}</h3>;
+    return (
+      <h3 key={key} className="text-[14px] leading-5 font-semibold text-primary">
+        {highlightSourceText(text, highlight, offset)}
+      </h3>
+    );
   }
   return (
     <p key={key} className="text-[14px] leading-6 text-secondary whitespace-pre-wrap">
@@ -270,7 +288,11 @@ function renderFlatTextBlocks(
     <div className="space-y-4">
       {blocks.map((block, index) => {
         if (block.type === 'heading') {
-          return <h3 key={index} className="text-[14px] leading-5 font-semibold text-primary">{block.text}</h3>;
+          return (
+            <h3 key={index} className="text-[14px] leading-5 font-semibold text-primary">
+              {highlightSourceText(block.text, highlight, block.start)}
+            </h3>
+          );
         }
         if (block.type === 'paragraph') {
           const trimmed = block.text.trim();
