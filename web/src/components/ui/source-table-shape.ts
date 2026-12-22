@@ -25,17 +25,29 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
+/** Nullish API cells render empty rather than as literal "null"/"undefined". */
+function asCell(value: unknown): string {
+  return value === null || value === undefined ? '' : String(value);
+}
+
 function asStrings(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  return value.map((cell) => String(cell));
+  return value.map(asCell);
 }
 
 function asRows(value: unknown): string[][] {
   if (!Array.isArray(value)) return [];
   return value.map((row) => {
     if (Array.isArray(row)) return asStrings(row);
-    return Object.values(asRecord(row) ?? {}).map((cell) => String(cell));
+    return Object.values(asRecord(row) ?? {}).map(asCell);
   });
+}
+
+const NUMERIC_CELL = /^(?:[+$€£−-]?\d[\d,]*(?:\.\d+)?%?|\(\s*[+$€£−-]?\d[\d,]*(?:\.\d+)?%?\s*\))$/;
+
+/** Detect numeric-looking display values for tabular alignment only; values are never changed. */
+export function isNumericSourceCell(value: string): boolean {
+  return NUMERIC_CELL.test(value.trim());
 }
 
 function shapeFrom(value: unknown): SourceTableShape {
@@ -63,18 +75,16 @@ function tableRowMarkers(table: SourceViewerTable): Set<string> {
   const markers = new Set<string>();
   const { headers, rows } = resolveSourceTable(table);
   const addRow = (cells: string[]) => {
-    const present = cells.map((c) => String(c).trim()).filter(Boolean);
+    const trimmed = cells.map((c) => asCell(c).trim());
+    const present = trimmed.filter(Boolean);
     if (present.length === 0) return;
-    markers.add(normalizeLine(present.join(' ')));
-    markers.add(normalizeLine(present.join('\t')));
-    markers.add(normalizeLine(present.join(' | ')));
-    markers.add(normalizeLine(present.join(',')));
-    markers.add(normalizeLine(present.join(';')));
-    markers.add(normalizeLine(cells.map((c) => String(c).trim()).join(' ')));
-    markers.add(normalizeLine(cells.map((c) => String(c).trim()).join('\t')));
-    markers.add(normalizeLine(cells.map((c) => String(c).trim()).join(' | ')));
-    markers.add(normalizeLine(cells.map((c) => String(c).trim()).join(',')));
-    markers.add(normalizeLine(cells.map((c) => String(c).trim()).join(';')));
+    for (const parts of [present, trimmed]) {
+      markers.add(normalizeLine(parts.join(' ')));
+      markers.add(normalizeLine(parts.join('\t')));
+      markers.add(normalizeLine(parts.join(' | ')));
+      markers.add(normalizeLine(parts.join(',')));
+      markers.add(normalizeLine(parts.join(';')));
+    }
   };
   if (headers.length > 0) addRow(headers);
   for (const row of rows) addRow(row);
@@ -85,7 +95,7 @@ function tableCellMarkers(table: SourceViewerTable): Set<string> {
   const markers = new Set<string>();
   const { headers, rows } = resolveSourceTable(table);
   for (const cell of [...headers, ...rows.flat()]) {
-    const value = normalizeLine(String(cell));
+    const value = normalizeLine(asCell(cell));
     if (value) markers.add(value);
   }
   return markers;
