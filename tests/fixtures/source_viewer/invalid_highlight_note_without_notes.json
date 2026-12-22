@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "status": "available",
+  "document_id": "d-invoice",
+  "document_title": "Invoice 42",
+  "document_version": "v-invoice",
+  "version_number": 3,
+  "page_number": null,
+  "page_count": null,
+  "sheet_name": null,
+  "category": "invoice",
+  "period": "2025-11",
+  "document_status": "final",
+  "needs_review": false,
+  "newer_version_available": false,
+  "newer_version_id": null,
+  "original_available": true,
+  "citation_locator": null,
+  "blocks": [
+    {
+      "block_type": "paragraph",
+      "text": "Invoice total due.",
+      "start_char": 0,
+      "end_char": 18
+    }
+  ],
+  "tables": [
+    {
+      "table_id": "invoice",
+      "headers": [
+        "Item",
+        "Qty",
+        "Unit price",
+        "Amount"
+      ],
+      "rows": [
+        [
+          "Consulting",
+          "10",
+          "100.00",
+          "1000.00"
+        ],
+        [
+          "Discount",
+          "1",
+          "-12.50",
+          "-12.50"
+        ]
+      ],
+      "column_types": [
+        "text",
+        "number",
+        "currency",
+        "currency"
+      ],
+      "notes": [],
+      "units": "hours",
+      "currency": "USD",
+      "needs_review": false,
+      "needs_review_reason": null,
+      "row_offset": 0,
+      "total_rows": 2,
+      "rows_truncated": false,
+      "page_number": null,
+      "page_count": null,
+      "sheet_name": null
+    }
+  ],
+  "highlight": {
+    "highlight_type": "table",
+    "start_char": null,
+    "end_char": null,
+    "table_id": "invoice",
+    "region": "note",
+    "row_index": null,
+    "col_index": null
+  }
+}

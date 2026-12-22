@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "status": "available",
+  "document_id": "d-ratios",
+  "document_title": "Key ratios",
+  "document_version": "v-ratios",
+  "version_number": 2,
+  "page_number": null,
+  "page_count": null,
+  "sheet_name": null,
+  "category": "financial_statement",
+  "period": "2025",
+  "document_status": "final",
+  "needs_review": false,
+  "newer_version_available": false,
+  "newer_version_id": null,
+  "original_available": true,
+  "citation_locator": null,
+  "blocks": [
+    {
+      "block_type": "paragraph",
+      "text": "Key ratios for FY2025.",
+      "start_char": 0,
+      "end_char": 22
+    },
+    {
+      "block_type": "table",
+      "table_id": "ratios",
+      "start_char": null,
+      "end_char": null
+    }
+  ],
+  "tables": [
+    {
+      "table_id": "ratios",
+      "headers": [
+        "Metric",
+        "FY2025"
+      ],
+      "rows": [
+        [
+          "Gross margin",
+          "42.5%"
+        ],
+        [
+          "Operating margin",
+          "0.0384615384615385%"
+        ]
+      ],
+      "column_types": [
+        "text",
+        "percent"
+      ],
+      "notes": [],
+      "units": null,
+      "currency": null,
+      "needs_review": false,
+      "needs_review_reason": null,
+      "row_offset": 0,
+      "total_rows": 2,
+      "rows_truncated": false,
+      "page_number": null,
+      "page_count": null,
+      "sheet_name": null
+    }
+  ],
+  "highlight": {
+    "highlight_type": "table",
+    "start_char": null,
+    "end_char": null,
+    "table_id": "ratios",
+    "region": "header",
+    "row_index": null,
+    "col_index": 1
+  }
+}

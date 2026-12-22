@@ -346,6 +346,8 @@ documents:
   version_retention_days: 365
   deleted_retention_days: 30
   source_original_link_ttl_seconds: 300
+  # Owner: backend/source-viewer. Validation: 1..2000. Rollback: raise to 2000 to disable truncation.
+  source_viewer_max_table_rows: 200
   source_viewer_signing_key: "${SOURCE_VIEWER_SIGNING_KEY}"
 retrieval:
   hybrid_search_enabled: true

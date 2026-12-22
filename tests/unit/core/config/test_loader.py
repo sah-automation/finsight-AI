@@ -584,4 +584,5 @@ def test_loader_logs_all_active_switch_values(
     assert 'parallel_steps' in logged
     assert 'question_flow.structured_blocks_enabled' in logged
     assert 'models.prompt_cache_enabled' in logged
+    assert logged['documents.source_viewer_max_table_rows'] == 200
     assert 'source_viewer_signing_key' not in repr(logged)

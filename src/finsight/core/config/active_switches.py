@@ -50,6 +50,7 @@ _SWITCH_FIELDS: dict[str, tuple[str, ...]] = {
         'duplicate_check',
         'version_retention_days',
         'deleted_retention_days',
+        'source_viewer_max_table_rows',
     ),
     'ingestion': (
         'virus_scan_enabled',
