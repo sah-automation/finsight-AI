@@ -30,6 +30,8 @@ class SourceViewerResult:
     outcome: str = 'success'
     result: str = 'available'
     original_link: Any = None
+    original_link_expires_at: Any = None
+    error_kind: str | None = None
     trace_id: Any = None
     company_id: Any = None
     user_id: Any = None

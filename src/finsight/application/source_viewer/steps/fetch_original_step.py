@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from finsight.application.source_viewer._step_helpers import (
@@ -134,6 +135,8 @@ class FetchOriginalStep:
             return StepResult.stop_with_not_available(context)
 
         context.signed_original_link = signed
+        expires = datetime.now(UTC) + timedelta(seconds=ttl_int)
+        context.original_link_expires_at = expires.isoformat().replace('+00:00', 'Z')
         return StepResult.continue_(context)
 
     async def run(self, context: SourceViewerContext) -> StepResult:

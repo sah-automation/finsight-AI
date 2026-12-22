@@ -31,4 +31,9 @@ def resolve_source_viewer_settings(config: Any) -> tuple[int, int]:
     return retention_days, original_link_ttl
 
 
-__all__ = ['resolve_source_viewer_settings']
+def resolve_source_viewer_max_table_rows(config: Any) -> int:
+    """Return the configured maximum table row window (fail loudly if missing)."""
+    return int(_get_field(_docs_config(config), 'source_viewer_max_table_rows'))
+
+
+__all__ = ['resolve_source_viewer_max_table_rows', 'resolve_source_viewer_settings']

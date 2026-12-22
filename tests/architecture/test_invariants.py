@@ -425,11 +425,6 @@ OVERSIZED_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
 # Private helpers currently above the 60-line ratchet. Entries are removed as
 # the ratchet shrinks toward the 30-line target tracked in #185.
 OVERSIZED_PRIVATE_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
-    'application/source_viewer/_result.py::_available_result': {
-        'reason': 'Temporary: v1 source-viewer result mapping expanded for PR A contract fields; needs seam split.',
-        'owner': 'application',
-        'removal_condition': 'Extract block/highlight/table mapping helpers in PR A follow-up.',
-    },
     'adapters/audit/postgres_audit_log.py::_append_impl': {
         'reason': 'Private helper exceeds the 60-line ratchet; pending refactor.',
         'owner': 'adapters',

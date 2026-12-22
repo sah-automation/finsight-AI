@@ -227,7 +227,7 @@ class SourceViewerNotAvailableResponse(BaseModel):
 
     model_config = _FORBIDDEN
 
-    status: Literal['not_available']
+    status: Literal['not_available'] = 'not_available'
 
 
 class SourceViewerServiceUnavailableResponse(BaseModel):
@@ -235,7 +235,7 @@ class SourceViewerServiceUnavailableResponse(BaseModel):
 
     model_config = _FORBIDDEN
 
-    status: Literal['unavailable']
+    status: Literal['unavailable'] = 'unavailable'
 
 
 class SourceViewerBusyResponse(BaseModel):
@@ -243,7 +243,7 @@ class SourceViewerBusyResponse(BaseModel):
 
     model_config = _FORBIDDEN
 
-    status: Literal['busy']
+    status: Literal['busy'] = 'busy'
 
 
 class SourceViewerOriginalResponse(BaseModel):

@@ -52,6 +52,14 @@ from ._permissions import (
 from .correlation_identity import extract_identity, extract_access_scope
 from .effective_identity import resolve_effective_role
 from finsight.application.source_viewer import SourceViewerResult
+from finsight.application.source_viewer.source_viewer import _classify_error
+from .source_viewer_response import (
+    SourceViewerBusyResponse,
+    SourceViewerNotAvailableResponse,
+    SourceViewerOriginalResponse,
+    SourceViewerResponse,
+    SourceViewerServiceUnavailableResponse,
+)
 
 from .api_principal import ApiPrincipal
 from finsight.core.errors import AuthorizationError, ValidationError
@@ -546,6 +554,34 @@ from typing import Any
 from finsight.application.source_viewer import SourceViewerResult
 
 
+class _ServiceUnavailableError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(status_code=503, detail='Temporarily unavailable.')
+
+
+class _BusyError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(status_code=429, detail="We're busy right now.")
+
+
+def _error_for_kind(kind: str | None) -> HTTPException:
+    if kind == 'busy':
+        return _BusyError()
+    if kind == 'unavailable':
+        return _ServiceUnavailableError()
+    return _NotFoundError()
+
+
+def _error_response(exc: HTTPException) -> JSONResponse:
+    if exc.status_code == 503:
+        return JSONResponse(
+            status_code=503, content=SourceViewerServiceUnavailableResponse().model_dump()
+        )
+    if exc.status_code == 429:
+        return JSONResponse(status_code=429, content=SourceViewerBusyResponse().model_dump())
+    return JSONResponse(status_code=404, content=SourceViewerNotAvailableResponse().model_dump())
+
+
 def _available_status(status: str | None) -> bool:
     text = str(status or '').strip().lower()
     return text in {'available', 'success', 'ok'}
@@ -598,7 +634,7 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
         result_dict = _result_to_dict(outcome) if outcome is not None else {}
 
         if not _available_status(status):
-            raise _NotFoundError()
+            raise _error_for_kind(getattr(outcome, 'error_kind', None))
 
         if original:
             link = _get(
@@ -616,12 +652,16 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
             if link is None and isinstance(outcome, SourceViewerResult):
                 link = outcome.original_link
             if link is None:
-                raise _NotFoundError()
+                raise _error_for_kind(getattr(outcome, 'error_kind', None))
             payload = {
                 'status': 'available',
                 'original_link': link,
                 'original_available': True,
+                'expires_at': getattr(outcome, 'original_link_expires_at', None),
             }
+            if payload['expires_at'] is None:
+                payload.pop('expires_at')
+            payload = SourceViewerOriginalResponse.model_validate(payload).model_dump(by_alias=True)
         else:
             payload = _result_to_dict(outcome)
             for key in (
@@ -637,19 +677,18 @@ async def _handle(*args: Any, **kwargs: Any) -> Any:
             ):
                 payload.pop(key, None)
             payload['status'] = payload.get('status') or (status or 'available')
-    except Exception:
-        raise _NotFoundError()
+            payload = SourceViewerResponse.model_validate(payload).model_dump(by_alias=True)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _error_for_kind(_classify_error(exc))
 
     # Normalize None fields
     if payload.get('table') is None and payload.get('tables'):
         # keep first if available? Use case already decides; leave as is.
         pass
 
-    response = _Response()
-    response.update(payload)
-    response.status_code = 200
-    response['_status_code'] = 200
-    return response
+    return payload
 
 
 def _raise_not_available() -> None:
@@ -786,11 +825,9 @@ async def http_source(
             **kwargs,
         )
     except HTTPException as exc:
-        if exc.status_code == 404:
-            return JSONResponse(status_code=404, content={'status': 'not_available'})
-        raise
-    except Exception:
-        return JSONResponse(status_code=404, content={'status': 'not_available'})
+        return _error_response(exc)
+    except Exception as exc:
+        return _error_response(_error_for_kind(_classify_error(exc)))
 
 
 async def http_original(
@@ -804,11 +841,9 @@ async def http_original(
             **kwargs,
         )
     except HTTPException as exc:
-        if exc.status_code == 404:
-            return JSONResponse(status_code=404, content={'status': 'not_available'})
-        raise
-    except Exception:
-        return JSONResponse(status_code=404, content={'status': 'not_available'})
+        return _error_response(exc)
+    except Exception as exc:
+        return _error_response(_error_for_kind(_classify_error(exc)))
 
 
 def _source_viewer_context(principal: ApiPrincipal) -> dict[str, Any]:
@@ -833,6 +868,12 @@ def _source_viewer_context(principal: ApiPrincipal) -> dict[str, Any]:
 @router.get(
     '/{document_id}/citations/{citation_id}/source',
     operation_id='get_source_viewer',
+    response_model=SourceViewerResponse,
+    responses={
+        404: {'model': SourceViewerNotAvailableResponse},
+        429: {'model': SourceViewerBusyResponse},
+        503: {'model': SourceViewerServiceUnavailableResponse},
+    },
 )
 async def get_source_viewer(
     document_id: str,
@@ -859,6 +900,12 @@ async def get_source_viewer(
 @router.get(
     '/{document_id}/citations/{citation_id}/source/original',
     operation_id='get_source_viewer_original',
+    response_model=SourceViewerOriginalResponse,
+    responses={
+        404: {'model': SourceViewerNotAvailableResponse},
+        429: {'model': SourceViewerBusyResponse},
+        503: {'model': SourceViewerServiceUnavailableResponse},
+    },
 )
 async def get_source_viewer_original(
     document_id: str,

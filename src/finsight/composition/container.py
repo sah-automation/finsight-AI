@@ -1092,9 +1092,13 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             ResolveVersionStep,
         )
 
-        from .source_viewer import resolve_source_viewer_settings
+        from .source_viewer import (
+            resolve_source_viewer_max_table_rows,
+            resolve_source_viewer_settings,
+        )
 
         retention_days, original_link_ttl = resolve_source_viewer_settings(config)
+        max_table_rows = resolve_source_viewer_max_table_rows(config)
 
         source_viewer_use_case = SourceViewer(
             authorize_step=AuthorizeStep(permission_policy=config.permissions),
@@ -1106,6 +1110,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             fetch_content_step=FetchContentStep(
                 chunk_repository=chunk_repository,
                 table_repository=document_table_repository,
+                max_table_rows=max_table_rows,
             ),
             fetch_original_step=FetchOriginalStep(
                 object_storage=object_storage,

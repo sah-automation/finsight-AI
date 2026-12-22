@@ -44,6 +44,9 @@ class SourceViewerContext:
     newer_id: Any = None
     original_available: Any = None
     signed_original_link: Any = None
+    original_link_expires_at: Any = None
+    error_kind: str | None = None
+    max_table_rows: int = 200
     locator_token: Any = None
     locator_payload: Any = None
 

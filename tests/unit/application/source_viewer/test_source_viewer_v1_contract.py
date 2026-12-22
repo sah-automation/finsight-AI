@@ -1,9 +1,16 @@
+"""Unit tests for the source-viewer v1 application contract."""
+
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+import logging
+from decimal import Decimal
+from typing import TYPE_CHECKING, Any
 
 from finsight.application.source_viewer import SourceViewer
+
+if TYPE_CHECKING:
+    import pytest
 from finsight.application.source_viewer.steps.audit_step import AuditStep
 from finsight.application.source_viewer.steps.authorize_step import AuthorizeStep
 from finsight.application.source_viewer.steps.fetch_content_step import FetchContentStep
@@ -11,6 +18,7 @@ from finsight.application.source_viewer.steps.fetch_original_step import FetchOr
 from finsight.application.source_viewer.steps.resolve_citation_step import ResolveCitationStep
 from finsight.application.source_viewer.steps.resolve_version_step import ResolveVersionStep
 from finsight.core.security.citation_locator import mint_citation_locator
+from finsight.entrypoints.api.source_viewer_response import SourceViewerResponse
 
 SECRET = 'secret-key-1234567890-abcdefghijklmnopqrstuvwxyz'  # pragma: allowlist secret
 
@@ -33,7 +41,12 @@ class _DocRepo:
         return next((v for v in self.versions.values() if v.get('state') == 'committed'), None)
 
     async def get_document(self, company_id: Any, document_id: Any) -> Any:
-        return {'title': 'Doc', 'document_id': document_id, 'category': 'finance'}
+        return {
+            'title': 'Doc',
+            'document_id': document_id,
+            'category': 'finance',
+            'status': 'final',
+        }
 
 
 class _ChunkRepo:
@@ -52,6 +65,9 @@ class _ChunkRepo:
 
 
 class _TableRepo:
+    def __init__(self, tables: list[dict[str, Any]] | None = None) -> None:
+        self._tables = tables or []
+
     async def list_document_tables(
         self,
         company_id: Any,
@@ -59,10 +75,12 @@ class _TableRepo:
         document_id: Any = None,
         page_number: Any = None,
     ) -> list[Any]:
-        return []
+        return [dict(t) for t in self._tables]
 
     async def get_document_table(self, company_id: Any, table_id: Any) -> Any:
-        return None
+        return next(
+            (dict(t) for t in self._tables if str(t.get('table_id')) == str(table_id)), None
+        )
 
 
 class _Storage:
@@ -73,66 +91,88 @@ class _Storage:
 
 
 class _Audit:
+    def __init__(self) -> None:
+        self.records: list[dict[str, Any]] = []
+
     async def record(self, **kwargs: Any) -> None:
-        return None
+        self.records.append(kwargs)
 
 
-def _locator(company_id: str, version_id: str, chunk_id: str) -> str:
+def _locator(company_id: str, version_id: str, chunk_id: str, **claims: Any) -> str:
     return mint_citation_locator(
         secret=SECRET,
         company_id=company_id,
         document_version_id=version_id,
         chunk_id=chunk_id,
         page_number=1,
+        **claims,
     )
 
 
-def _viewer(chunk_text: str = 'Revenue was 10m') -> SourceViewer:
+def _viewer(
+    *,
+    chunk_text: Any = 'Revenue was 10m',
+    chunks: list[dict[str, Any]] | None = None,
+    tables: list[dict[str, Any]] | None = None,
+    max_table_rows: int = 200,
+    version: dict[str, Any] | None = None,
+    audit: _Audit | None = None,
+    policy: Any = None,
+) -> SourceViewer:
     versions = {
-        'v1': {
+        'v1': version
+        or {
             'version_id': 'v1',
             'document_id': 'd1',
             'state': 'committed',
             'version': 3,
+            'page_count': 2,
             'raw_object_key': 'raw/d1/v1.pdf',
         }
     }
-    chunk = {
-        'chunk_id': 'c1',
-        'version_id': 'v1',
-        'page_number': 1,
-        'text': chunk_text,
-        'is_active': True,
-        'needs_review': False,
-    }
-    policy = {'viewer': {'finance': ['view']}}
+    if chunks is None:
+        chunks = [
+            {
+                'chunk_id': 'c1',
+                'version_id': 'v1',
+                'page_number': 1,
+                'text': chunk_text,
+                'is_active': True,
+                'needs_review': False,
+            }
+        ]
     return SourceViewer(
-        authorize_step=AuthorizeStep(permission_policy=policy),
+        authorize_step=AuthorizeStep(
+            permission_policy=policy if policy is not None else {'viewer': {'finance': ['view']}}
+        ),
         resolve_citation_step=ResolveCitationStep(signing_key=SECRET),
         resolve_version_step=ResolveVersionStep(
             document_repository=_DocRepo(versions), version_retention_days=365
         ),
         fetch_content_step=FetchContentStep(
-            chunk_repository=_ChunkRepo([chunk]), table_repository=_TableRepo()
+            chunk_repository=_ChunkRepo(chunks),
+            table_repository=_TableRepo(tables),
+            max_table_rows=max_table_rows,
         ),
         fetch_original_step=FetchOriginalStep(object_storage=_Storage(), ttl_seconds=300),
-        audit_step=AuditStep(audit_log=_Audit()),
+        audit_step=AuditStep(audit_log=audit or _Audit()),
     )
+
+
+def _run(viewer: SourceViewer, **overrides: Any) -> dict[str, Any]:
+    request: dict[str, Any] = {
+        'company_id': 'co1',
+        'role': 'viewer',
+        'access_scope': ['finance'],
+        'document_id': 'd1',
+        'citation_locator': _locator('co1', 'v1', 'c1'),
+    }
+    request.update(overrides)
+    return asyncio.run(viewer.run(request)).to_dict()
 
 
 def test_v1_old_doc_returns_single_paragraph_block_no_legacy_fields() -> None:
-    out = asyncio.run(
-        _viewer().run(
-            {
-                'company_id': 'co1',
-                'role': 'viewer',
-                'access_scope': ['finance'],
-                'document_id': 'd1',
-                'citation_locator': _locator('co1', 'v1', 'c1'),
-            }
-        )
-    )
-    d = out.to_dict()
+    d = _run(_viewer())
     assert d['schema_version'] == 1
     assert d['status'] == 'available'
     assert d['blocks'] == [
@@ -140,9 +180,166 @@ def test_v1_old_doc_returns_single_paragraph_block_no_legacy_fields() -> None:
     ]
     assert d['tables'] == []
     assert d['page_number'] == 1
-    assert d['page_count'] is None
+    assert d['page_count'] == 2
     assert d['sheet_name'] is None
-    for legacy in ('table', 'content_type', 'text'):
+    assert d['version_number'] == 3
+    assert d['document_status'] == 'final'
+    assert SourceViewerResponse.model_validate(d)
+    for legacy in ('table', 'content_type', 'text', 'html', 'outcome', 'result'):
         assert legacy not in d
-    for sensitive in ('company_id', 'user_id', 'role', 'trace_id'):
+    for sensitive in ('company_id', 'user_id', 'role', 'trace_id', 'original_link'):
         assert sensitive not in d
+
+
+def test_v1_old_doc_empty_and_long_text() -> None:
+    empty = _run(_viewer(chunk_text=''))
+    assert SourceViewerResponse.model_validate(empty)
+    assert empty['blocks'] == [
+        {'block_type': 'paragraph', 'text': '', 'start_char': 0, 'end_char': 0}
+    ]
+    assert empty['tables'] == []
+
+    long_text = '₹' * 500
+    long_result = _run(_viewer(chunk_text=long_text))
+    assert SourceViewerResponse.model_validate(long_result)
+    assert long_result['blocks'][0]['end_char'] == 500
+
+
+def test_v1_utf16_offsets_with_unicode_and_crlf_remap() -> None:
+    raw = 'Café\r\n₹100 + €20 + e\u0301\r\nEnd'
+    # Raw code point index of '₹' is 6; normalized text has '\n' at index 5.
+    locator = _locator('co1', 'v1', 'c1', s=6, e=11)
+    d = _run(_viewer(chunk_text=raw), citation_locator=locator)
+    assert SourceViewerResponse.model_validate(d)
+    normalized = d['blocks'][0]['text']
+    assert '\r' not in normalized
+    assert normalized.startswith('Café\n₹100')
+    assert normalized[5:10] == '₹100 '
+    assert d['highlight'] == {
+        'highlight_type': 'text',
+        'start_char': 5,
+        'end_char': 10,
+        'table_id': None,
+        'region': None,
+        'row_index': None,
+        'col_index': None,
+    }
+
+
+def test_v1_table_with_decimal_notes_units_and_highlight() -> None:
+    table = {
+        'table_id': 'invoice-1',
+        'headers': ['Item', 'Amount', 'Rate'],
+        'rows': [
+            ['Base', Decimal('1000.00'), '0.0384615384615385%'],
+            ['Discount', Decimal('-12.50'), '-5%'],
+        ],
+        'column_types': ['text', 'currency', 'percent'],
+        'notes': ['Tax excluded.'],
+        'units': None,
+        'currency': 'USD',
+        'sheet_name': 'Invoice',
+        'page': 1,
+    }
+    d = _run(_viewer(tables=[table]))
+    assert SourceViewerResponse.model_validate(d)
+    t = d['tables'][0]
+    assert t['table_id'] == 'invoice-1'
+    assert t['rows'][0][1] == '1000.00'
+    assert t['rows'][1][1] == '-12.50'
+    assert t['column_types'] == ['text', 'currency', 'percent']
+    assert t['notes'] == ['Tax excluded.']
+    assert t['rows_truncated'] is False
+    assert t['total_rows'] == 2
+    assert t['needs_review'] is False
+    assert d['blocks'][-1]['block_type'] == 'table'
+    assert d['blocks'][-1]['table_id'] == 'invoice-1'
+
+
+def test_v1_percent_only_null_units_and_currency_ok() -> None:
+    table = {
+        'table_id': 'ratios',
+        'headers': ['Metric', 'FY2025'],
+        'rows': [['Margin', '42.5%']],
+        'column_types': ['text', 'percent'],
+    }
+    d = _run(_viewer(tables=[table]))
+    t = d['tables'][0]
+    assert t['units'] is None
+    assert t['currency'] is None
+    assert t['needs_review'] is False
+    assert t['needs_review_reason'] is None
+
+
+def test_v1_missing_units_and_currency_flags_review() -> None:
+    table = {
+        'table_id': 'm',
+        'headers': ['Metric', 'Value'],
+        'rows': [['Headcount', '120']],
+    }
+    d = _run(_viewer(tables=[table]))
+    t = d['tables'][0]
+    assert t['column_types'] == ['text', 'number']
+    assert t['needs_review'] is True
+    assert t['needs_review_reason'] == 'units_missing'
+
+    table2 = {
+        'table_id': 'm2',
+        'headers': ['Item', 'Price'],
+        'rows': [['Widget', '$10']],
+        'units': 'units',
+    }
+    d2 = _run(_viewer(tables=[table2]))
+    assert d2['tables'][0]['column_types'] == ['text', 'currency']
+    assert d2['tables'][0]['needs_review'] is True
+    assert d2['tables'][0]['needs_review_reason'] == 'currency_missing'
+
+
+def test_v1_window_truncated_and_not_truncated_from_config() -> None:
+    rows = [[f'Row {i}', str(i)] for i in range(5)]
+    table = {'table_id': 'big', 'headers': ['Name', 'Value'], 'rows': rows, 'units': 'units'}
+    d = _run(_viewer(tables=[table], max_table_rows=2))
+    t = d['tables'][0]
+    assert SourceViewerResponse.model_validate(d)
+    assert t['row_offset'] == 0
+    assert len(t['rows']) == 2
+    assert t['total_rows'] == 5
+    assert t['rows_truncated'] is True
+
+    d2 = _run(_viewer(tables=[table], max_table_rows=10))
+    t2 = d2['tables'][0]
+    assert len(t2['rows']) == 5
+    assert t2['rows_truncated'] is False
+
+
+def test_v1_cited_row_is_inside_window_and_relative() -> None:
+    rows = [[f'Row {i}', str(i)] for i in range(10)]
+    table = {'table_id': 'big', 'headers': ['Name', 'Value'], 'rows': rows, 'units': 'units'}
+    locator = _locator('co1', 'v1', 'c1', t='table', c='big', s=7, e=1)
+    d = _run(_viewer(tables=[table], max_table_rows=3), citation_locator=locator)
+    assert SourceViewerResponse.model_validate(d)
+    t = d['tables'][0]
+    assert d['highlight']['highlight_type'] == 'table'
+    assert t['row_offset'] + d['highlight']['row_index'] == 7
+    assert t['rows'][d['highlight']['row_index']][0] == 'Row 7'
+    assert t['rows_truncated'] is True
+
+
+def test_v1_excel_sheet_names_deduped_and_unique_table_ids() -> None:
+    tables = [
+        {'table_id': 'Budget', 'sheet_name': 'Budget', 'headers': ['A'], 'rows': [['1']]},
+        {'table_id': 'Budget', 'sheet_name': 'Budget', 'headers': ['A'], 'rows': [['2']]},
+    ]
+    d = _run(_viewer(tables=tables))
+    assert SourceViewerResponse.model_validate(d)
+    ids = [t['table_id'] for t in d['tables']]
+    assert len(ids) == len(set(ids)) == 2
+    refs = [b['table_id'] for b in d['blocks'] if b['block_type'] == 'table']
+    assert refs == ids
+
+
+def test_v1_no_sensitive_fields_in_logs(caplog: pytest.LogCaptureFixture) -> None:
+    secret_marker = 'SENSITIVE-CITATION-CONTENT-XYZ'  # pragma: allowlist secret
+    with caplog.at_level(logging.DEBUG):
+        _run(_viewer(chunk_text=secret_marker))
+    assert secret_marker not in caplog.text
