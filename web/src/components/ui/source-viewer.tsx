@@ -56,13 +56,10 @@ function getText(record: SourceViewerResponse | null | undefined, ...names: stri
   return undefined;
 }
 
-function getNumber(
-  record: SourceViewerResponse | Record<string, unknown> | null | undefined,
-  ...names: string[]
-): number | undefined {
+function getNumber(record: SourceViewerResponse | null | undefined, ...names: string[]): number | undefined {
   if (!record) return undefined;
   for (const name of names) {
-    const value = (record as Record<string, unknown>)[name];
+    const value = record[name as keyof SourceViewerResponse];
     if (typeof value === 'number' && Number.isFinite(value)) {
       return value;
     }
@@ -72,6 +69,13 @@ function getNumber(
     }
   }
   return undefined;
+}
+
+/** Total pages are optional and not yet part of the OpenAPI response shape. */
+function getPageTotal(record: SourceViewerResponse | null): number | undefined {
+  const raw = (record as Record<string, unknown> | null)?.total_pages;
+  const parsed = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 function getBoolean(record: SourceViewerResponse | null | undefined, ...names: string[]): boolean | undefined {
@@ -108,6 +112,7 @@ export function SourceViewer({
   const [state, setState] = useState<SourceViewerState>('loading');
   const [data, setData] = useState<SourceViewerResponse | null>(null);
   const [originalLoading, setOriginalLoading] = useState(false);
+  const [originalError, setOriginalError] = useState(false);
   const [copied, setCopied] = useState(false);
   const [reported, setReported] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
@@ -162,10 +167,13 @@ export function SourceViewer({
     () => getNumber(data!, 'page_number', 'page') ?? Number(activeCitation.page_number ?? NaN),
     [data, activeCitation.page_number],
   );
-  const pageTotal = useMemo(() => {
-    const totalPages = getNumber(data!, 'total_pages', 'page_count');
-    return totalPages !== undefined && totalPages > 0 ? totalPages : undefined;
-  }, [data]);
+  const pageTotal = useMemo(() => getPageTotal(data), [data]);
+  const hasPage = page !== undefined && !Number.isNaN(page);
+  const pageLabel = hasPage
+    ? pageTotal !== undefined
+      ? messages.actions.pageOf(page, pageTotal)
+      : `${messages.actions.page} ${page}`
+    : '';
   const category = useMemo(
     () => getText(data!, 'category', 'document_category') ?? activeCitation.category ?? '',
     [data, activeCitation.category],
@@ -251,6 +259,7 @@ export function SourceViewer({
   const handleOpenOriginal = useCallback(async () => {
     if (!originalAvailable) return;
     setOriginalLoading(true);
+    setOriginalError(false);
     // Open the window synchronously in the click handler so Safari does not block it,
     // then navigate to the original link once the API returns it.
     const popup = window.open('', '_blank');
@@ -268,9 +277,11 @@ export function SourceViewer({
         }
       } else {
         popup?.close();
+        setOriginalError(true);
       }
     } catch {
       popup?.close();
+      setOriginalError(true);
     } finally {
       setOriginalLoading(false);
     }
@@ -323,7 +334,7 @@ export function SourceViewer({
         target?.isContentEditable === true ||
         (typeof target?.closest === 'function' &&
           !!target.closest('[contenteditable]:not([contenteditable="false"])'));
-      if (isEditable) return;
+      if (isEditable || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === 'Escape') {
         onClose();
         return;
@@ -389,22 +400,15 @@ export function SourceViewer({
     }
     return parts.join(' ');
   }, [activeIndex, total]);
+  const tabRowLabel = pageTotal !== undefined && pageLabel ? pageLabel : total > 1 ? citationLabel : '';
 
   if (!isOpen) return null;
 
   const isInline = layout === 'inline';
   const asideClassName = [
-    isInline
-      ? ''
-      : [
-          'fixed inset-x-0 bottom-0 z-50',
-          'rounded-t-2xl border-t border-line bg-surface shadow-xl',
-          'transition-transform duration-200 ease-out',
-          isOpen ? 'translate-x-0 translate-y-0' : 'translate-x-full translate-y-full',
-          // Desktop: stay in flow so the panel pushes the chat narrower.
-          'lg:relative lg:inset-auto lg:z-auto lg:w-auto lg:max-w-none lg:flex-1',
-          'lg:translate-x-0 lg:translate-y-0 lg:rounded-none lg:border-0 lg:border-l lg:shadow-none lg:transition-none',
-        ].join(' '),
+    // .panel/.pscrim implement the prototype breakpoints in globals.css:
+    // bottom sheet <=900px, floating 901–1180px, in-flow 480px column >1180px.
+    isInline ? '' : 'panel open',
     'flex min-h-0 flex-col',
     className ?? '',
   ].join(' ');
@@ -412,12 +416,7 @@ export function SourceViewer({
   return (
     <>
       {!isInline ? (
-        /* Mobile bottom sheet backdrop only; desktop has no overlay. */
-        <div
-          className="fixed inset-0 z-40 lg:hidden bg-canvas/40"
-          onClick={onClose}
-          aria-hidden="true"
-        />
+        <div className="pscrim on" onClick={onClose} aria-hidden="true" />
       ) : null}
       <aside
         ref={contentRef}
@@ -438,9 +437,9 @@ export function SourceViewer({
                 {messages.actions.version} {version}
               </span>
             )}
-            {page !== undefined && !Number.isNaN(page) && (
+            {pageLabel && (citationList.length <= 1 || pageTotal === undefined) && (
               <span className="inline-flex items-center rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-secondary shrink-0">
-                {messages.actions.page} {page}{pageTotal !== undefined ? ` of ${pageTotal}` : ''}
+                {pageLabel}
               </span>
             )}
             {category && (
@@ -460,11 +459,6 @@ export function SourceViewer({
             )}
           </div>
           <div className="flex items-center gap-2">
-            {total > 1 && (
-              <span className="hidden sm:inline-flex items-center gap-1 text-xs text-secondary">
-                {citationLabel}
-              </span>
-            )}
             <Button type="button" variant="ghost" className="h-8 w-8 p-0" onClick={onClose} aria-label={messages.actions.close}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
                 <path d="M18 6 6 18M6 6l12 12" />
@@ -474,23 +468,28 @@ export function SourceViewer({
         </div>
 
         {citationList.length > 1 && (
-          <div className="flex min-w-0 items-center gap-2 overflow-x-auto border-b border-line px-4 py-2" role="tablist" aria-label={messages.sourceViewer.citation}>
-            {citationList.map((item, index) => (
-              <button
-                key={item.citation_id || `${item.document_id}-${index}`}
-                role="tab"
-                aria-selected={activeIndex === index}
-                aria-label={`${messages.sourceViewer.citation} ${index + 1}${item.document_title ? `: ${item.document_title}` : ''}`}
-                onClick={() => selectCitation(index)}
-                className={`size-8 shrink-0 rounded-md border text-xs font-medium ${
-                  activeIndex === index
-                    ? 'border-inverse bg-inverse text-white'
-                    : 'border-line text-secondary hover:bg-subtle'
-                }`}
-              >
-                {index + 1}
-              </button>
-            ))}
+          <div className="flex min-w-0 items-center gap-2 border-b border-line px-4 py-2">
+            <div className="flex min-w-0 items-center gap-2 overflow-x-auto" role="tablist" aria-label={messages.sourceViewer.citation}>
+              {citationList.map((item, index) => (
+                <button
+                  key={item.citation_id || `${item.document_id}-${index}`}
+                  role="tab"
+                  aria-selected={activeIndex === index}
+                  aria-label={`${messages.sourceViewer.citation} ${index + 1}${item.document_title ? `: ${item.document_title}` : ''}`}
+                  onClick={() => selectCitation(index)}
+                  className={`size-8 shrink-0 rounded-md border text-xs font-medium ${
+                    activeIndex === index
+                      ? 'border-inverse bg-inverse text-white'
+                      : 'border-line text-secondary hover:bg-subtle'
+                  }`}
+                >
+                  {index + 1}
+                </button>
+              ))}
+            </div>
+            {tabRowLabel && (
+              <span className="ml-auto shrink-0 text-xs text-secondary">{tabRowLabel}</span>
+            )}
           </div>
         )}
 
@@ -552,6 +551,12 @@ export function SourceViewer({
             </div>
           )}
         </div>
+
+        {originalError && (
+          <InlineNotice tone="error" className="mx-4 mb-4 rounded-md">
+            <span className="text-sm text-primary">{messages.sourceViewer.error}</span>
+          </InlineNotice>
+        )}
 
         {/* Footer */}
         <div className="border-t border-line p-4 flex-shrink-0 space-y-3">

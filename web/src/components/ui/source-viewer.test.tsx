@@ -1,9 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 
 import { SourceViewer } from '@/components/ui/source-viewer';
 import { fetchSourceViewer, fetchOriginalDocument, reportWrongSource } from '@/lib/api/events';
+import { findRepoRoot } from '../../../test/support/files';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
@@ -104,6 +108,24 @@ describe('SourceViewer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+
+  const renderOpenViewer = (props: Partial<Parameters<typeof SourceViewer>[0]> = {}) =>
+    render(
+      <SourceViewer
+        citation={MOCK_CITATION}
+        isOpen={true}
+        onClose={vi.fn()}
+        {...props}
+      />,
+    );
+
+  const waitForLoaded = () =>
+    waitFor(() => {
+      expect(screen.getByText('Test Document')).toBeInTheDocument();
+    });
+
+  const mockWindowOpen = (popup: Record<string, unknown> = {}) =>
+    vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
 
   it('renders loading state initially', () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
@@ -413,7 +435,7 @@ describe('SourceViewer', () => {
   });
 
   it('opens original document', async () => {
-    const openSpy = vi.spyOn(window, 'open').mockReturnValue({ location: { href: '' } } as unknown as Window);
+    const openSpy = mockWindowOpen({ location: { href: '' } });
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
     vi.mocked(fetchOriginalDocument).mockResolvedValue({
       status: 'available' as const,
@@ -473,24 +495,40 @@ describe('SourceViewer', () => {
     });
   });
 
-  it('uses a mobile-only overlay and keeps the desktop panel in flow', () => {
+  it('matches the prototype layout: bottom sheet on mobile, floating 901–1180px, in-flow above 1180px', () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
 
-    const { container } = render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
+    const { container } = renderOpenViewer();
 
     const panel = screen.getByTestId('shared-source-viewer');
-    expect(panel.className).toContain('fixed');
-    expect(panel.className).toContain('lg:relative');
-    expect(panel.className).toContain('lg:flex-1');
+    expect(panel).toHaveClass('panel', 'open');
     expect(panel.className).not.toContain('/*');
+    expect(panel.className).not.toContain('fixed');
     expect(container.querySelectorAll('div[aria-hidden="true"]')).toHaveLength(1);
-    expect(container.querySelector('div[aria-hidden="true"]')?.className).toContain('lg:hidden');
+    expect(container.querySelector('div[aria-hidden="true"]')).toHaveClass('pscrim', 'on');
+
+    const css = readFileSync(join(findRepoRoot(), 'web', 'src', 'app', 'globals.css'), 'utf8');
+    expect(css).toMatch(/\.panel\.open\s*\{[^}]*width:\s*480px/);
+    expect(css).toMatch(/@media\s*\(max-width:\s*900px\)\s*\{[\s\S]*?\.panel\.open\s*\{[^}]*position:\s*fixed/);
+    expect(css).toMatch(/@media\s*\(min-width:\s*901px\)\s*and\s*\(max-width:\s*1180px\)\s*\{[\s\S]*?\.panel\.open\s*\{[^}]*position:\s*fixed/);
+    expect(css).toMatch(/@media\s*\(min-width:\s*901px\)\s*\{\s*\.pscrim,\s*\.pscrim\.on\s*\{\s*display:\s*none/);
+  });
+
+  it('scrolls to a highlighted text mark when one is rendered', async () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      value: scrollIntoView,
+      configurable: true,
+      writable: true,
+    });
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+
+    renderOpenViewer();
+    await waitForLoaded();
+    await waitFor(() => {
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+    });
+    expect(scrollIntoView.mock.instances[0]).toBe(screen.getByText('quick'));
   });
 
   it('scrolls to a highlighted table row when no text mark is rendered', async () => {
@@ -558,17 +596,8 @@ describe('SourceViewer', () => {
       status: 'available',
     });
 
-    render(
-      <SourceViewer
-        citation={{ ...MOCK_CITATION, document_status: 'available' }}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Test Document')).toBeInTheDocument();
-    });
+    renderOpenViewer({ citation: { ...MOCK_CITATION, document_status: 'available' } });
+    await waitForLoaded();
 
     expect(screen.queryByText('available')).not.toBeInTheDocument();
     expect(screen.queryByText('Available')).not.toBeInTheDocument();
@@ -581,13 +610,7 @@ describe('SourceViewer', () => {
       document_status: 'draft',
     });
 
-    render(
-      <SourceViewer
-        citation={{ ...MOCK_CITATION, document_status: 'draft' }}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
+    renderOpenViewer({ citation: { ...MOCK_CITATION, document_status: 'draft' } });
 
     await waitFor(() => {
       expect(screen.getByText('Draft')).toBeInTheDocument();
@@ -595,22 +618,13 @@ describe('SourceViewer', () => {
   });
 
   it('opens original document in a window before fetch resolves (Safari-safe)', async () => {
-    const openSpy = vi.spyOn(window, 'open').mockReturnValue({ location: { href: '' } } as unknown as Window);
+    const openSpy = mockWindowOpen({ location: { href: '' } });
     let resolveOriginal!: (value: { status: 'available'; original_link: string; original_available: boolean }) => void;
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
     vi.mocked(fetchOriginalDocument).mockReturnValue(new Promise((resolve) => { resolveOriginal = resolve; }));
 
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Test Document')).toBeInTheDocument();
-    });
+    renderOpenViewer();
+    await waitForLoaded();
 
     const openButton = screen.getByRole('button', { name: 'Open full document' });
     await userEvent.click(openButton);
@@ -637,17 +651,8 @@ describe('SourceViewer', () => {
   it('does not refetch when the citation object changes but ids stay the same', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
 
-    const { rerender } = render(
-      <SourceViewer
-        citation={{ ...MOCK_CITATION }}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Test Document')).toBeInTheDocument();
-    });
+    const { rerender } = renderOpenViewer({ citation: { ...MOCK_CITATION } });
+    await waitForLoaded();
     expect(fetchSourceViewer).toHaveBeenCalledTimes(1);
 
     rerender(
@@ -664,17 +669,8 @@ describe('SourceViewer', () => {
   it('refetches when the active citation id changes', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
 
-    const { rerender } = render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Test Document')).toBeInTheDocument();
-    });
+    const { rerender } = renderOpenViewer();
+    await waitForLoaded();
 
     rerender(
       <SourceViewer
@@ -692,49 +688,55 @@ describe('SourceViewer', () => {
     );
   });
 
-  it('closes the popup if opening the original document fails', async () => {
+  it('closes the popup and shows an error notice if opening the original document fails', async () => {
     const close = vi.fn();
-    const openSpy = vi.spyOn(window, 'open').mockReturnValue({ close, location: { href: '' } } as unknown as Window);
+    const openSpy = mockWindowOpen({ close, location: { href: '' } });
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
     vi.mocked(fetchOriginalDocument).mockRejectedValue(new Error('network error'));
 
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('Test Document')).toBeInTheDocument();
-    });
+    renderOpenViewer();
+    await waitForLoaded();
 
     await userEvent.click(screen.getByRole('button', { name: 'Open full document' }));
 
     await waitFor(() => {
       expect(close).toHaveBeenCalled();
+      expect(screen.getByText('Source temporarily unavailable. Please try again.')).toBeInTheDocument();
     });
     openSpy.mockRestore();
   });
 
-  it('shows Page X of Y when total pages are provided', async () => {
-    vi.mocked(fetchSourceViewer).mockResolvedValue({
-      ...MOCK_SOURCE_RESPONSE,
-      page_number: 3,
-      total_pages: 12,
-    });
+  it('does not navigate with modified J/K shortcuts', async () => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+    const onNext = vi.fn();
+    const onPrevious = vi.fn();
 
-    render(
-      <SourceViewer
-        citation={MOCK_CITATION}
-        isOpen={true}
-        onClose={vi.fn()}
-      />
+    renderOpenViewer({
+      onNext,
+      onPrevious,
+      hasNext: true,
+      hasPrevious: true,
+      totalCitations: 3,
+      currentCitationIndex: 1,
+    });
+    await waitForLoaded();
+
+    await userEvent.keyboard('{Control>}j{/Control}');
+    await userEvent.keyboard('{Meta>}k{/Meta}');
+    expect(onNext).not.toHaveBeenCalled();
+    expect(onPrevious).not.toHaveBeenCalled();
+  });
+
+  it('shows Page X of Y in the tab row when total pages are provided', async () => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(
+      Object.assign({}, MOCK_SOURCE_RESPONSE, { page_number: 3, total_pages: 12 }),
     );
+
+    renderOpenViewer({ citations: [MOCK_CITATION, { ...MOCK_CITATION, citation_id: 'cite-2' }] });
 
     await waitFor(() => {
       expect(screen.getByText('Page 3 of 12')).toBeInTheDocument();
     });
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
   });
 });
