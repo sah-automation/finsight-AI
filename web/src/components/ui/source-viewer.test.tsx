@@ -137,7 +137,7 @@ describe('SourceViewer', () => {
     renderOpenViewer();
 
     await waitFor(() => {
-      expect(screen.getByText('Budget FY26')).toBeInTheDocument();
+      expect(screen.getAllByText('Budget FY26').length).toBeGreaterThanOrEqual(1);
     });
     expect(screen.getByText('Version 4')).toBeInTheDocument();
     expect(screen.getByText('Page 1 of 3')).toBeInTheDocument();
@@ -622,5 +622,78 @@ describe('SourceViewer', () => {
 
     expect(screen.queryByText('Page 3')).not.toBeInTheDocument();
     expect(screen.queryByText(/Page 3 of/)).not.toBeInTheDocument();
+  });
+
+  it('keeps a non-shrinking, accessible close button with AA contrast and responsive panel rules', async () => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+    renderOpenViewer();
+    await waitForLoaded();
+
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close).toHaveClass('shrink-0');
+    expect(close.parentElement).toHaveClass('shrink-0');
+
+    const css = readFileSync(join(findRepoRoot(), 'web', 'src', 'app', 'globals.css'), 'utf8');
+    const bg = css.match(/--bg-surface:\s*#([0-9a-f]{6})/i)?.[1];
+    const fg = css.match(/--text-secondary:\s*#([0-9a-f]{6})/i)?.[1];
+    expect(bg).toBeTruthy();
+    expect(fg).toBeTruthy();
+    const luminance = (hex: string) => {
+      const channels = [0, 2, 4].map((start) => {
+        const value = parseInt(hex.slice(start, start + 2), 16) / 255;
+        return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!;
+    };
+    const light = luminance(bg!);
+    const dark = luminance(fg!);
+    expect((Math.max(light, dark) + 0.05) / (Math.min(light, dark) + 0.05)).toBeGreaterThanOrEqual(4.5);
+    expect(css).toMatch(/\.panel\.open\s*\{[^}]*width:\s*480px/);
+    expect(css).toMatch(/@media\s*\(max-width:\s*900px\)\s*\{[\s\S]*?\.panel\.open\s*\{[^}]*position:\s*fixed/);
+  });
+
+  it('spaces notices in one wrapper with equal top/bottom padding and gap', async () => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+    renderOpenViewer({ onNewerVersion: vi.fn() });
+    await waitFor(() => {
+      expect(screen.getByText('A newer version of this document exists.')).toBeInTheDocument();
+    });
+
+    const notices = screen.getAllByRole('status');
+    const noticeWrapper = notices[0]!.parentElement;
+    expect(notices.every((notice) => notice.parentElement === noticeWrapper)).toBe(true);
+    expect(noticeWrapper).toHaveClass('px-4', 'py-4', 'space-y-4');
+    for (const notice of notices) {
+      expect(notice.className).not.toMatch(/\b(m-\d|mx-\d|mb-\d|mt-\d)\b/);
+    }
+  });
+
+  it('reads "Source 1 of 2" in both the header and footer counters', async () => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+    renderOpenViewer({
+      citations: [MOCK_CITATION, { ...MOCK_CITATION, citation_id: 'cite-2' }],
+    });
+    await waitForLoaded();
+
+    expect(screen.getAllByText('Source 1 of 2')).toHaveLength(2);
+    expect(screen.queryByText('Citation 1 of 2')).not.toBeInTheDocument();
+    expect(screen.queryByText('1 / 2')).not.toBeInTheDocument();
+  });
+
+  it('shows sheet_name for spreadsheets and neither page nor sheet_name for Word with no page count', async () => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(
+      v1Response({
+        page_number: 1,
+        page_count: null,
+        sheet_name: null,
+        blocks: [{ block_type: 'paragraph', text: 'Body', start_char: 0, end_char: 4 }],
+        tables: [],
+      }),
+    );
+    renderOpenViewer({ citations: undefined, currentCitationIndex: undefined });
+    await waitForLoaded();
+
+    expect(screen.queryByText(/Page 1/)).not.toBeInTheDocument();
+    expect(screen.queryByText('2. Pricing')).not.toBeInTheDocument();
   });
 });

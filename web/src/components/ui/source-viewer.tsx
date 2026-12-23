@@ -129,11 +129,8 @@ export function SourceViewer({
     page !== null && pageTotal !== null ? messages.actions.pageOf(page, pageTotal) : '';
   const category = data?.category ?? activeCitation.category ?? '';
   const period = data?.period ?? activeCitation.period ?? '';
-  // Avoid duplicating the sheet name when a rendered table already shows it as its title.
-  const sheetName =
-    data?.sheet_name && !data.tables.some((table) => table.sheet_name === data.sheet_name)
-      ? data.sheet_name
-      : null;
+  // Only spreadsheets carry a sheet_name; never invent one from a document heading.
+  const sheetName = data?.sheet_name ?? null;
   const documentStatus =
     data?.document_status === 'final'
       ? messages.documents.final
@@ -339,14 +336,8 @@ export function SourceViewer({
     return () => document.removeEventListener('keydown', onTab);
   }, [isOpen]);
 
-  const citationLabel = useMemo(() => {
-    const parts = [`Citation ${activeIndex + 1}`];
-    if (total > 1) {
-      parts.push(`of ${total}`);
-    }
-    return parts.join(' ');
-  }, [activeIndex, total]);
-  const tabRowLabel = pageLabel || (total > 1 ? citationLabel : '');
+  const sourceCounter =
+    total > 1 ? messages.sourceViewer.sourceOf(activeIndex + 1, total) : '';
   const errorMessage =
     errorKind === 'busy'
       ? messages.results.busy
@@ -415,8 +406,8 @@ export function SourceViewer({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="ghost" className="h-8 w-8 p-0" onClick={onClose} aria-label={messages.actions.close}>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button type="button" variant="ghost" className="h-8 w-8 p-0 shrink-0" onClick={onClose} aria-label={messages.actions.close}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
                 <path d="M18 6 6 18M6 6l12 12" />
               </svg>
@@ -444,32 +435,46 @@ export function SourceViewer({
                 </button>
               ))}
             </div>
-            {tabRowLabel && (
-              <span className="ml-auto shrink-0 text-xs text-secondary">{tabRowLabel}</span>
+            {(pageLabel || sourceCounter) && (
+              <div className="ml-auto flex shrink-0 items-center gap-2 text-xs text-secondary">
+                {pageLabel && <span>{pageLabel}</span>}
+                {sourceCounter && <span>{sourceCounter}</span>}
+              </div>
             )}
           </div>
         )}
 
-        {/* Newer version banner */}
-        {newerVersionAvailable && newerVersionId && onNewerVersion && (
-          <InlineNotice tone="info" className="m-4 rounded-md">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-primary">
-                {messages.sourceViewer.newerVersionAvailable}
-              </span>
-              <Button type="button" variant="secondary" className="h-8 px-3 text-xs" onClick={onNewerVersion}>
-                {messages.sourceViewer.viewNewerVersion}
-              </Button>
-            </div>
-          </InlineNotice>
-        )}
+        {/* Notices: one wrapper keeps equal top/bottom padding and gap. */}
+        {(newerVersionAvailable && newerVersionId && onNewerVersion) ||
+        needsReview ||
+        originalError ? (
+          <div className="px-4 py-4 space-y-4">
+            {newerVersionAvailable && newerVersionId && onNewerVersion && (
+              <InlineNotice tone="info">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm text-primary">
+                    {messages.sourceViewer.newerVersionAvailable}
+                  </span>
+                  <Button type="button" variant="secondary" className="h-8 px-3 text-xs shrink-0" onClick={onNewerVersion}>
+                    {messages.sourceViewer.viewNewerVersion}
+                  </Button>
+                </div>
+              </InlineNotice>
+            )}
 
-        {/* Needs review badge */}
-        {needsReview && (
-          <InlineNotice tone="warning" className="mx-4 mb-4 rounded-md">
-            <span className="text-sm text-primary">{messages.sourceViewer.needsReview}</span>
-          </InlineNotice>
-        )}
+            {needsReview && (
+              <InlineNotice tone="warning">
+                <span className="text-sm text-primary">{messages.sourceViewer.needsReview}</span>
+              </InlineNotice>
+            )}
+
+            {originalError && (
+              <InlineNotice tone="error">
+                <span className="text-sm text-primary">{messages.sourceViewer.error}</span>
+              </InlineNotice>
+            )}
+          </div>
+        ) : null}
 
         {/* Content */}
         <div
@@ -508,12 +513,6 @@ export function SourceViewer({
             </div>
           )}
         </div>
-
-        {originalError && (
-          <InlineNotice tone="error" className="mx-4 mb-4 rounded-md">
-            <span className="text-sm text-primary">{messages.sourceViewer.error}</span>
-          </InlineNotice>
-        )}
 
         {/* Footer */}
         <div className="border-t border-line p-4 flex-shrink-0 space-y-3">
@@ -555,7 +554,7 @@ export function SourceViewer({
           {/* Navigation for multiple citations */}
           {total > 1 && (
             <div className="flex items-center justify-between text-xs text-secondary">
-              <span>{activeIndex + 1} / {total}</span>
+              <span>{sourceCounter}</span>
               <div className="flex items-center gap-2">
                 <Button
                   type="button"
