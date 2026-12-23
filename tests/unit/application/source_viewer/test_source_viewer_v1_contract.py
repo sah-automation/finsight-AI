@@ -474,6 +474,23 @@ def test_v1_table_shaped_chunk_does_not_duplicate_table_rows_in_paragraph() -> N
     assert d['tables'][0]['rows'][0][0] == 'Revenue'
 
 
+def test_v1_repeated_header_row_is_not_rendered_twice() -> None:
+    """DOCX/HTML table payloads sometimes repeat the header as the first data row."""
+    table = {
+        'table_id': 't1',
+        'headers': ['Product', 'Unit price (USD)', 'Minimum order'],
+        'rows': [
+            ['Product', 'Unit price (USD)', 'Minimum order'],
+            ['Steel rods 10mm', '120.00', '100'],
+        ],
+        'units': 'USD',
+    }
+    d = _run(_viewer(tables=[table]))
+    assert SourceViewerResponse.model_validate(d)
+    assert d['tables'][0]['rows'] == [['Steel rods 10mm', '120.00', '100']]
+    assert d['tables'][0]['total_rows'] == 1
+
+
 def test_v1_table_citation_without_cited_row_has_no_highlight() -> None:
     """Never fabricate row 0 when the locator has no cited row in the window."""
     table = {

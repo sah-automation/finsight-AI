@@ -189,6 +189,13 @@ def _one_table(  # noqa: PLR0913
     if not headers and isinstance(raw.get('rows'), list) and raw['rows']:
         headers = [f'Column {i + 1}' for i in range(len(raw['rows'][0]))]
     all_rows, extracted_notes = _rows_from(raw, headers)
+    # Some DOCX/HTML extractors repeat the header as the first body row.
+    if (
+        all_rows
+        and headers
+        and [cell.strip() for cell in all_rows[0]] == [str(header).strip() for header in headers]
+    ):
+        all_rows = all_rows[1:]
     window, row_offset = _window_rows(all_rows, max_rows, locator)
     raw_id = _get_attr(table, 'table_id', 'id') or raw.get('table_id') or raw.get('id')
     units = _text(raw.get('units')) or None
