@@ -512,6 +512,33 @@ def test_v1_pdf_space_separated_table_rows_are_not_duplicated() -> None:
     assert len([b for b in d['blocks'] if b['block_type'] == 'table']) == 1
 
 
+def test_v1_scanned_cell_per_line_table_is_not_duplicated() -> None:
+    """Scanned PDFs emit one cell per line; drop the exact cell sequence."""
+    table = {
+        'table_id': 't1',
+        'headers': ['Description', 'Qty', 'Amount'],
+        'rows': [
+            ['Steel sheets 2mm', '100', '45,000.00'],
+            ['Delivery charge', '1', '1,500.00'],
+        ],
+        'units': 'USD',
+    }
+    chunk_text = (
+        'INVOICE\n'
+        'Invoice No: INV-2026-0912\n'
+        'Description\nQty\nAmount\n'
+        'Steel sheets 2mm\n100\n45,000.00\n'
+        'Delivery charge\n1\n1,500.00\n'
+        'Payment terms: Net 30.'
+    )
+    d = _run(_viewer(chunk_text=chunk_text, tables=[table]))
+    assert SourceViewerResponse.model_validate(d)
+    paras = [b for b in d['blocks'] if b['block_type'] == 'paragraph']
+    assert len(paras) == 1
+    assert paras[0]['text'] == 'INVOICE\nInvoice No: INV-2026-0912\nPayment terms: Net 30.'
+    assert len([b for b in d['blocks'] if b['block_type'] == 'table']) == 1
+
+
 def test_v1_table_title_uses_metadata_heading_for_generic_id() -> None:
     """DOCX tables with generic ids should still show a human-friendly title."""
     table = {

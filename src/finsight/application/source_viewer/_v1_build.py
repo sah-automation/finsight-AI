@@ -9,6 +9,8 @@ from ._v1_tables import normalize_tables
 from ._v1_text import normalize_source_text, remap_text_offsets, utf16_len
 
 _REGIONS = frozenset({'header', 'row', 'note'})
+_MIN_CELL_RUN_LINES = 3
+_MIN_CELL_RUN_CELLS = 4
 
 
 def _locator(context: Any) -> dict[str, Any]:
@@ -40,6 +42,62 @@ def _table_line_set(tables: list[dict[str, Any]]) -> set[str]:
     return lines
 
 
+def _table_cell_sequence(tables: list[dict[str, Any]]) -> list[str]:
+    """Flattened non-empty cells of every rendered table, in display order."""
+    cells: list[str] = []
+    for table in tables:
+        for group in [table.get('headers') or [], *(table.get('rows') or [])]:
+            if isinstance(group, list):
+                cells.extend(_line_key(str(c)) for c in group if _line_key(str(c)))
+    return cells
+
+
+def _cell_run_span(lines: list[str], expected: list[str], start: int) -> int | None:
+    """Return the end line index of a contiguous run matching ``expected`` cells.
+
+    Scanned PDFs often emit one cell per line; each source line may also carry a
+    run of consecutive cells (e.g. a summary row). Only an exact ordered match of
+    the entire table cell sequence is accepted, so prose is never removed.
+    """
+    pos = start
+    index = 0
+    while pos < len(lines) and index < len(expected):
+        key = _line_key(lines[pos])
+        if not key:
+            pos += 1
+            continue
+        if key == expected[index]:
+            index += 1
+            pos += 1
+            continue
+        probe = ''
+        consumed = 0
+        for next_index in range(index, len(expected)):
+            probe = (probe + ' ' + expected[next_index]).strip()
+            if key == probe:
+                consumed = next_index - index + 1
+                index = next_index + 1
+                pos += 1
+                break
+        if not consumed:
+            return None
+    return pos if index == len(expected) and pos - start >= _MIN_CELL_RUN_LINES else None
+
+
+def _cell_run_lines(text: str, tables: list[dict[str, Any]]) -> set[int]:
+    """Line indices belonging to a cell-per-line rendering of a whole table."""
+    expected = _table_cell_sequence(tables)
+    if len(expected) < _MIN_CELL_RUN_CELLS:
+        return set()
+    lines = text.split('\n')
+    for start, line in enumerate(lines):
+        if _line_key(line) == expected[0]:
+            end = _cell_run_span(lines, expected, start)
+            if end is not None:
+                return set(range(start, end))
+    return set()
+
+
 def _strip_table_lines(text: str, tables: list[dict[str, Any]]) -> str:
     """Remove lines duplicated by structured tables, keep surrounding prose.
 
@@ -54,14 +112,15 @@ def _strip_table_lines(text: str, tables: list[dict[str, Any]]) -> str:
     table_lines = _table_line_set(tables)
     if not table_lines:
         return text
+    cell_run = _cell_run_lines(text, tables)
     kept: list[str] = []
-    for line in text.split('\n'):
+    for line_index, line in enumerate(text.split('\n')):
         stripped = line.strip()
         if not stripped:
             if kept and kept[-1] != '':
                 kept.append('')
             continue
-        if _line_key(stripped) in table_lines:
+        if line_index in cell_run or _line_key(stripped) in table_lines:
             continue
         kept.append(line)
     while kept and kept[-1] == '':
