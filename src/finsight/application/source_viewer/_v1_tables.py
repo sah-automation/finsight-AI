@@ -79,25 +79,30 @@ def _headers_from(raw: dict[str, Any], first_row: Any) -> list[str]:
     return []
 
 
-def _rows_from(raw: dict[str, Any], headers: list[str]) -> list[list[str]]:
+def _rows_from(raw: dict[str, Any], headers: list[str]) -> tuple[list[list[str]], list[str]]:
     raw_rows = raw.get('rows') or []
     rows: list[list[str]] = []
+    note_rows: list[str] = []
     width = len(headers)
     for row in raw_rows:
         if isinstance(row, dict):
             rows.append([_format_cell(row.get(header)) for header in headers])
         elif isinstance(row, (list, tuple)):
             cells = [_format_cell(cell) for cell in row]
-            if width:
-                # Normalize ragged rows (e.g. a single-cell "Note:" row in a wide
-                # sheet) to the header width: the v1 contract requires every row
-                # to match the header length, and column typing indexes by width.
-                if len(cells) < width:
-                    cells.extend([''] * (width - len(cells)))
-                elif len(cells) > width:
-                    cells = cells[:width]
+            if width and len(cells) > width:
+                cells = cells[:width]
+            if width and len(cells) < width:
+                non_empty = [cell for cell in cells if cell.strip()]
+                # A single-cell note/footnote row (e.g. "Note: ...") should render
+                # full-width. Move it to notes so data rows stay rectangular (the v1
+                # contract requires every row to match header width) and the frontend
+                # renders notes with colspan.
+                if len(non_empty) == 1:
+                    note_rows.append(non_empty[0])
+                    continue
+                cells.extend([''] * (width - len(cells)))
             rows.append(cells)
-    return rows
+    return rows, note_rows
 
 
 def _column_types_from(
@@ -183,7 +188,7 @@ def _one_table(  # noqa: PLR0913
     headers = _headers_from(raw, raw.get('rows', [None])[0] if raw.get('rows') else None)
     if not headers and isinstance(raw.get('rows'), list) and raw['rows']:
         headers = [f'Column {i + 1}' for i in range(len(raw['rows'][0]))]
-    all_rows = _rows_from(raw, headers)
+    all_rows, extracted_notes = _rows_from(raw, headers)
     window, row_offset = _window_rows(all_rows, max_rows, locator)
     raw_id = _get_attr(table, 'table_id', 'id') or raw.get('table_id') or raw.get('id')
     units = _text(raw.get('units')) or None
@@ -195,7 +200,7 @@ def _one_table(  # noqa: PLR0913
         'headers': headers,
         'rows': window,
         'column_types': column_types,
-        'notes': _notes_from(raw),
+        'notes': _notes_from(raw) + extracted_notes,
         'units': units,
         'currency': currency,
         'needs_review': needs_review,

@@ -419,7 +419,9 @@ def test_v1_ragged_single_cell_note_row_is_padded_to_header_width() -> None:
     """A single-cell note row among wide rows must not crash or break the contract.
 
     Regression for the prod Budget XLSX shape (6-column headers with a 1-cell
-    "Note:" row): column-type inference indexed past the short row.
+    "Note:" row): column-type inference indexed past the short row. The note is
+    lifted into `notes` so data rows stay rectangular and the frontend can render
+    it as a full-width (colspan) note row.
     """
     table = {
         'table_id': 'budget-1',
@@ -434,9 +436,42 @@ def test_v1_ragged_single_cell_note_row_is_padded_to_header_width() -> None:
     parsed = SourceViewerResponse.model_validate(d)
     t = d['tables'][0]
     assert all(len(row) == 6 for row in t['rows'])
-    assert t['rows'][1][0].startswith('Note:')
+    assert len(t['rows']) == 1  # note row moved out of data rows
+    assert t['rows'][0][0] == 'Salaries'
+    assert t['notes'] == ['Note: figures are unaudited']
     assert len(t['column_types']) == 6
-    assert parsed.tables[0].rows[1][1:] == ['', '', '', '', '']
+    assert parsed.tables[0].notes == ['Note: figures are unaudited']
+
+
+def test_v1_table_shaped_chunk_does_not_duplicate_table_rows_in_paragraph() -> None:
+    """When the chunk text is the table content, do not render it twice."""
+    table = {
+        'table_id': 't1',
+        'headers': ['Line item', 'Quarter', 'Budget', 'Actual'],
+        'rows': [
+            ['Revenue', 'Q1 2026', '1250000', '1200000'],
+            ['Revenue', 'Q2 2026', '1300000', '1350000'],
+        ],
+        'units': 'USD',
+        'currency': 'USD',
+    }
+    chunk_text = (
+        'Sheet: Budget vs Actual\n'
+        'Test Company - Budget vs Actual FY2026 (USD)\n'
+        'Line item\tQuarter\tBudget\tActual\n'
+        'Revenue\tQ1 2026\t1250000\t1200000\n'
+        'Revenue\tQ2 2026\t1300000\t1350000'
+    )
+    d = _run(_viewer(chunk_text=chunk_text, tables=[table]))
+    assert SourceViewerResponse.model_validate(d)
+    paras = [b for b in d['blocks'] if b['block_type'] == 'paragraph']
+    assert len(paras) == 1
+    assert 'Sheet: Budget vs Actual' in paras[0]['text']
+    assert 'Revenue\tQ1 2026' not in paras[0]['text']
+    assert 'Line item\tQuarter' not in paras[0]['text']
+    table_blocks = [b for b in d['blocks'] if b['block_type'] == 'table']
+    assert len(table_blocks) == 1
+    assert d['tables'][0]['rows'][0][0] == 'Revenue'
 
 
 def test_v1_table_citation_without_cited_row_has_no_highlight() -> None:

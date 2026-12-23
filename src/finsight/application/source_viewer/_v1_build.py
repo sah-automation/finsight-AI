@@ -16,16 +16,79 @@ def _locator(context: Any) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
-def build_blocks(text: str, tables: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """One normalized paragraph plus one reference per table, in order."""
-    blocks: list[dict[str, Any]] = [
-        {
-            'block_type': 'paragraph',
-            'text': text,
-            'start_char': 0,
-            'end_char': utf16_len(text),
-        }
-    ]
+def _table_line_set(tables: list[dict[str, Any]]) -> set[str]:
+    """Lines that are table content rendered separately as structured tables."""
+    lines: set[str] = set()
+    for table in tables:
+        headers = table.get('headers') or []
+        if headers:
+            lines.add('\t'.join(str(h) for h in headers).strip())
+        for row in table.get('rows') or []:
+            lines.add('\t'.join(str(c) for c in row).strip())
+        for note in table.get('notes') or []:
+            note_text = str(note).strip()
+            if note_text:
+                lines.add(note_text)
+    lines.discard('')
+    return lines
+
+
+def _strip_table_lines(text: str, tables: list[dict[str, Any]]) -> str:
+    """Remove lines duplicated by structured tables, keep surrounding prose.
+
+    Source chunks often contain the full sheet/document text (including every
+    table row) while the same rows are also emitted as structured table blocks.
+    Showing both duplicates content. We only drop lines that exactly match a
+    rendered table row/header/note; unmatched lines (headings, prose, context)
+    are preserved so surrounding meaning is not lost.
+    """
+    if not text or not tables:
+        return text
+    table_lines = _table_line_set(tables)
+    if not table_lines:
+        return text
+    kept: list[str] = []
+    for line in text.split('\n'):
+        stripped = line.strip()
+        if not stripped:
+            if kept and kept[-1] != '':
+                kept.append('')
+            continue
+        if stripped in table_lines:
+            continue
+        kept.append(line)
+    while kept and kept[-1] == '':
+        kept.pop()
+    return '\n'.join(kept).strip()
+
+
+def _paragraph_block(text: str) -> dict[str, Any]:
+    return {
+        'block_type': 'paragraph',
+        'text': text,
+        'start_char': 0,
+        'end_char': utf16_len(text),
+    }
+
+
+def build_blocks(
+    text: str,
+    tables: list[dict[str, Any]],
+    *,
+    has_text_highlight: bool = False,
+) -> list[dict[str, Any]]:
+    """Paragraph plus one reference per table, without duplicating table rows.
+
+    Stripping is skipped when a text highlight is active because its offsets are
+    absolute over the original normalized text (table highlights are unaffected).
+    """
+    display_text = text
+    if tables and not has_text_highlight:
+        display_text = _strip_table_lines(text, tables)
+    blocks = []
+    # Keep an explicit (possibly empty) paragraph for text-only sources.
+    if display_text or not tables:
+        blocks.append(_paragraph_block(display_text))
     blocks.extend(
         {'block_type': 'table', 'table_id': table['table_id'], 'start_char': None, 'end_char': None}
         for table in tables
@@ -147,8 +210,12 @@ def build_v1_content(
         page_number=page_number,
         page_count=page_count,
     )
-    blocks = build_blocks(text, tables)
     highlight = build_highlight(context, raw_text, text, tables)
+    blocks = build_blocks(
+        text,
+        tables,
+        has_text_highlight=bool(highlight and highlight.get('highlight_type') == 'text'),
+    )
     return blocks, tables, highlight
 
 
