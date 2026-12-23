@@ -202,6 +202,14 @@ def _one_table(  # noqa: PLR0913
     currency = _text(raw.get('currency')) or None
     column_types = _column_types_from(raw, all_rows, currency)
     needs_review, reason = _review_status(raw, column_types, units, currency)
+    raw_metadata = raw.get('metadata')
+    metadata: dict[str, Any] = raw_metadata if isinstance(raw_metadata, dict) else {}
+    label = (
+        raw.get('sheet_name')
+        or _get_attr(table, 'sheet_name')
+        or metadata.get('sheet_name')
+        or metadata.get('title')
+    )
     return {
         'table_id': _unique_id(_text(raw_id) or None, used_ids),
         'headers': headers,
@@ -217,7 +225,7 @@ def _one_table(  # noqa: PLR0913
         'rows_truncated': row_offset + len(window) < len(all_rows),
         'page_number': _as_int(_get_attr(table, 'page', 'page_number')) or page_number,
         'page_count': page_count,
-        'sheet_name': _text(raw.get('sheet_name') or _get_attr(table, 'sheet_name')) or None,
+        'sheet_name': _text(label) or None,
     }
 
 

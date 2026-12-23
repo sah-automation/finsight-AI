@@ -491,6 +491,20 @@ def test_v1_repeated_header_row_is_not_rendered_twice() -> None:
     assert d['tables'][0]['total_rows'] == 1
 
 
+def test_v1_table_title_uses_metadata_heading_for_generic_id() -> None:
+    """DOCX tables with generic ids should still show a human-friendly title."""
+    table = {
+        'table_id': 'table-1',
+        'headers': ['Product', 'Unit price (USD)', 'Minimum order'],
+        'rows': [['Steel rods 10mm', '120.00', '100']],
+        'units': 'USD',
+        'metadata': {'title': '2. Pricing', 'heading': '2. Pricing'},
+    }
+    d = _run(_viewer(tables=[table]))
+    assert SourceViewerResponse.model_validate(d)
+    assert d['tables'][0]['sheet_name'] == '2. Pricing'
+
+
 def test_v1_table_citation_without_cited_row_has_no_highlight() -> None:
     """Never fabricate row 0 when the locator has no cited row in the window."""
     table = {
