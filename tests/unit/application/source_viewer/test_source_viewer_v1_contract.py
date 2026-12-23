@@ -491,6 +491,27 @@ def test_v1_repeated_header_row_is_not_rendered_twice() -> None:
     assert d['tables'][0]['total_rows'] == 1
 
 
+def test_v1_pdf_space_separated_table_rows_are_not_duplicated() -> None:
+    """PDF text often renders table columns separated by spaces instead of tabs."""
+    table = {
+        'table_id': 't1',
+        'headers': ['Line item', 'Q1 2026', 'FY 2026'],
+        'rows': [['Revenue', '1,200,000', '5,330,000']],
+        'units': 'USD',
+    }
+    chunk_text = (
+        'Test Company\nIncome Statement, Fiscal Year 2026\n'
+        'Line item Q1 2026 FY 2026\n'
+        'Revenue 1,200,000 5,330,000'
+    )
+    d = _run(_viewer(chunk_text=chunk_text, tables=[table]))
+    assert SourceViewerResponse.model_validate(d)
+    paras = [b for b in d['blocks'] if b['block_type'] == 'paragraph']
+    assert len(paras) == 1
+    assert paras[0]['text'] == 'Test Company\nIncome Statement, Fiscal Year 2026'
+    assert len([b for b in d['blocks'] if b['block_type'] == 'table']) == 1
+
+
 def test_v1_table_title_uses_metadata_heading_for_generic_id() -> None:
     """DOCX tables with generic ids should still show a human-friendly title."""
     table = {

@@ -16,17 +16,24 @@ def _locator(context: Any) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
+def _line_key(value: str) -> str:
+    """Whitespace-normalized line, so tab- and space-separated rows both match."""
+    return ' '.join(value.split())
+
+
 def _table_line_set(tables: list[dict[str, Any]]) -> set[str]:
     """Lines that are table content rendered separately as structured tables."""
     lines: set[str] = set()
     for table in tables:
-        headers = table.get('headers') or []
-        if headers:
-            lines.add('\t'.join(str(h) for h in headers).strip())
-        for row in table.get('rows') or []:
-            lines.add('\t'.join(str(c) for c in row).strip())
+        groups = [table.get('headers') or []]
+        groups.extend(row for row in (table.get('rows') or []) if isinstance(row, list))
+        for cells in groups:
+            if not cells:
+                continue
+            lines.add(_line_key('\t'.join(str(c) for c in cells)))
+            lines.add(_line_key(' '.join(str(c) for c in cells)))
         for note in table.get('notes') or []:
-            note_text = str(note).strip()
+            note_text = _line_key(str(note))
             if note_text:
                 lines.add(note_text)
     lines.discard('')
@@ -54,7 +61,7 @@ def _strip_table_lines(text: str, tables: list[dict[str, Any]]) -> str:
             if kept and kept[-1] != '':
                 kept.append('')
             continue
-        if stripped in table_lines:
+        if _line_key(stripped) in table_lines:
             continue
         kept.append(line)
     while kept and kept[-1] == '':
