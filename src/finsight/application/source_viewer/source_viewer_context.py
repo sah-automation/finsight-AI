@@ -47,6 +47,8 @@ class SourceViewerContext:
     original_link_expires_at: Any = None
     error_kind: str | None = None
     max_table_rows: int | None = None
+    # Shared table review rule (config-driven); resolved once from config.
+    review_policy: Any = None
     locator_token: Any = None
     locator_payload: Any = None
 

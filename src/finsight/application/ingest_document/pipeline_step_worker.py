@@ -20,6 +20,7 @@ from finsight.domain.entities.document_version import DocumentVersion
 from finsight.domain.services.delta_differ import DeltaDiffer
 from finsight.domain.services.document_stamp import DocumentStamp
 from finsight.domain.services.document_table_normalizer import normalize_reader_tables
+from finsight.domain.services.table_review_policy import TableReviewPolicy
 from finsight.domain.value_objects.change_event_type import ChangeEventType
 from finsight.domain.value_objects.document_change_event import DocumentChangeEvent
 from finsight.domain.value_objects.reader_result import ReaderResult
@@ -591,6 +592,10 @@ class PipelineStepWorker:
         self.publisher = self.change_event_publisher
         self.config = _first(
             kwargs, 'config', 'settings', 'configuration', 'app_config', default=None
+        )
+        # Shared review rule resolved from config (no direct env/config reads here).
+        self.table_review_policy = _first(
+            kwargs, 'review_policy', 'table_review_policy', default=None
         )
         # Tracing is a cross-cutting dependency: each step emits one completion
         # span with duration and outcome (ADR-0007, #499).
@@ -1998,13 +2003,16 @@ class PipelineStepWorker:
                 version_id=version_id,
                 metrics=metrics,
             )
-            # mark committed
+            # One saved review decision drives both the Documents screen
+            # (version state) and the source viewer (table needs_review).
+            final_state, review_reason = self._table_review_summary(persisted_tables)
             await self._update_state(
                 version,
                 company_id,
                 version_id,
-                'committed',
-                committed=True,
+                final_state,
+                committed=final_state == 'committed',
+                review_scope=review_reason,
                 chunk_count=len(chunk_entities),
                 vector_count=len(vectors),
                 metric_count=len(metrics),
@@ -2378,6 +2386,7 @@ class PipelineStepWorker:
                 f'Cannot persist {len(raw_tables)} document tables: '
                 'no document_table_repository is configured'
             )
+        policy = self._resolve_table_review_policy()
         normalised = normalize_reader_tables(
             {
                 'tables': raw_tables,
@@ -2386,11 +2395,36 @@ class PipelineStepWorker:
             company_id=company_id,
             document_id=document_id,
             version_id=version_id,
+            review_policy=policy,
         )
         if not normalised:
             return []
         saved = await _awaitv(repo.upsert_document_tables(company_id, normalised))
         return list(saved or [])
+
+    def _resolve_table_review_policy(self) -> TableReviewPolicy:
+        policy: TableReviewPolicy | None = self.table_review_policy
+        if policy is None:
+            config = getattr(self, 'config', None)
+            if config is None:
+                raise ValueError(
+                    'table_review config must be supplied to ingestion (no silent fallback)'
+                )
+            policy = TableReviewPolicy.from_config(config)
+            self.table_review_policy = policy
+        return policy
+
+    @staticmethod
+    def _table_review_summary(tables: list[Any]) -> tuple[str, str | None]:
+        """Derive the version state from the saved table review flags (item 7)."""
+        for table in tables or []:
+            payload = getattr(table, 'payload', None)
+            if not isinstance(payload, dict):
+                payload = table if isinstance(table, dict) else {}
+            if bool(payload.get('needs_review')):
+                reason = payload.get('needs_review_reason')
+                return 'needs_review', str(reason) if reason is not None else None
+        return 'committed', None
 
     def _reader_tables(self, reader_result: Any) -> list[Any]:
         if reader_result is None:

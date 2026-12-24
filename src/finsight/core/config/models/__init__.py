@@ -68,6 +68,7 @@ from .security_config import SecurityConfig
 from .storage_config import StorageConfig
 from .strict_base_model import StrictBaseModel
 from .switches_config import SwitchesConfig
+from .table_review_config import TableReviewConfig
 from .tesseract_config import TesseractConfig
 from .textract_config import TextractConfig
 from .traffic_config import TrafficConfig
@@ -146,6 +147,7 @@ __all__ = [
     'StorageConfig',
     'StrictBaseModel',
     'SwitchesConfig',
+    'TableReviewConfig',
     'TesseractConfig',
     'TextractConfig',
     'ToleranceAbsolute',

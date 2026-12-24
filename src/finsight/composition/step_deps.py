@@ -178,6 +178,7 @@ STEP_SPECS: dict[str, StepDeps] = {
             'publisher',
             'change_publisher',
             'config',
+            'review_policy',
             'settings',
             'configuration',
             'app_config',

@@ -286,3 +286,23 @@ class TestSourceViewerMaxTableRows:
         assert DocumentsConfig(source_viewer_max_table_rows=200).source_viewer_max_table_rows == 200
         cap = DocumentsConfig(source_viewer_max_table_rows=2000)
         assert cap.source_viewer_max_table_rows == 2000
+
+
+class TestTableReviewConfig:
+    def test_requires_all_vocabulary_sections(self) -> None:
+        data = _base_config()
+        data['table_review'] = None
+        with pytest.raises(ValidationError):
+            _make(data)
+
+    def test_rejects_non_iso_currency_codes(self) -> None:
+        data = _base_config()
+        data['table_review']['iso_currency_codes'] = ['$', 'USD']
+        with pytest.raises(ValidationError):
+            _make(data)
+
+    def test_rejects_duplicate_terms(self) -> None:
+        data = _base_config()
+        data['table_review']['unit_price_terms'] = ['unit price', 'unit price']
+        with pytest.raises(ValidationError):
+            _make(data)

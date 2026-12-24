@@ -11,6 +11,7 @@ from finsight.core.errors import DatabaseError
 from finsight.domain.entities.metric import Metric
 from finsight.domain.services.kpi_computation_service import KpiComputationService
 from finsight.domain.value_objects.reader_result import ReaderResult
+from tests.support.table_review import review_policy
 
 
 class _FakeDocRepo:
@@ -142,6 +143,7 @@ def test_save_step_persists_all_artifacts() -> None:
         answer_cache=answer_cache,
         change_event_publisher=publisher,
         config=None,
+        review_policy=review_policy(),
     )
     ctx = SimpleNamespace(
         company_id='co',
@@ -174,7 +176,11 @@ def test_save_step_persists_all_artifacts() -> None:
 def test_save_step_idempotent_on_committed_version() -> None:
     doc_repo = _FakeDocRepo()
     step = SaveStep(
-        document_repository=doc_repo, chunk_repository=None, vector_write=None, config=None
+        document_repository=doc_repo,
+        chunk_repository=None,
+        vector_write=None,
+        config=None,
+        review_policy=review_policy(),
     )
     ctx = SimpleNamespace(
         company_id='co',
@@ -279,6 +285,7 @@ def test_save_step_normalizes_metrics_then_materializes_kpis() -> None:
         document_table_repository=_FakeTableRepo(),
         unit_of_work=unit_of_work,
         config=None,
+        review_policy=review_policy(),
     )
 
     result = asyncio.run(step.run(_financial_context()))
@@ -306,6 +313,7 @@ def test_save_step_rolls_back_when_metric_persistence_fails() -> None:
         document_table_repository=_FakeTableRepo(),
         unit_of_work=unit_of_work,
         config=None,
+        review_policy=review_policy(),
     )
 
     with pytest.raises(DatabaseError, match='metric write failed'):

@@ -14,7 +14,7 @@ import {
   SourceViewerContent,
   sourceHighlightStart,
 } from '@/components/ui/source-viewer-content';
-import { messages } from '@/lib/messages';
+import { messages, sourceViewerNeedsReviewMessage } from '@/lib/messages';
 import {
   ApiSourceViewerError,
   fetchOriginalDocument,
@@ -464,7 +464,9 @@ export function SourceViewer({
 
             {needsReview && (
               <InlineNotice tone="warning">
-                <span className="text-sm text-primary">{messages.sourceViewer.needsReview}</span>
+                <span className="text-sm text-primary">
+                  {sourceViewerNeedsReviewMessage(data?.needs_review_reason)}
+                </span>
               </InlineNotice>
             )}
 

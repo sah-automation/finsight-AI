@@ -3101,6 +3101,8 @@ export interface components {
             document_status: ("draft" | "final") | null;
             /** Needs Review */
             needs_review: boolean;
+            /** Needs Review Reason */
+            needs_review_reason: ("units_missing" | "currency_missing" | "low_confidence" | "table_ambiguous") | null;
             /** Newer Version Available */
             newer_version_available: boolean;
             /** Newer Version Id */
@@ -3142,6 +3144,8 @@ export interface components {
             column_types: ("text" | "number" | "percent" | "currency" | "date")[];
             /** Notes */
             notes: string[];
+            /** Title */
+            title: string | null;
             /** Units */
             units: string | null;
             /** Currency */

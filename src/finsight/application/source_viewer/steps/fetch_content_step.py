@@ -38,10 +38,12 @@ class FetchContentStep:
         chunk_repository: ChunkRepository | None = None,
         table_repository: DocumentTableRepository | None = None,
         max_table_rows: int | None = None,
+        review_policy: Any = None,
     ) -> None:
         self._chunk_repository = chunk_repository
         self._table_repository = table_repository
         self._max_table_rows = max_table_rows
+        self._review_policy = review_policy
 
     def _t_type(self, context: SourceViewerContext) -> Any:
         value = _get_attr(context, 't_type', 'type', 'content_type_hint')
@@ -215,6 +217,7 @@ class FetchContentStep:
     async def run(self, context: SourceViewerContext) -> StepResult:
         """Execute this pipeline step."""
         context.max_table_rows = self._max_table_rows
+        context.review_policy = self._review_policy
         self._ensure_highlight(context)
         company_id = _get_attr(context, 'company_id', 'companyId', 'tenant_id', 'company')
         version_id = _get_attr(context, 'version_id', 'versionId', 'version')
