@@ -651,6 +651,7 @@ export const messages = {
     newerVersionAvailable: 'A newer version of this document exists.',
     viewNewerVersion: 'View newer version',
     citation: 'Citation',
+    sourceOf: (current: string | number, total: number) => `Source ${current} of ${total}`,
     noContent: 'No content available for this citation.',
     textContent: 'Text',
     tableContent: 'Table',

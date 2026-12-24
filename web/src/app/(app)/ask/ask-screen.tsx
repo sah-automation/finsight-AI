@@ -494,7 +494,8 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
                       </p>
                     ))}
                     {citations.length > 0 && (
-                      <div className="srcrow flex flex-wrap items-center gap-3" role="list" aria-label={messages.ask.sources(citations.length)}>
+                      <div className="srcrow flex flex-wrap items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-3" role="list" aria-label={messages.ask.sources(citations.length)}>
                         {citations.map((c) => (
                           <span className="chip" key={c.citationId} role="listitem">
                             <button
@@ -527,6 +528,7 @@ export function AskScreen({ user, permissions }: AskScreenProps) {
                             </span>
                           </span>
                         ))}
+                        </div>
                         <div className="acts flex gap-0 ml-auto relative">
                           <button className="ib size-9 rounded-md text-secondary hover:bg-subtle hover:text-primary" aria-label={messages.ask.copyAnswer}>
                             <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.75" /><path d="M5 15V6a2 2 0 0 1 2-2h9" fill="none" stroke="currentColor" strokeWidth="1.75" /></svg>

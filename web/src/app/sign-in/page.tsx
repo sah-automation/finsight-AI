@@ -46,20 +46,22 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
           </h1>
           <p className="mt-1 text-sm text-secondary">{messages.signIn.subtitle}</p>
 
-          {expired ? (
-            <InlineNotice tone="info" role="alert" className="mt-5">
-              {messages.session.ended}
-            </InlineNotice>
-          ) : null}
+          <div className="mt-5 space-y-4">
+            {expired ? (
+              <InlineNotice tone="info" role="alert">
+                {messages.session.ended}
+              </InlineNotice>
+            ) : null}
 
-          {invitationCode ? (
-            <InlineNotice tone="info" role="status" className="mt-5">
-              <p className="text-sm">
-                Signing in via an invitation. After signing in, your account will be activated as a
-                company admin.
-              </p>
-            </InlineNotice>
-          ) : null}
+            {invitationCode ? (
+              <InlineNotice tone="info" role="status">
+                <p className="text-sm">
+                  Signing in via an invitation. After signing in, your account will be activated as a
+                  company admin.
+                </p>
+              </InlineNotice>
+            ) : null}
+          </div>
 
           <div className="mt-5">
             <SignInForm invitationCode={invitationCode} />
