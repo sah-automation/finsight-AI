@@ -25,6 +25,8 @@ from finsight.domain.value_objects.change_event_type import ChangeEventType
 from finsight.domain.value_objects.document_change_event import DocumentChangeEvent
 from finsight.domain.value_objects.reader_result import ReaderResult
 
+from ._ordered_block_save import persist_version_ordered_blocks
+
 
 async def _awaitv(value: Any) -> Any:
     if inspect.isawaitable(value):
@@ -570,6 +572,13 @@ class PipelineStepWorker:
             'table_repository',
             'tables_repository',
             'table_store',
+            default=None,
+        )
+        self.document_ordered_block_repository = _first(
+            kwargs,
+            'document_ordered_block_repository',
+            'ordered_block_repository',
+            'ordered_blocks',
             default=None,
         )
         self.reader = _first(kwargs, 'reader', 'document_reader', 'primary_reader', default=None)
@@ -1828,6 +1837,18 @@ class PipelineStepWorker:
                 reader_result if reader_result is not None else reader_data,
             )
             reader_data['document_tables'] = persisted_tables
+            # ordered blocks are recomputed on every save (delta tracking keeps
+            # chunk ids while block positions move), inside this same transaction
+            await persist_version_ordered_blocks(
+                self.document_ordered_block_repository,
+                company_id=_coerce_company(company_id),
+                version_id=str(version_id),
+                document_id=str(document_id),
+                reader_result=reader_result if reader_result is not None else reader_data,
+                chunks=chunk_entities or [],
+                persisted_tables=persisted_tables,
+                config=self.config,
+            )
             # persist changed/new chunk records via the chunk repository
             if self.chunk_repository is not None and chunk_entities:
                 method = getattr(self.chunk_repository, 'upsert_chunks', None)

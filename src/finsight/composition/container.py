@@ -692,6 +692,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             'job_progress',
             'document_repository',
             'document_table_repository',
+            'document_ordered_block_repository',
             'chunk_repository',
             'vector_write',
             'answer_cache',
@@ -797,6 +798,9 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
     document_table_repository = provided_deps.get(
         'document_table_repository'
     ) or build_document_table_repository(session=session, config=config, **_extra)
+    document_ordered_block_repository = provided_deps.get(
+        'document_ordered_block_repository'
+    ) or build_document_ordered_block_repository(session=session, config=config, **_extra)
     chunk_repository = provided_deps.get('chunk_repository') or build_chunk_repository(
         session=session, config=config, **_extra
     )
@@ -853,6 +857,9 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             'document_repository',
             'chunk_repository',
             'document_table_repository',
+            'document_ordered_block_repository',
+            'ordered_block_repository',
+            'ordered_blocks',
             'document_tables_repository',
             'document_table_repo',
             'table_repository',
@@ -922,6 +929,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         page_router=page_router,
         document_repository=document_repository,
         document_table_repository=document_table_repository,
+        document_ordered_block_repository=document_ordered_block_repository,
         chunk_repository=chunk_repository,
         vector_store=vector_write,
         vector_write=vector_write,
@@ -1259,6 +1267,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         object_storage=object_storage,
         document_repository=document_repository,
         document_table_repository=document_table_repository,
+        document_ordered_block_repository=document_ordered_block_repository,
         chunk_repository=chunk_repository,
         vector_store=vector_write,
         vector_write=vector_write,
@@ -1922,6 +1931,42 @@ def _build_document_table_repository_impl(*args: Any, **kwargs: Any) -> Any:
         except Exception:  # noqa: S112
             continue
     return None
+
+
+def build_document_ordered_block_repository(*args: Any, **kwargs: Any) -> Any:
+    return _build_document_ordered_block_repository_impl(*args, **kwargs)
+
+
+def _build_document_ordered_block_repository_impl(*args: Any, **kwargs: Any) -> Any:
+    provided = _existing(
+        kwargs,
+        'document_ordered_block_repository',
+        'ordered_block_repository',
+        'ordered_blocks',
+    )
+    if provided is not None:
+        return provided
+    config = resolve_config(*args, **kwargs)
+    session = resolve_session(*args, **kwargs)
+    _extra = {
+        k: v
+        for k, v in kwargs.items()
+        if k not in _SESSION_KEYS
+        and k not in _CONFIG_KEYS
+        and k
+        not in {
+            'document_ordered_block_repository',
+            'ordered_block_repository',
+            'ordered_blocks',
+        }
+    }
+    Cls = _import_adapter(
+        'finsight.adapters.repositories.postgres_document_ordered_block_repository',
+        'PostgresDocumentOrderedBlockRepository',
+    )
+    if Cls is not None:
+        return Cls(session=session, config=config, **_extra)
+    raise RuntimeError('PostgresDocumentOrderedBlockRepository is required')
 
 
 def build_chunk_repository(*args: Any, **kwargs: Any) -> Any:
@@ -3095,6 +3140,9 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
             'document_repository',
             'chunk_repository',
             'document_table_repository',
+            'document_ordered_block_repository',
+            'ordered_block_repository',
+            'ordered_blocks',
             'document_tables_repository',
             'document_table_repo',
             'table_repository',
@@ -3188,6 +3236,16 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
     )
     if document_table_repository is None:
         document_table_repository = build_document_table_repository(
+            config=config, session=session, **_extra0
+        )
+    document_ordered_block_repository = _existing(
+        kwargs,
+        'document_ordered_block_repository',
+        'ordered_block_repository',
+        'ordered_blocks',
+    )
+    if document_ordered_block_repository is None:
+        document_ordered_block_repository = build_document_ordered_block_repository(
             config=config, session=session, **_extra0
         )
     chunk_repository = _existing(kwargs, 'chunk_repository', 'chunks', 'chunk_store')
@@ -3310,6 +3368,7 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
     factory = StepFactory(
         document_repository=document_repository,
         document_table_repository=document_table_repository,
+        document_ordered_block_repository=document_ordered_block_repository,
         chunk_repository=chunk_repository,
         vector_store=vector_store,
         vector_write=vector_write,
