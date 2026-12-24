@@ -38,6 +38,8 @@ SWITCH_TO_TEST_FILE = {
     'llm_transport': 'test_llm_transport_switch.py',
     'identity_directory': 'test_identity_directory_switch.py',
     'token_verification': 'test_token_verification_switch.py',
+    'ordered_blocks': 'test_ordered_blocks_switch.py',
+    'chunk_highlight': 'test_chunk_highlight_switch.py',
 }
 
 
