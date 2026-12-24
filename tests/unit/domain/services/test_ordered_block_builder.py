@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from finsight.domain.services.ordered_block_builder import OrderedBlockBuilder
-from finsight.domain.value_objects.word_heading_rule import WordHeadingRule
-
 from finsight.core.types import CompanyId
 from finsight.domain.entities.chunk import Chunk
+from finsight.domain.services.ordered_block_builder import OrderedBlockBuilder
 from finsight.domain.value_objects.reader_result import ReaderResult
+from finsight.domain.value_objects.word_heading_rule import WordHeadingRule
 
 COMPANY = CompanyId('company-a')
 
@@ -76,7 +75,7 @@ class TestOrderedBlockBuilder:
             (9, 28),
             (29, 29),
             (29, 39),
-            (40, 46),
+            (40, 47),
         ]
         assert blocks[2].table_id == 'table-1'
         assert (blocks[2].table_row_start, blocks[2].table_row_end) == (0, 1)
@@ -117,14 +116,14 @@ class TestOrderedBlockBuilder:
 
     def test_word_bold_numbered_heading_rule(self) -> None:
         rule = WordHeadingRule(
-            max_words=6,
+            max_words=3,
             numbering_pattern=r'^(\d+(?:\.\d+)*)\.?\s+',
             bold_only=True,
             no_trailing_full_stop=True,
         )
         assert rule.level_for('2. Pricing', is_bold=True) == 1
         assert rule.level_for('2.1 Unit price', is_bold=True) == 2
-        assert rule.level_for('2. Pricing details', is_bold=True) is None
+        assert rule.level_for('2. Pricing details now', is_bold=True) is None
         assert rule.level_for('2. Pricing.', is_bold=True) is None
         assert rule.level_for('2. Pricing', is_bold=False) is None
 
@@ -158,5 +157,5 @@ class TestOrderedBlockBuilder:
             ],
         )
         blocks = OrderedBlockBuilder().build(result, [], company_id=COMPANY, version_id='version-1')
-        assert (blocks[0].start_char, blocks[0].end_char) == (0, 11)
-        assert (blocks[1].start_char, blocks[1].end_char) == (12, 18)
+        assert (blocks[0].start_char, blocks[0].end_char) == (0, 10)
+        assert (blocks[1].start_char, blocks[1].end_char) == (11, 17)

@@ -54,6 +54,7 @@ from .table_review_config import TableReviewConfig
 from .traffic_config import TrafficConfig
 from .vector_store_config import VectorStoreConfig
 from .web_config import WebConfig
+from .word_heading_rule_config import WordHeadingRuleConfig
 
 
 class Config(StrictBaseModel):
@@ -105,6 +106,8 @@ class Config(StrictBaseModel):
     # Table review vocabulary (header words + ISO codes) used by ingestion
     # and the source viewer. Required: the rule fails loudly without it.
     table_review: TableReviewConfig
+    # Config-driven Word bold/numbered heading rule (no wording in code).
+    word_heading_rule: WordHeadingRuleConfig
 
     @model_validator(mode='before')
     @classmethod

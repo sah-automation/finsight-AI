@@ -610,3 +610,12 @@ golden_set:
 audit_log:
   page_size_default: 50
   page_size_max: 100
+
+# ============================================================
+# Word bold/numbered heading rule (Group 2 ordered blocks)
+# ============================================================
+word_heading_rule:
+  max_words: 8
+  numbering_pattern: "^(\\d+(?:\\.\\d+)*)\\.?\\s+"
+  bold_only: true
+  no_trailing_full_stop: true

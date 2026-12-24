@@ -19,6 +19,10 @@ class ReaderResult:
     page_numbers: list[int] = field(default_factory=list)
     confidence: object = None
     locators: list[object] = field(default_factory=list)
+    # Reader-native ordered stream (paragraphs, headings, table refs) used to
+    # build ordered blocks without changing the flattened ``text`` that chunk
+    # ids and hashes are derived from.
+    ordered_stream: list[dict[str, object]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not isinstance(self.text, str):

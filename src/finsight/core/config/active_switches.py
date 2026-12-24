@@ -158,6 +158,12 @@ _SWITCH_FIELDS: dict[str, tuple[str, ...]] = {
         'queue_max_wait_seconds',
     ),
     'metric_normalization': ('enabled',),
+    'word_heading_rule': (
+        'max_words',
+        'numbering_pattern',
+        'bold_only',
+        'no_trailing_full_stop',
+    ),
 }
 
 # Section aliases for dict-shaped configs and alternate field spellings.
