@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
-from typing import Any
+from decimal import Decimal
+from typing import TYPE_CHECKING, Any
 
 from ._step_helpers import _as_int, _get_attr, _text
 
+if TYPE_CHECKING:
+    from finsight.domain.services.table_review_policy import TableReviewPolicy
+
 _COLUMN_TYPES = frozenset({'text', 'number', 'percent', 'currency', 'date'})
-_REVIEW_REASONS = frozenset(
-    {'units_missing', 'currency_missing', 'low_confidence', 'table_ambiguous'}
-)
-_CURRENCY_MARKS = ('$', '€', '£', '₹', '¥')
-_ISO_DATE_MIN_LEN = 10
 
 
 def _format_cell(value: Any) -> str:
@@ -26,34 +24,6 @@ def _format_cell(value: Any) -> str:
     if isinstance(value, float):
         return format(Decimal(str(value)), 'f')
     return _text(value)
-
-
-def _decimal_of(value: str) -> Decimal | None:
-    cleaned = value.strip().replace(',', '')
-    for mark in _CURRENCY_MARKS:
-        cleaned = cleaned.replace(mark, '')
-    try:
-        return Decimal(cleaned)
-    except InvalidOperation:
-        return None
-
-
-def _infer_column_type(values: list[str], currency: str | None) -> str:
-    filled = [value.strip() for value in values if value.strip()]
-    if not filled:
-        return 'text'
-    if all(value.endswith('%') and _decimal_of(value[:-1]) is not None for value in filled):
-        return 'percent'
-    if currency or any(any(mark in value for mark in _CURRENCY_MARKS) for value in filled):
-        return 'currency'
-    if all(_decimal_of(value) is not None for value in filled):
-        return 'number'
-    if all(
-        len(value) >= _ISO_DATE_MIN_LEN and value[4:5] == '-' and value[7:8] == '-'
-        for value in filled
-    ):
-        return 'date'
-    return 'text'
 
 
 def _raw_payload(table: Any) -> dict[str, Any]:
@@ -105,11 +75,9 @@ def _rows_from(raw: dict[str, Any], headers: list[str]) -> tuple[list[list[str]]
     return rows, note_rows
 
 
-def _column_types_from(
-    raw: dict[str, Any], rows: list[list[str]], currency: str | None
-) -> list[str]:
+def _provided_column_types(raw: dict[str, Any], width: int) -> list[str] | None:
+    """Return stored column types when they match the window width."""
     provided = raw.get('column_types')
-    width = len(rows[0]) if rows else 0
     if (
         width
         and isinstance(provided, list)
@@ -117,10 +85,7 @@ def _column_types_from(
         and all(str(item) in _COLUMN_TYPES for item in provided)
     ):
         return [str(item) for item in provided]
-    return [
-        _infer_column_type([row[index] if index < len(row) else '' for row in rows], currency)
-        for index in range(len(rows[0]) if rows else 0)
-    ]
+    return None
 
 
 def _notes_from(raw: dict[str, Any]) -> list[str]:
@@ -132,19 +97,45 @@ def _notes_from(raw: dict[str, Any]) -> list[str]:
     return []
 
 
-def _review_status(
-    raw: dict[str, Any], column_types: list[str], units: str | None, currency: str | None
-) -> tuple[bool, str | None]:
-    reason: str | None = None
-    if 'number' in column_types and units is None:
-        reason = 'units_missing'
-    elif 'currency' in column_types and currency is None:
-        reason = 'currency_missing'
-    if reason is None:
-        raw_reason = raw.get('needs_review_reason')
-        if raw_reason is not None and str(raw_reason) in _REVIEW_REASONS:
-            reason = str(raw_reason)
-    return bool(raw.get('needs_review')) or reason is not None, reason
+_SHEET_KEYS = ('sheet_name', 'sheet', 'worksheet')
+
+
+def _is_spreadsheet(table: Any, raw: dict[str, Any], metadata: dict[str, Any]) -> bool:
+    """A sheet name exists only for spreadsheet tables."""
+    if _text(raw.get('sheet_name')) or _get_attr(table, 'sheet_name', 'sheet', 'worksheet'):
+        return True
+    return any(_text(metadata.get(key)) for key in _SHEET_KEYS)
+
+
+def _title_of(raw: dict[str, Any], metadata: dict[str, Any]) -> str | None:
+    """Table title comes from the stored heading/title metadata, never invented."""
+    for value in (
+        raw.get('title'),
+        metadata.get('title'),
+        metadata.get('heading'),
+        metadata.get('nearest_heading'),
+        metadata.get('section'),
+    ):
+        text = _text(value)
+        if text:
+            return text
+    return None
+
+
+def _sheet_name_of(table: Any, raw: dict[str, Any], metadata: dict[str, Any]) -> str | None:
+    if not _is_spreadsheet(table, raw, metadata):
+        return None
+    for value in (
+        raw.get('sheet_name'),
+        _get_attr(table, 'sheet_name'),
+        metadata.get('sheet_name'),
+        metadata.get('sheet'),
+        metadata.get('worksheet'),
+    ):
+        text = _text(value)
+        if text:
+            return text
+    return None
 
 
 def _window_rows(
@@ -183,6 +174,7 @@ def _one_table(  # noqa: PLR0913
     used_ids: set[str],
     page_number: int | None,
     page_count: int | None,
+    review_policy: TableReviewPolicy,
 ) -> dict[str, Any]:
     raw = _raw_payload(table)
     headers = _headers_from(raw, raw.get('rows', [None])[0] if raw.get('rows') else None)
@@ -198,46 +190,53 @@ def _one_table(  # noqa: PLR0913
         all_rows = all_rows[1:]
     window, row_offset = _window_rows(all_rows, max_rows, locator)
     raw_id = _get_attr(table, 'table_id', 'id') or raw.get('table_id') or raw.get('id')
-    units = _text(raw.get('units')) or None
-    currency = _text(raw.get('currency')) or None
-    column_types = _column_types_from(raw, all_rows, currency)
-    needs_review, reason = _review_status(raw, column_types, units, currency)
     raw_metadata = raw.get('metadata')
     metadata: dict[str, Any] = raw_metadata if isinstance(raw_metadata, dict) else {}
-    label = (
-        raw.get('sheet_name')
-        or _get_attr(table, 'sheet_name')
-        or metadata.get('sheet_name')
-        or metadata.get('title')
+    # One shared rule decides currency, units, column types and review state,
+    # so ingestion and the viewer cannot disagree.
+    review = review_policy.evaluate(
+        {
+            'headers': headers,
+            'rows': all_rows,
+            'units': raw.get('units'),
+            'currency': raw.get('currency'),
+            'column_types': _provided_column_types(raw, len(headers)),
+            'needs_review': raw.get('needs_review'),
+            'needs_review_reason': raw.get('needs_review_reason'),
+        }
     )
     return {
         'table_id': _unique_id(_text(raw_id) or None, used_ids),
         'headers': headers,
         'rows': window,
-        'column_types': column_types,
+        'column_types': review['column_types'],
         'notes': _notes_from(raw) + extracted_notes,
-        'units': units,
-        'currency': currency,
-        'needs_review': needs_review,
-        'needs_review_reason': reason,
+        'units': review['units'],
+        'currency': review['currency'],
+        'needs_review': bool(review['needs_review']),
+        'needs_review_reason': review['needs_review_reason'],
         'row_offset': row_offset,
         'total_rows': len(all_rows),
         'rows_truncated': row_offset + len(window) < len(all_rows),
         'page_number': _as_int(_get_attr(table, 'page', 'page_number')) or page_number,
         'page_count': page_count,
-        'sheet_name': _text(label) or None,
+        'title': _title_of(raw, metadata),
+        'sheet_name': _sheet_name_of(table, raw, metadata),
     }
 
 
-def normalize_tables(
+def normalize_tables(  # noqa: PLR0913
     raw_tables: Any,
     *,
     max_rows: int,
+    review_policy: TableReviewPolicy,
     locator: dict[str, Any] | None = None,
     page_number: int | None = None,
     page_count: int | None = None,
 ) -> list[dict[str, Any]]:
     """Return v1 tables with unique ids, typed columns and bounded row windows."""
+    if review_policy is None:
+        raise ValueError('review_policy must be supplied from config')
     entries = raw_tables if isinstance(raw_tables, list) else list(raw_tables or [])
     used_ids: set[str] = set()
     return [
@@ -248,6 +247,7 @@ def normalize_tables(
             used_ids=used_ids,
             page_number=page_number,
             page_count=page_count,
+            review_policy=review_policy,
         )
         for table in entries
         if table is not None

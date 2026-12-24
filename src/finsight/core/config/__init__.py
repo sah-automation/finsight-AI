@@ -57,6 +57,7 @@ from .models import (
     SecurityConfig,
     StorageConfig,
     SwitchesConfig,
+    TableReviewConfig,
     TrafficConfig,
     VectorStoreConfig,
 )
@@ -113,6 +114,7 @@ __all__ = [
     'SecurityConfig',
     'StorageConfig',
     'SwitchesConfig',
+    'TableReviewConfig',
     'TrafficConfig',
     'VectorStoreConfig',
     'aws_client_settings',

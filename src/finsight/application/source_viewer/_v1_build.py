@@ -263,6 +263,7 @@ def build_v1_content(
     context: Any,
     *,
     max_rows: int,
+    review_policy: Any,
     page_number: int | None,
     page_count: int | None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None]:
@@ -272,6 +273,7 @@ def build_v1_content(
     tables = normalize_tables(
         context.tables,
         max_rows=max_rows,
+        review_policy=review_policy,
         locator=_locator(context),
         page_number=page_number,
         page_count=page_count,

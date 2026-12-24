@@ -40,6 +40,11 @@ _SWITCH_FIELDS: dict[str, tuple[str, ...]] = {
     ),
     'protection': ('waf_enabled', 'api_rate_limit_per_second', 'api_burst_limit'),
     'encryption': ('key_mode', 'kms_key_alias'),
+    'table_review': (
+        'unit_price_terms',
+        'quantity_terms',
+        'iso_currency_codes',
+    ),
     'documents': (
         'reader',
         'scan_reader',

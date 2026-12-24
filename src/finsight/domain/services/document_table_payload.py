@@ -162,6 +162,11 @@ def render_html(headers: list[Any], rows: list[Any]) -> str:
 
 def build_metadata(raw: Any, ordinal: int) -> dict[str, Any]:
     metadata: dict[str, Any] = {}
+    nested = first_value(raw, 'metadata')
+    if isinstance(nested, Mapping):
+        for name in METADATA_KEYS:
+            if name in nested and nested[name] is not None:
+                metadata[name] = jsonable(nested[name])
     for name in METADATA_KEYS:
         value = first_value(raw, name)
         if value is not None:

@@ -648,6 +648,12 @@ export const messages = {
     error: 'Source temporarily unavailable. Please try again.',
     notAvailable: 'This source is not available.',
     needsReview: 'Needs review. Some numbers couldn’t be read with confidence.',
+    needsReviewReasons: {
+      currency_missing: 'Needs review. The currency is not specified in this table.',
+      units_missing: 'Needs review. The units or scale are not specified in this table.',
+      low_confidence: 'Needs review. Some numbers couldn’t be read with confidence.',
+      table_ambiguous: 'Needs review. This table layout could not be interpreted confidently.',
+    },
     newerVersionAvailable: 'A newer version of this document exists.',
     viewNewerVersion: 'View newer version',
     citation: 'Citation',
@@ -657,6 +663,11 @@ export const messages = {
     tableContent: 'Table',
   },
 } as const;
+
+export function sourceViewerNeedsReviewMessage(reason: string | null | undefined): string {
+  const byReason: Record<string, string> = messages.sourceViewer.needsReviewReasons;
+  return (reason && byReason[reason]) || messages.sourceViewer.needsReview;
+}
 
 const signInMessageByCode: Record<SignInErrorCode, string> = {
   invalid_credentials: messages.signIn.invalidCredentials,

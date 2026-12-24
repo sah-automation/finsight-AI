@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from finsight.domain.services.table_review_policy import TableReviewPolicy
+
 
 def _docs_config(config: Any) -> Any:
     docs_cfg = getattr(config, 'documents', None)
@@ -36,4 +38,13 @@ def resolve_source_viewer_max_table_rows(config: Any) -> int:
     return int(_get_field(_docs_config(config), 'source_viewer_max_table_rows'))
 
 
-__all__ = ['resolve_source_viewer_max_table_rows', 'resolve_source_viewer_settings']
+def resolve_table_review_policy(config: Any) -> TableReviewPolicy:
+    """Return the shared review rule for this config (fail loudly if missing)."""
+    return TableReviewPolicy.from_config(config)
+
+
+__all__ = [
+    'resolve_source_viewer_max_table_rows',
+    'resolve_source_viewer_settings',
+    'resolve_table_review_policy',
+]

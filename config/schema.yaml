@@ -349,6 +349,52 @@ documents:
   # Owner: backend/source-viewer. Validation: 1..2000. Rollback: raise to 2000 to disable truncation.
   source_viewer_max_table_rows: 200
   source_viewer_signing_key: "${SOURCE_VIEWER_SIGNING_KEY}"
+
+# ============================================================
+# Table Review (item 7): shared rule vocabulary
+# ============================================================
+# Owner: backend/ingestion + backend/source-viewer.
+# Validation: non-empty, unique term lists; 3-letter ISO 4217 codes only.
+# Rollback: restore the previous term lists; a missing section refuses to start.
+table_review:
+  # Header words that mean a per-unit price column (needs currency, never a scale).
+  unit_price_terms:
+    - "unit price"
+    - "unit cost"
+    - "unit rate"
+    - "price per unit"
+    - "price/unit"
+    - "rate per unit"
+  # Header words that mean a quantity/count column (never needs a scale).
+  quantity_terms:
+    - "quantity"
+    - "qty"
+    - "number of units"
+    - "units ordered"
+    - "order quantity"
+    - "minimum order"
+  # ISO 4217 codes recognised when one appears alone in a header.
+  iso_currency_codes:
+    - "USD"
+    - "EUR"
+    - "GBP"
+    - "CAD"
+    - "AUD"
+    - "NZD"
+    - "JPY"
+    - "CNY"
+    - "INR"
+    - "CHF"
+    - "SEK"
+    - "NOK"
+    - "DKK"
+    - "SGD"
+    - "HKD"
+    - "ZAR"
+    - "BRL"
+    - "MXN"
+    - "AED"
+    - "SAR"
 retrieval:
   hybrid_search_enabled: true
   vector_weight: 0.7

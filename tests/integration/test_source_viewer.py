@@ -28,6 +28,7 @@ from finsight.composition.composition_container import CompositionContainer
 from finsight.core.config import reset_config
 from finsight.core.config.models.documents_config import DocumentsConfig
 from finsight.entrypoints.api import source_viewer
+from tests.support.table_review import review_policy
 
 if TYPE_CHECKING:
     from finsight.application.source_viewer.source_viewer_context import SourceViewerContext
@@ -93,6 +94,7 @@ class _FetchContentStep:
         context.content_type = 'text'
         context.needs_review = False
         context.max_table_rows = DocumentsConfig().source_viewer_max_table_rows
+        context.review_policy = review_policy()
         return StepResult.continue_(context)
 
 

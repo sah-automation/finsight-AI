@@ -65,19 +65,40 @@ def _page_fields(
     return page, page_count
 
 
+def _review_fields(context: SourceViewerContext, tables: list[dict[str, Any]]) -> tuple[bool, Any]:
+    needs_review = bool(context.needs_review) or any(t['needs_review'] for t in tables)
+    reason = next(
+        (
+            t['needs_review_reason']
+            for t in tables
+            if t['needs_review'] and t.get('needs_review_reason')
+        ),
+        None,
+    )
+    return needs_review, reason
+
+
 def _available_result(context: SourceViewerContext, initial: dict[str, Any]) -> SourceViewerResult:
     page_number, page_count = _page_fields(context, initial)
     max_rows = _as_int(_get_attr(context, 'max_table_rows'))
     if max_rows is None:
         raise ValueError('max_table_rows must be supplied from config')
+    review_policy = _get_attr(context, 'review_policy')
+    if review_policy is None:
+        raise ValueError('review_policy must be supplied from config')
     blocks, tables, highlight = build_v1_content(
-        context, max_rows=max_rows, page_number=page_number, page_count=page_count
+        context,
+        max_rows=max_rows,
+        review_policy=review_policy,
+        page_number=page_number,
+        page_count=page_count,
     )
     doc_obj = context.document_obj
     version_obj = context.version_obj
     doc_status = _normalize_doc_status(
         _coalesce(_get_attr(doc_obj, 'status'), _get_attr(context, 'document_status'))
     )
+    needs_review, reason = _review_fields(context, tables)
     return SourceViewerResult(
         schema_version=1,
         status='available',
@@ -92,7 +113,8 @@ def _available_result(context: SourceViewerContext, initial: dict[str, Any]) -> 
         category=_coalesce(_get_attr(doc_obj, 'category'), _get_attr(context, 'category')),
         period=_coalesce(_get_attr(doc_obj, 'period'), _get_attr(context, 'period')),
         document_status=doc_status,
-        needs_review=bool(context.needs_review) or any(t['needs_review'] for t in tables),
+        needs_review=needs_review,
+        needs_review_reason=reason,
         newer_version_available=bool(context.newer_available),
         newer_version_id=context.newer_id,
         original_available=bool(context.original_available),

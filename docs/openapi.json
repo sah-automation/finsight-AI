@@ -8061,6 +8061,23 @@
             "type": "boolean",
             "title": "Needs Review"
           },
+          "needs_review_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "units_missing",
+                  "currency_missing",
+                  "low_confidence",
+                  "table_ambiguous"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needs Review Reason"
+          },
           "newer_version_available": {
             "type": "boolean",
             "title": "Newer Version Available"
@@ -8146,6 +8163,7 @@
           "period",
           "document_status",
           "needs_review",
+          "needs_review_reason",
           "newer_version_available",
           "newer_version_id",
           "original_available",
@@ -8214,6 +8232,17 @@
             },
             "type": "array",
             "title": "Notes"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "units": {
             "anyOf": [
@@ -8312,6 +8341,7 @@
           "rows",
           "column_types",
           "notes",
+          "title",
           "units",
           "currency",
           "needs_review",

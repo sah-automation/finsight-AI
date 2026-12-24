@@ -8,7 +8,7 @@ is the single place that knows the aliases used across the reader adapters.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from finsight.core.types import CompanyId, DocumentId
 from finsight.domain.entities.document_table import DocumentTable
@@ -39,9 +39,18 @@ from finsight.domain.services.document_table_payload import (
     unique_table_id,
 )
 
+if TYPE_CHECKING:
+    from finsight.domain.services.table_review_policy import TableReviewPolicy
+
 
 class DocumentTableNormalizer:
     """Convert raw reader tables into :class:`DocumentTable` entities."""
+
+    def __init__(self, *, review_policy: TableReviewPolicy | None = None) -> None:
+        # The saved review flag is the single source of truth for both the
+        # Documents screen and the source viewer, so the shared policy is
+        # applied here at ingestion time.
+        self._review_policy = review_policy
 
     def normalize(self, *args: Any, **kwargs: Any) -> Any:
         return self._normalize_impl(*args, **kwargs)
@@ -183,6 +192,7 @@ class DocumentTableNormalizer:
             value = first_value(raw, *names)
             if value is not None:
                 payload[target] = jsonable(value)
+        self._apply_review(payload, raw)
         return payload, active
 
     @staticmethod
@@ -200,6 +210,36 @@ class DocumentTableNormalizer:
         if override is not None:
             return as_bool(override)
         return as_bool(first_value(raw, *REVIEW_KEYS), default=False)
+
+    def _apply_review(
+        self,
+        payload: dict[str, Any],
+        raw: dict[str, Any],
+    ) -> None:
+        """Persist the shared review rule so the viewer cannot disagree."""
+        if self._review_policy is None:
+            return
+        headers = [str(item) for item in payload.get('headers') or []]
+        rows = [
+            list(row) if isinstance(row, (list, tuple)) else [row]
+            for row in payload.get('rows') or []
+        ]
+        review = self._review_policy.evaluate(
+            {
+                'headers': headers,
+                'rows': rows,
+                'units': first_value(raw, *UNIT_KEYS),
+                'currency': first_value(raw, *CURRENCY_KEYS),
+                'needs_review': self._review_flag(raw, None),
+                'needs_review_reason': first_value(raw, 'needs_review_reason', 'review_reason'),
+            }
+        )
+        if review['currency'] is not None:
+            payload['currency'] = review['currency']
+        if review['units'] is not None:
+            payload['units'] = review['units']
+        payload['needs_review'] = bool(review['needs_review'])
+        payload['needs_review_reason'] = review['needs_review_reason']
 
     @staticmethod
     def _fill_context(
@@ -224,9 +264,11 @@ def normalize_reader_tables(
     company_id: Any = None,
     document_id: Any = None,
     version_id: Any = None,
+    *,
+    review_policy: TableReviewPolicy | None = None,
 ) -> list[DocumentTable]:
     """Normalise every table carried by a ReaderResult-like object."""
-    return DocumentTableNormalizer().normalize_reader_result(
+    return DocumentTableNormalizer(review_policy=review_policy).normalize_reader_result(
         result,
         company_id=company_id,
         document_id=document_id,

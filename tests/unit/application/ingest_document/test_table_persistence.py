@@ -10,6 +10,7 @@ from finsight.application.ingest_document.save_step import SaveStep as SaveWorke
 from finsight.core.errors import DatabaseError
 from finsight.core.types import CompanyId
 from finsight.domain.value_objects.reader_result import ReaderResult
+from tests.support.table_review import review_policy
 
 COMPANY = CompanyId('company-a')
 
@@ -78,6 +79,7 @@ async def test_save_persists_normalised_tables_and_deactivates_previous_version(
     worker = SaveWorker(
         document_repository=documents,
         document_table_repository=tables,
+        review_policy=review_policy(),
     )
 
     result = await worker._handle_request(
@@ -112,6 +114,7 @@ async def test_save_without_reader_tables_still_commits() -> None:
     worker = SaveWorker(
         document_repository=documents,
         document_table_repository=tables,
+        review_policy=review_policy(),
     )
 
     result = await worker._handle_request(
@@ -149,6 +152,7 @@ async def test_table_repository_failure_aborts_the_save_commit() -> None:
     worker = SaveWorker(
         document_repository=documents,
         document_table_repository=tables,
+        review_policy=review_policy(),
     )
 
     with pytest.raises(RuntimeError, match='table store unavailable'):
@@ -169,6 +173,7 @@ async def test_empty_repository_result_is_not_reported_as_persisted() -> None:
     worker = SaveWorker(
         document_repository=documents,
         document_table_repository=tables,
+        review_policy=review_policy(),
     )
 
     result = await worker._handle_request(
