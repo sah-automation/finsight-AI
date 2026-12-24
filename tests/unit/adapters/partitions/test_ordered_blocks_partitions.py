@@ -22,7 +22,9 @@ _MIGRATION = (
 
 def test_ordered_blocks_in_partition_allow_lists() -> None:
     assert _ORDERED_TABLE in DEFAULT_PARTITION_TABLES
-    assert _ORDERED_TABLE in CreateCompany._resolve_tables(object())  # type: ignore[arg-type]
+    company_flow = object.__new__(CreateCompany)
+    company_flow._partition_manager = None
+    assert _ORDERED_TABLE in company_flow._resolve_tables()
 
 
 def test_partition_indexes_include_company_version_order() -> None:

@@ -59,10 +59,8 @@ _DELETE_VERSION_SQL = (
 
 _PURGE_VERSIONS_SQL = (
     'DELETE FROM document_ordered_blocks '
-    'WHERE company_id = :company_id AND version_id IN ('
-    'SELECT id FROM document_versions '
     'WHERE company_id = :company_id '
-    'AND created_at < now() - make_interval(days => :days))'
+    'AND created_at < now() - make_interval(days => :days)'
 )
 
 _PURGE_DELETED_SQL = (

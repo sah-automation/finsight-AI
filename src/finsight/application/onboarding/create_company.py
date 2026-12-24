@@ -31,6 +31,7 @@ _DEFAULT_PARTITION_TABLES = (
     'documents',
     'document_chunks',
     'document_tables',
+    'document_ordered_blocks',
     'metrics',
     'answers',
     'audit_logs',
