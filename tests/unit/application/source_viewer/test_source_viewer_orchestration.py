@@ -9,6 +9,7 @@ from finsight.application.source_viewer import SourceViewer
 from finsight.application.source_viewer.source_viewer_context import SourceViewerContext
 from finsight.application.source_viewer.step_result import StepResult
 from finsight.core.config.models.documents_config import DocumentsConfig
+from tests.support.table_review import review_policy
 
 
 class _OkStep:
@@ -55,6 +56,7 @@ def test_source_viewer_sequence_runs_all_steps() -> None:
     ctx = SourceViewerContext(
         company_id='co1',
         max_table_rows=DocumentsConfig().source_viewer_max_table_rows,
+        review_policy=review_policy(),
     )
     result = asyncio.run(viewer.run(ctx))
     assert result.status == 'available'

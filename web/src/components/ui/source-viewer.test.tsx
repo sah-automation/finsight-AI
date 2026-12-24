@@ -11,6 +11,7 @@ import {
   fetchSourceViewer,
   fetchOriginalDocument,
   reportWrongSource,
+  type SourceViewerResponse,
 } from '@/lib/api/events';
 import {
   tableHighlight,
@@ -370,6 +371,46 @@ describe('SourceViewer', () => {
 
     await waitFor(() => {
       expect(screen.getByText("Needs review. Some numbers couldn’t be read with confidence.")).toBeInTheDocument();
+    });
+  });
+
+  it.each([
+    ['currency_missing', 'Needs review. The currency is not specified in this table.'],
+    ['units_missing', 'Needs review. The units or scale are not specified in this table.'],
+    ['low_confidence', "Needs review. Some numbers couldn’t be read with confidence."],
+    ['table_ambiguous', 'Needs review. This table layout could not be interpreted confidently.'],
+  ])('shows the reason-specific review banner for %s', async (reason, expected) => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(
+      v1Response({
+        needs_review: true,
+        needs_review_reason: reason as SourceViewerResponse['needs_review_reason'],
+      }),
+    );
+
+    renderOpenViewer();
+
+    await waitFor(() => {
+      expect(screen.getByText(expected)).toBeInTheDocument();
+    });
+    if (reason === 'currency_missing' || reason === 'units_missing') {
+      expect(screen.queryByText(/couldn’t be read with confidence/)).not.toBeInTheDocument();
+    }
+  });
+
+  it('renders the table title from the v1 response without hiding it', async () => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(
+      v1Response({
+        blocks: [
+          { block_type: 'table', table_id: 'table-1' },
+        ],
+        tables: [v1Table({ title: '2. Pricing', sheet_name: null })],
+      }),
+    );
+
+    renderOpenViewer();
+
+    await waitFor(() => {
+      expect(screen.getByText('2. Pricing')).toBeInTheDocument();
     });
   });
 

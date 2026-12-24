@@ -72,6 +72,7 @@ class SourceViewerTable(BaseModel):
     rows: list[list[str]]
     column_types: list[ColumnType]
     notes: list[str]
+    title: str | None
     units: str | None
     currency: str | None
     needs_review: bool
@@ -161,6 +162,7 @@ class SourceViewerResponse(BaseModel):
     period: str | None
     document_status: Literal['draft', 'final'] | None
     needs_review: bool
+    needs_review_reason: NeedsReviewReason | None
     newer_version_available: bool
     newer_version_id: str | None
     original_available: bool

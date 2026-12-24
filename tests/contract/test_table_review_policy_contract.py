@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from finsight.domain.services.table_review_policy import TableReviewPolicy
-
 from finsight.application.source_viewer._result import build_source_viewer_result
 from finsight.application.source_viewer.source_viewer_context import SourceViewerContext
 from finsight.core.config import load_config, reset_config
 from finsight.domain.services.document_table_normalizer import normalize_reader_tables
+from finsight.domain.services.table_review_policy import TableReviewPolicy
 
 SECRET = 'secret-key-1234567890-abcdefghijklmnopqrstuvwxyz'  # pragma: allowlist secret
 

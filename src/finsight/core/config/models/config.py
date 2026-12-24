@@ -50,6 +50,7 @@ from .strict_base_model import (
     StrictBaseModel,
 )
 from .switches_config import SwitchesConfig
+from .table_review_config import TableReviewConfig
 from .traffic_config import TrafficConfig
 from .vector_store_config import VectorStoreConfig
 from .web_config import WebConfig
@@ -101,6 +102,9 @@ class Config(StrictBaseModel):
     audit_log: AuditLogConfig | None = None
     # Phase 2.6 - Self-scoped profile delivery
     profile: ProfileConfig | None = None
+    # Table review vocabulary (header words + ISO codes) used by ingestion
+    # and the source viewer. Required: the rule fails loudly without it.
+    table_review: TableReviewConfig
 
     @model_validator(mode='before')
     @classmethod

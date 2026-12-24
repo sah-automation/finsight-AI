@@ -19,6 +19,7 @@ class SourceViewerResult:
     period: Any = None
     document_status: Any = None
     needs_review: bool = False
+    needs_review_reason: Any = None
     newer_version_available: bool = False
     newer_version_id: Any = None
     original_available: bool = False
@@ -85,6 +86,7 @@ class SourceViewerResult:
             'period': self.period,
             'document_status': self.document_status,
             'needs_review': bool(self.needs_review),
+            'needs_review_reason': self.needs_review_reason,
             'newer_version_available': bool(self.newer_version_available),
             'newer_version_id': self.newer_version_id,
             'original_available': bool(self.original_available),

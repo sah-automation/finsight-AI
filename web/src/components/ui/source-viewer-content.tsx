@@ -70,7 +70,7 @@ function columnClass(columnType: string | undefined): string {
 }
 
 function tableTitle(table: SourceViewerTable, index: number): string {
-  const raw = (table.sheet_name ?? table.table_id ?? '').trim();
+  const raw = (table.title ?? table.sheet_name ?? table.table_id ?? '').trim();
   if (/^table[-_\s]?\d+$/i.test(raw) || /^\d+$/.test(raw)) {
     return `Table ${raw.replace(/^table[-_\s]?/i, '')}`;
   }

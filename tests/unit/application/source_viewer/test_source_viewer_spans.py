@@ -13,6 +13,7 @@ from finsight.application.source_viewer.source_viewer_context import SourceViewe
 from finsight.application.source_viewer.step_result import StepResult
 from finsight.core.config.models.documents_config import DocumentsConfig
 from finsight.core.logging.context import bind_request_context, reset_request_context
+from tests.support.table_review import review_policy
 
 pytestmark = pytest.mark.unit
 
@@ -54,6 +55,7 @@ def test_source_viewer_emits_completion_spans_with_duration_and_outcome() -> Non
             document_id='doc1',
             page=1,
             max_table_rows=DocumentsConfig().source_viewer_max_table_rows,
+            review_policy=review_policy(),
         )
         result = asyncio.run(viewer.run(ctx))
         assert result.status == 'available'
@@ -105,6 +107,7 @@ def test_source_viewer_without_tracer_still_works() -> None:
         document_id='doc1',
         page=1,
         max_table_rows=DocumentsConfig().source_viewer_max_table_rows,
+        review_policy=review_policy(),
     )
     result = asyncio.run(viewer.run(ctx))
     assert result.status == 'available'

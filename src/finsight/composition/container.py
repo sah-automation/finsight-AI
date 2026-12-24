@@ -1095,12 +1095,15 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         from .source_viewer import (
             resolve_source_viewer_max_table_rows,
             resolve_source_viewer_settings,
+            resolve_table_review_policy,
         )
 
         retention_days, original_link_ttl = resolve_source_viewer_settings(config)
         # Resolve the table window from config only: the application layer fails
         # loudly on a missing value rather than falling back to a hard-coded limit.
         max_table_rows = resolve_source_viewer_max_table_rows(config)
+        # Same rule for ingestion and viewer, resolved once from config.
+        review_policy = resolve_table_review_policy(config)
 
         source_viewer_use_case = SourceViewer(
             authorize_step=AuthorizeStep(permission_policy=config.permissions),
@@ -1113,6 +1116,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
                 chunk_repository=chunk_repository,
                 table_repository=document_table_repository,
                 max_table_rows=max_table_rows,
+                review_policy=review_policy,
             ),
             fetch_original_step=FetchOriginalStep(
                 object_storage=object_storage,
@@ -3295,6 +3299,7 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
             state_store = None
 
     # Use StepFactory to create step instances
+    from finsight.composition.source_viewer import resolve_table_review_policy
     from finsight.composition.step_factory import StepFactory
 
     factory_extra = {
@@ -3318,6 +3323,7 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
         answer_cache=answer_cache,
         change_event_publisher=change_event_publisher,
         config=config,
+        review_policy=resolve_table_review_policy(config),
         unit_of_work=None,
         queue=queue,
         job_repository=job_repository,

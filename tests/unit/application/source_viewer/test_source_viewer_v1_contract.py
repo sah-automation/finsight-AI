@@ -22,6 +22,7 @@ from finsight.application.source_viewer.steps.resolve_version_step import Resolv
 from finsight.core.config.models.documents_config import DocumentsConfig
 from finsight.core.security.citation_locator import mint_citation_locator
 from finsight.entrypoints.api.source_viewer_response import SourceViewerResponse
+from tests.support.table_review import review_policy
 
 SECRET = 'secret-key-1234567890-abcdefghijklmnopqrstuvwxyz'  # pragma: allowlist secret
 
@@ -155,6 +156,7 @@ def _viewer(
         fetch_content_step=FetchContentStep(
             chunk_repository=_ChunkRepo(chunks),
             table_repository=_TableRepo(tables),
+            review_policy=review_policy(),
             max_table_rows=(
                 max_table_rows
                 if max_table_rows is not None
@@ -540,17 +542,73 @@ def test_v1_scanned_cell_per_line_table_is_not_duplicated() -> None:
 
 
 def test_v1_table_title_uses_metadata_heading_for_generic_id() -> None:
-    """DOCX tables with generic ids should still show a human-friendly title."""
+    """DOCX metadata title becomes table.title; only spreadsheets get sheet_name."""
     table = {
         'table_id': 'table-1',
         'headers': ['Product', 'Unit price (USD)', 'Minimum order'],
         'rows': [['Steel rods 10mm', '120.00', '100']],
-        'units': 'USD',
         'metadata': {'title': '2. Pricing', 'heading': '2. Pricing'},
     }
     d = _run(_viewer(tables=[table]))
     assert SourceViewerResponse.model_validate(d)
-    assert d['tables'][0]['sheet_name'] == '2. Pricing'
+    assert d['tables'][0]['title'] == '2. Pricing'
+    assert d['tables'][0]['sheet_name'] is None
+
+
+def test_v1_spreadsheet_table_keeps_sheet_name_and_title() -> None:
+    table = {
+        'table_id': 'budget',
+        'sheet_name': 'Budget FY26',
+        'headers': ['Line', 'Amount'],
+        'rows': [['Revenue', '1000']],
+        'metadata': {'title': 'Budget FY26'},
+    }
+    d = _run(_viewer(tables=[table]))
+    assert SourceViewerResponse.model_validate(d)
+    assert d['tables'][0]['sheet_name'] == 'Budget FY26'
+    assert d['tables'][0]['title'] == 'Budget FY26'
+
+
+def test_v1_header_currency_iso_code_suppresses_false_review_flag() -> None:
+    """'Unit price (USD)' plus a quantity column is not a review trigger."""
+    table = {
+        'table_id': 'supply-1',
+        'headers': ['Product', 'Unit price (USD)', 'Minimum order'],
+        'rows': [['Steel rods 10mm', '120.00', '100']],
+        'metadata': {'title': '2. Pricing'},
+    }
+    d = _run(_viewer(tables=[table]))
+    assert SourceViewerResponse.model_validate(d)
+    t = d['tables'][0]
+    assert t['needs_review'] is False
+    assert t['needs_review_reason'] is None
+    assert t['currency'] == 'USD'
+    assert d['needs_review'] is False
+    assert d['needs_review_reason'] is None
+
+
+def test_v1_top_level_review_reason_matches_flagged_table() -> None:
+    table = {
+        'table_id': 'supply-1',
+        'headers': ['Product', 'Unit price', 'Quantity'],
+        'rows': [['Widget', '120.00', '10']],
+    }
+    d = _run(_viewer(tables=[table]))
+    assert SourceViewerResponse.model_validate(d)
+    assert d['needs_review'] is True
+    assert d['needs_review_reason'] == 'currency_missing'
+    assert d['tables'][0]['needs_review_reason'] == 'currency_missing'
+
+
+def test_v1_missing_review_policy_fails_loudly() -> None:
+    """The shared review rule never falls back to a hidden default."""
+    ctx = SourceViewerContext(
+        text='',
+        tables=[{'headers': ['A'], 'rows': [['1']]}],
+        max_table_rows=200,
+    )
+    with pytest.raises(ValueError, match='review_policy'):
+        build_source_viewer_result(ctx, 'success', {'document_id': 'd1'})
 
 
 def test_v1_table_citation_without_cited_row_has_no_highlight() -> None:
