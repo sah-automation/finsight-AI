@@ -155,7 +155,31 @@ class Config(StrictBaseModel):
         self._validate_dashboard_rules()
         self._validate_web_vercel_rules()
         self._validate_golden_set_rules()
+        self._validate_source_viewer_switch_rules()
         return self
+
+    def _validate_source_viewer_switch_rules(self) -> None:
+        switches = getattr(self, 'switches', None)
+        if switches is None:
+            return
+        ordered_blocks = getattr(switches, 'ordered_blocks', 'legacy_flattened')
+        chunk_highlight = getattr(switches, 'chunk_highlight', 'off')
+        documents = getattr(self, 'documents', None)
+        reprocess_complete = (
+            bool(getattr(documents, 'ordered_blocks_reprocess_complete', False))
+            if documents is not None
+            else False
+        )
+        if ordered_blocks == 'ordered_blocks_v1' and not reprocess_complete:
+            raise ValueError(
+                'switches.ordered_blocks=ordered_blocks_v1 requires '
+                'documents.ordered_blocks_reprocess_complete=true '
+                '(ordered-blocks reprocess job marked complete)'
+            )
+        if chunk_highlight == 'on' and ordered_blocks != 'ordered_blocks_v1':
+            raise ValueError(
+                'switches.chunk_highlight=on requires switches.ordered_blocks=ordered_blocks_v1'
+            )
 
     def _validate_traffic_rules(self) -> None:
         traffic = self.traffic

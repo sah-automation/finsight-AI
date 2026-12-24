@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from finsight.adapters.tracing._tracing_config import _ensure_standard_span_attributes
 from finsight.core.config import load_config
 from finsight.core.config.active_switches import collect_active_switch_values
 from finsight.core.config.models import SwitchesConfig
@@ -66,3 +67,11 @@ class TestOrderedBlocksSwitch:
     def test_invalid_value_rejected_off(self) -> None:
         with pytest.raises(ValidationError):
             SwitchesConfig(ordered_blocks='unrecognized')  # type: ignore[arg-type]
+
+    @pytest.mark.switch
+    def test_trace_tags_carry_order_source(self) -> None:
+        merged: dict = {}
+        _ensure_standard_span_attributes(merged, 'ask', None, load_config('test'))
+        assert merged['order_source'] == 'legacy_flattened'
+        assert merged['active_switch_values']['ordered_blocks'] == 'legacy_flattened'
+        assert merged['active_switch_values']['chunk_highlight'] == 'off'
