@@ -69,11 +69,10 @@ class TestOrderedBlockDeleteRetentionContract:
         )
 
         asyncio.run(
-            use_case.execute(
+            use_case.purge_expired(
                 {
                     'company_id': str(COMPANY),
                     'document_id': 'doc-a',
-                    'action': 'purge_expired',
                 }
             )
         )
@@ -104,11 +103,10 @@ class TestOrderedBlockDeleteRetentionContract:
         )
 
         asyncio.run(
-            use_case.execute(
+            use_case.purge(
                 {
                     'company_id': str(COMPANY),
                     'document_id': 'doc-a',
-                    'action': 'purge',
                 }
             )
         )
