@@ -7,15 +7,15 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
+
 from finsight.adapters.repositories._postgres_document_ordered_block_repository__window import (
     _WINDOW_SQL,
 )
 from finsight.adapters.repositories.postgres_document_ordered_block_repository import (
     PostgresDocumentOrderedBlockRepository,
 )
-from finsight.domain.entities.document_ordered_block import DocumentOrderedBlock
-
 from finsight.core.types import CompanyId
+from finsight.domain.entities.document_ordered_block import DocumentOrderedBlock
 
 if TYPE_CHECKING:
     from finsight.domain.ports.document_ordered_block_repository import (
