@@ -27,6 +27,7 @@ class SourceViewerResult:
     blocks: list[Any] = field(default_factory=list)
     tables: list[Any] = field(default_factory=list)
     highlight: Any = None
+    highlights: list[Any] = field(default_factory=list)
     # internal/non-contract fields kept for pipeline/original flow
     outcome: str = 'success'
     result: str = 'available'
@@ -94,6 +95,7 @@ class SourceViewerResult:
             'blocks': list(self.blocks or []),
             'tables': list(self.tables or []),
             'highlight': self.highlight,
+            'highlights': list(self.highlights or []),
         }
 
 

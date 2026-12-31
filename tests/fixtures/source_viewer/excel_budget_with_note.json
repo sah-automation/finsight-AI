@@ -27,8 +27,8 @@
     {
       "block_type": "table",
       "table_id": "budget-fy26",
-      "start_char": null,
-      "end_char": null
+      "start_char": 15,
+      "end_char": 15
     }
   ],
   "tables": [
@@ -74,11 +74,22 @@
   ],
   "highlight": {
     "highlight_type": "table",
-    "start_char": null,
-    "end_char": null,
+    "start_char": 15,
+    "end_char": 15,
     "table_id": "budget-fy26",
     "region": "note",
     "row_index": null,
     "col_index": null
-  }
+  },
+  "highlights": [
+    {
+      "highlight_type": "table",
+      "start_char": 15,
+      "end_char": 15,
+      "table_id": "budget-fy26",
+      "region": "note",
+      "row_index": null,
+      "col_index": null
+    }
+  ]
 }

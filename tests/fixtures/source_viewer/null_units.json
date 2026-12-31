@@ -27,8 +27,8 @@
     {
       "block_type": "table",
       "table_id": "units",
-      "start_char": null,
-      "end_char": null
+      "start_char": 13,
+      "end_char": 13
     }
   ],
   "tables": [
@@ -64,11 +64,22 @@
   ],
   "highlight": {
     "highlight_type": "table",
-    "start_char": null,
-    "end_char": null,
+    "start_char": 13,
+    "end_char": 13,
     "table_id": "units",
     "region": "row",
     "row_index": 0,
     "col_index": 1
-  }
+  },
+  "highlights": [
+    {
+      "highlight_type": "table",
+      "start_char": 13,
+      "end_char": 13,
+      "table_id": "units",
+      "region": "row",
+      "row_index": 0,
+      "col_index": 1
+    }
+  ]
 }

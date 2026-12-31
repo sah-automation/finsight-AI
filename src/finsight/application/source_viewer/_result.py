@@ -86,7 +86,7 @@ def _available_result(context: SourceViewerContext, initial: dict[str, Any]) -> 
     review_policy = _get_attr(context, 'review_policy')
     if review_policy is None:
         raise ValueError('review_policy must be supplied from config')
-    blocks, tables, highlight = build_v1_content(
+    blocks, tables, highlight, highlights = build_v1_content(
         context,
         max_rows=max_rows,
         review_policy=review_policy,
@@ -122,6 +122,7 @@ def _available_result(context: SourceViewerContext, initial: dict[str, Any]) -> 
         blocks=blocks,
         tables=tables,
         highlight=highlight,
+        highlights=highlights,
         outcome='success',
         result='available',
         original_link=_coalesce(context.signed_original_link, _get_attr(context, 'original_link')),

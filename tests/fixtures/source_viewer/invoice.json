@@ -27,8 +27,8 @@
     {
       "block_type": "table",
       "table_id": "invoice",
-      "start_char": null,
-      "end_char": null
+      "start_char": 18,
+      "end_char": 18
     }
   ],
   "tables": [
@@ -78,11 +78,22 @@
   ],
   "highlight": {
     "highlight_type": "table",
-    "start_char": null,
-    "end_char": null,
+    "start_char": 18,
+    "end_char": 18,
     "table_id": "invoice",
     "region": "row",
     "row_index": 1,
     "col_index": 3
-  }
+  },
+  "highlights": [
+    {
+      "highlight_type": "table",
+      "start_char": 18,
+      "end_char": 18,
+      "table_id": "invoice",
+      "region": "row",
+      "row_index": 1,
+      "col_index": 3
+    }
+  ]
 }
