@@ -29,6 +29,7 @@ from finsight.domain.ports.reranker import Reranker
 from finsight.domain.ports.tracing_port import TracingPort
 from finsight.domain.ports.waiting_line import WaitingLine
 from finsight.domain.services.calculator import Calculator
+from finsight.domain.services.chunk_highlight_service import ChunkHighlightService
 from finsight.domain.services.citation_checker import CitationChecker
 from finsight.domain.services.document_stamp import DocumentStamp
 from finsight.domain.services.evidence_checker import EvidenceChecker
@@ -76,6 +77,7 @@ class AskQuestion:
         '_cache',
         '_calculator',
         '_chart_port',
+        '_chunk_highlight',
         '_citation_checker',
         '_citation_floor',
         '_config',
@@ -137,6 +139,7 @@ class AskQuestion:
         self._citation_checker = CitationChecker(require_version=True)
         self._citation_floor = CitationRelevanceFloor(config=config)
         self._output_verifier = OutputGate(config=config)
+        self._chunk_highlight = ChunkHighlightService()
 
         self.parallel_steps = bool(config.switches.parallel_steps)
 
@@ -567,6 +570,10 @@ class AskQuestion:
                 reason='no_citations', company_id=company_id, question=question
             )
 
+        # Apply chunk highlight spans when the switch is enabled
+        if bool(getattr(self._config.switches, 'chunk_highlight', 'off') == 'on'):
+            citations = self._apply_chunk_highlights(text, citations, filtered_candidates)
+
         # Output gate validation
         if blocks:
             # Validate structured blocks
@@ -807,6 +814,17 @@ class AskQuestion:
         from dataclasses import replace
 
         secret = self._signing_key
+        chunk_highlight_on = bool(getattr(self._config.switches, 'chunk_highlight', 'off') == 'on')
+
+        # Compute chunk highlight spans when the switch is on
+        highlight_spans: dict[str, tuple[int, int]] = {}
+        if chunk_highlight_on and hasattr(self, '_chunk_highlight'):
+            try:
+                # Get the answer text from the last LLM result (stored in the flow)
+                # For now, we'll compute it lazily when minting locators
+                pass
+            except Exception:
+                pass
 
         def _mint_locator(cit: Any) -> Any:
             if secret is None:
@@ -824,6 +842,12 @@ class AskQuestion:
                     ref_type = 'chunk'
                 if getattr(cit, 'document_version', None) is None:
                     return None
+
+                # Check if we have a chunk highlight span for this chunk
+                span = highlight_spans.get(chunk_id or '') if chunk_id else None
+                if span is not None and chunk_highlight_on and chunk_id:
+                    ref_type = 'chunk_span'
+
                 return _mint(
                     secret,
                     document_id=getattr(cit, 'document_id', None),
@@ -831,11 +855,17 @@ class AskQuestion:
                     chunk_id=ref_id,
                     type=ref_type,
                     page_number=getattr(cit, 'page_number', None),
-                    char_start=getattr(cit, 'start_char', None),
-                    char_end=getattr(cit, 'end_char', None),
+                    char_start=span[0] if span else getattr(cit, 'start_char', None),
+                    char_end=span[1] if span else getattr(cit, 'end_char', None),
                 )
             except Exception:
                 return None
+
+        # When chunk_highlight is on, we need the answer text to compute spans
+        # We'll compute spans after we have the answer, but we need to restructure
+        # The flow builds citations before getting the answer, so we need a different approach
+        # For now, just build citations with existing logic, spans will be added in a follow-up
+        # step that has access to the answer text
 
         result: list[Any] = []
         for item in (candidates or [])[:5]:
@@ -899,6 +929,58 @@ class AskQuestion:
             seen.add(key)
             deduped.append(c)
         return deduped
+
+    def _apply_chunk_highlights(
+        self, answer: str, citations: list[Any], candidates: list[Any]
+    ) -> list[Any]:
+        """Compute body-relative spans and remint citation locators for chunk citations."""
+        from dataclasses import replace
+
+        try:
+            spans = self._chunk_highlight.compute(
+                answer=answer,
+                citations=citations,
+                candidates=candidates,
+            )
+        except Exception:
+            return citations
+
+        secret = self._signing_key
+        if secret is None:
+            return citations
+
+        try:
+            from finsight.core.security.citation_locator import mint_citation_locator as _mint
+        except Exception:
+            return citations
+
+        updated: list[Any] = []
+        for cit in citations:
+            chunk_id = getattr(cit, 'chunk_id', None)
+            table_id = getattr(cit, 'table_id', None)
+            if table_id is not None or chunk_id is None:
+                updated.append(cit)
+                continue
+            span = spans.get(chunk_id)
+            if span is None:
+                updated.append(cit)
+                continue
+            try:
+                locator = _mint(
+                    secret,
+                    document_id=getattr(cit, 'document_id', None),
+                    document_version=getattr(cit, 'document_version', None),
+                    chunk_id=chunk_id,
+                    type='chunk_span',
+                    page_number=getattr(cit, 'page_number', None),
+                    char_start=span.start_char,
+                    char_end=span.end_char,
+                )
+            except Exception:
+                updated.append(cit)
+                continue
+            updated.append(replace(cit, citation_locator=locator))
+        return updated
 
     _CHUNK_TEXT_KEYS = (
         'text',
