@@ -36,6 +36,7 @@ export function v1Table(overrides: Partial<SourceViewerTable> = {}): SourceViewe
 }
 
 export function v1Response(overrides: Partial<SourceViewerResponse> = {}): SourceViewerResponse {
+  const tableId = 'table-1';
   return {
     schema_version: 1,
     status: 'available',
@@ -64,6 +65,7 @@ export function v1Response(overrides: Partial<SourceViewerResponse> = {}): Sourc
       },
     ],
     tables: [],
+    highlights: [],
     highlight: null,
     ...overrides,
   };
@@ -86,13 +88,41 @@ export function tableHighlight(
 ): SourceViewerHighlight {
   return {
     highlight_type: 'table',
-    start_char: null,
-    end_char: null,
+    start_char: 0,
+    end_char: 0,
     table_id: 'table-1',
     region: 'row',
     row_index: 0,
     col_index: null,
     ...overrides,
+  };
+}
+
+export function headingBlock(
+  level: 1 | 2 | 3,
+  text: string,
+  startChar: number,
+  endChar: number,
+): { block_type: 'heading'; level: 1 | 2 | 3; text: string; start_char: number; end_char: number } {
+  return {
+    block_type: 'heading',
+    level,
+    text,
+    start_char: startChar,
+    end_char: endChar,
+  };
+}
+
+export function tableRefBlock(
+  tableId: string,
+  startChar: number,
+  endChar: number,
+): { block_type: 'table'; table_id: string; start_char: number; end_char: number } {
+  return {
+    block_type: 'table',
+    table_id: tableId,
+    start_char: startChar,
+    end_char: endChar,
   };
 }
 
