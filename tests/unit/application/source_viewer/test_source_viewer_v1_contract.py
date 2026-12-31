@@ -15,7 +15,10 @@ from finsight.application.source_viewer._result import build_source_viewer_resul
 from finsight.application.source_viewer.source_viewer_context import SourceViewerContext
 from finsight.application.source_viewer.steps.audit_step import AuditStep
 from finsight.application.source_viewer.steps.authorize_step import AuthorizeStep
-from finsight.application.source_viewer.steps.fetch_content_step import FetchContentStep
+from finsight.application.source_viewer.steps.fetch_content_step import (
+    FetchContentStep,
+    _FetchContentConfig,
+)
 from finsight.application.source_viewer.steps.fetch_original_step import FetchOriginalStep
 from finsight.application.source_viewer.steps.resolve_citation_step import ResolveCitationStep
 from finsight.application.source_viewer.steps.resolve_version_step import ResolveVersionStep
@@ -154,14 +157,16 @@ def _viewer(
             document_repository=_DocRepo(versions), version_retention_days=365
         ),
         fetch_content_step=FetchContentStep(
-            chunk_repository=_ChunkRepo(chunks),
-            table_repository=_TableRepo(tables),
-            review_policy=review_policy(),
-            max_table_rows=(
-                max_table_rows
-                if max_table_rows is not None
-                else DocumentsConfig().source_viewer_max_table_rows
-            ),
+            _FetchContentConfig(
+                chunk_repository=_ChunkRepo(chunks),
+                table_repository=_TableRepo(tables),
+                review_policy=review_policy(),
+                max_table_rows=(
+                    max_table_rows
+                    if max_table_rows is not None
+                    else DocumentsConfig().source_viewer_max_table_rows
+                ),
+            )
         ),
         fetch_original_step=FetchOriginalStep(object_storage=_Storage(), ttl_seconds=300),
         audit_step=AuditStep(audit_log=audit or _Audit()),

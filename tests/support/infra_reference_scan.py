@@ -158,6 +158,7 @@ INFRA_REFERENCE_MODULES = frozenset(
         'finsight.entrypoints.api.main',
         'finsight.entrypoints.gateway.app',
         'finsight.entrypoints.ingestion.worker',
+        'finsight.entrypoints.reprocess.worker',
     }
 )
 REFERENCED_MODULES = INFRA_REFERENCE_MODULES

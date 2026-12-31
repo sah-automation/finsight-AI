@@ -85,8 +85,24 @@ class _AnswerCacheOperations:
     # Port implementation
     # ------------------------------------------------------------------
 
-    # Format version for structured answer cache entries
-    CACHE_FORMAT_VERSION = 2
+    def _resolve_cache_format_version(self) -> int:
+        """Return cache format version based on chunk_highlight switch.
+        - 2 when chunk_highlight=off (legacy format)
+        - 3 when chunk_highlight=on (includes highlights in cached answers)
+        """
+        switches = None
+        if self.config is not None:
+            if isinstance(self.config, dict):
+                switches = self.config.get('switches')
+            else:
+                switches = getattr(self.config, 'switches', None)
+        if isinstance(switches, dict):
+            chunk_highlight = switches.get('chunk_highlight', 'off')
+        elif switches is not None:
+            chunk_highlight = getattr(switches, 'chunk_highlight', 'off')
+        else:
+            chunk_highlight = 'off'
+        return 3 if chunk_highlight == 'on' else 2
 
     async def get(
         self,
@@ -117,7 +133,8 @@ class _AnswerCacheOperations:
 
     def _decode_item(self, item: dict[str, Any]) -> object:
         """Decode a fresh entry; a format-version mismatch is a cache miss."""
-        if item.get('format_version', 1) != self.CACHE_FORMAT_VERSION:
+        format_version = self._resolve_cache_format_version()
+        if item.get('format_version', 1) != format_version:
             return None
         decoded = _decode_value(item.get('value'), item.get('encoding'))
         return _deserialize_answer(decoded)
@@ -160,6 +177,7 @@ class _AnswerCacheOperations:
             )
         ttl = self.ttl_seconds if ttl_seconds is None else int(ttl_seconds)
         now = datetime.now(UTC)
+        format_version = self._resolve_cache_format_version()
         item: dict[str, Any] = {
             'pk': _text(company_id),
             'sk': cache_key,
@@ -175,7 +193,7 @@ class _AnswerCacheOperations:
                 _text(getattr(entry, 'value', entry)) for entry in _as_sequence(access_scope)
             ],
             'question': question or '',
-            'format_version': self.CACHE_FORMAT_VERSION,
+            'format_version': format_version,
         }
         if ttl > 0:
             item['ttl'] = int(now.timestamp()) + ttl

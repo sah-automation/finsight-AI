@@ -78,6 +78,7 @@ class LambdaStackBase(Stack):
         self._data = data
         self._messaging = messaging
         self._auth = auth
+        self._billing_bucket: s3.IBucket | None = None
 
         # Common environment variables for all Lambda functions
         self.common_environment = self._build_common_environment()
@@ -226,13 +227,15 @@ class LambdaStackBase(Stack):
             if bucket is not None and hasattr(bucket, 'grant_read_write'):
                 bucket.grant_read_write(role)
 
-        # Read-only access to the external billing export bucket
-        billing_bucket = s3.Bucket.from_bucket_name(
-            self,
-            f'BillingExportBucket{self.env_name}',
-            load_billing_export_bucket(self.env_name),
-        )
-        billing_bucket.grant_read(role)
+        # Read-only access to the external billing export bucket (cached to avoid
+        # duplicate construct IDs when called multiple times per stack)
+        if self._billing_bucket is None:
+            self._billing_bucket = s3.Bucket.from_bucket_name(
+                self,
+                f'BillingExportBucket{self.env_name}',
+                load_billing_export_bucket(self.env_name),
+            )
+        self._billing_bucket.grant_read(role)
 
     def _grant_messaging_permissions(self, role: iam.IRole) -> None:
         """Grant permissions for SQS queues."""

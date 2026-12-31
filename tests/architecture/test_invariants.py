@@ -196,6 +196,11 @@ OVERSIZED_FILE_EXCEPTIONS: dict[str, dict[str, str]] = {
         'owner': 'adapters',
         'removal_condition': 'Extract health check and key helpers when contract tests cover behavior.',
     },
+    'adapters/cache/_answer_cache_operations.py': {
+        'reason': 'Answer cache operations bundles get/set/clear/invalidation with format version switching.',
+        'owner': 'adapters',
+        'removal_condition': 'Extract format version helpers when cache contract tests stabilize.',
+    },
     'application/ingest_document/upload_document.py': {
         'reason': 'Upload orchestration keeps broad constructor resolution.',
         'owner': 'application',

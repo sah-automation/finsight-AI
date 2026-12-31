@@ -4,7 +4,10 @@ import asyncio
 from typing import Any
 
 from finsight.application.source_viewer.source_viewer_context import SourceViewerContext
-from finsight.application.source_viewer.steps.fetch_content_step import FetchContentStep
+from finsight.application.source_viewer.steps.fetch_content_step import (
+    FetchContentStep,
+    _FetchContentConfig,
+)
 from tests.support.table_review import review_policy
 
 
@@ -49,9 +52,11 @@ class _TableRepo:
 
 def _step(chunk_repo=None, table_repo=None) -> FetchContentStep:
     return FetchContentStep(
-        chunk_repository=chunk_repo,
-        table_repository=table_repo,
-        review_policy=review_policy(),
+        _FetchContentConfig(
+            chunk_repository=chunk_repo,
+            table_repository=table_repo,
+            review_policy=review_policy(),
+        )
     )
 
 

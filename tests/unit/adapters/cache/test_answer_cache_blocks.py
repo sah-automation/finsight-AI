@@ -97,7 +97,7 @@ async def test_cache_entries_are_written_with_current_format_version(
     key = cache.build_key(COMPANY, question='Show revenue', document_stamp='stamp-1')
 
     item = cache._memory[COMPANY][key]  # type: ignore[index]
-    assert item['format_version'] == cache.CACHE_FORMAT_VERSION
+    assert item['format_version'] == cache._resolve_cache_format_version()
 
 
 @pytest.mark.asyncio

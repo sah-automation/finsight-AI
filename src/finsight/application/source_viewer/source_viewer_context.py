@@ -51,6 +51,9 @@ class SourceViewerContext:
     review_policy: Any = None
     locator_token: Any = None
     locator_payload: Any = None
+    # Ordered blocks (Group 2)
+    ordered_blocks: Any = None
+    context_window: Any = None
 
     # Output
     result_obj: Any = None

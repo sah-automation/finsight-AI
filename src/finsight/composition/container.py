@@ -1105,6 +1105,11 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             resolve_source_viewer_settings,
             resolve_table_review_policy,
         )
+        from finsight.application.source_viewer.context_window import ContextWindowConfig
+
+        from finsight.application.source_viewer.steps.fetch_content_step import (
+            _FetchContentConfig,
+        )
 
         retention_days, original_link_ttl = resolve_source_viewer_settings(config)
         # Resolve the table window from config only: the application layer fails
@@ -1112,6 +1117,18 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         max_table_rows = resolve_source_viewer_max_table_rows(config)
         # Same rule for ingestion and viewer, resolved once from config.
         review_policy = resolve_table_review_policy(config)
+        # Ordered blocks config
+        ordered_blocks_enabled = (
+            getattr(config.switches, 'ordered_blocks', 'legacy_flattened') == 'ordered_blocks_v1'
+        )
+        context_window_config = ContextWindowConfig(
+            min_blocks=config.source_viewer_context_window.min_blocks,
+            max_blocks=config.source_viewer_context_window.max_blocks,
+            fallback_blocks=config.source_viewer_context_window.fallback_blocks,
+            pdf_same_page_blocks=config.source_viewer_context_window.pdf_same_page_blocks,
+            word_section_blocks=config.source_viewer_context_window.word_section_blocks,
+            table_row_window=config.source_viewer_context_window.table_row_window,
+        )
 
         source_viewer_use_case = SourceViewer(
             authorize_step=AuthorizeStep(permission_policy=config.permissions),
@@ -1121,10 +1138,15 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
                 version_retention_days=retention_days,
             ),
             fetch_content_step=FetchContentStep(
-                chunk_repository=chunk_repository,
-                table_repository=document_table_repository,
-                max_table_rows=max_table_rows,
-                review_policy=review_policy,
+                _FetchContentConfig(
+                    chunk_repository=chunk_repository,
+                    table_repository=document_table_repository,
+                    ordered_block_repository=document_ordered_block_repository,
+                    max_table_rows=max_table_rows,
+                    review_policy=review_policy,
+                    context_window_config=context_window_config,
+                    ordered_blocks_enabled=ordered_blocks_enabled,
+                )
             ),
             fetch_original_step=FetchOriginalStep(
                 object_storage=object_storage,
