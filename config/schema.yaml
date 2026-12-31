@@ -619,3 +619,16 @@ word_heading_rule:
   numbering_pattern: "^(\\d+(?:\\.\\d+)*)\\.?\\s+"
   bold_only: true
   no_trailing_full_stop: true
+
+# ============================================================
+# Source viewer ordered-blocks context window (Group 2)
+# ============================================================
+# Owner: backend/source-viewer. All sizes are bounded by min/max; a missing or
+# invalid section refuses to start. Rollback: switches.ordered_blocks=legacy_flattened.
+source_viewer_context_window:
+  min_blocks: 5
+  max_blocks: 200
+  fallback_blocks: 20
+  pdf_same_page_blocks: 30
+  word_section_blocks: 40
+  table_row_window: 10

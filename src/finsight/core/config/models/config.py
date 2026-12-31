@@ -44,6 +44,7 @@ from .retrieval_config import RetrievalConfig
 from .runtime_model_identity_deriver import derive_runtime_model_identity
 from .scale_config import ScaleConfig
 from .security_config import SecurityConfig
+from .source_viewer_context_window_config import SourceViewerContextWindowConfig
 from .storage_config import StorageConfig
 from .strict_base_model import (
     _MIN_PRODUCTION_TRACE_SAMPLE_RATE,
@@ -108,6 +109,8 @@ class Config(StrictBaseModel):
     table_review: TableReviewConfig
     # Config-driven Word bold/numbered heading rule (no wording in code).
     word_heading_rule: WordHeadingRuleConfig
+    # Config-driven context window sizes for ordered-block source viewing.
+    source_viewer_context_window: SourceViewerContextWindowConfig
 
     @model_validator(mode='before')
     @classmethod
