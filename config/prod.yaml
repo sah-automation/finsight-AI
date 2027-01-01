@@ -20,6 +20,10 @@ switches:
   llm_transport: "remote_gateway"
   identity_directory: "cognito"
   token_verification: "cognito_jwt"
+  # Source-viewer ordered blocks (owner: Sonu Gupta; rollback: legacy_flattened).
+  ordered_blocks: "legacy_flattened"
+  # Source-viewer chunk highlight (owner: Sonu Gupta; rollback: off).
+  chunk_highlight: "off"
 
 models:
   region: "${AWS_REGION}"
@@ -82,10 +86,10 @@ vector_store:
   username: "${VECTOR_DB_USER}"
   password: "${VECTOR_DB_PASSWORD}"
   ssl_mode: "require"
-  pool_size: 10
-  max_overflow: 5
+  pool_size: 1
+  max_overflow: 0
   pool_timeout_seconds: 30
-  pool_recycle_seconds: 3600
+  pool_recycle_seconds: 300
   hnsw_ef_search: 100
   hnsw_ef_construction: 200
   hnsw_m: 16
@@ -313,3 +317,7 @@ audit_log:
 
 ingestion:
   format_routing_enabled: true
+
+documents:
+  # No ordered-blocks backfill has been run in prod (0 rows in document_ordered_blocks).
+  ordered_blocks_reprocess_complete: false

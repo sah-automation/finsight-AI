@@ -92,6 +92,7 @@ from .container import (
     get_reader,
     get_reader_registry,
     get_upload_use_case,
+    set_default_container,
 )
 from .identity_directory import (
     build_cognito_user_provisioning,
@@ -210,4 +211,5 @@ __all__ = [
     'get_upload_use_case',
     'resolve_source_viewer_max_table_rows',
     'resolve_source_viewer_settings',
+    'set_default_container',
 ]
