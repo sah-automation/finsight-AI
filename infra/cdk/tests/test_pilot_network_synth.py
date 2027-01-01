@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 CDK_DIR = Path(__file__).resolve().parents[1]
 PILOT_ENVS = ('dev', 'prod')
 STANDARD_ENV = 'staging'
-_EXPECTED_PROD_FUNCTION_COUNT = 2
+_EXPECTED_PROD_FUNCTION_COUNT = 3  # API + Gateway + Reprocess
 
 TemplateMap = dict[str, dict[str, object]]
 

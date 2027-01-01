@@ -14,7 +14,7 @@ from aws_cdk import aws_lambda as lambda_
 from constructs import Construct
 
 from stacks.env_config import load_env_config, uses_bedrock
-from stacks.lambda_stack_base import LambdaStackBase, _app_environment
+from stacks.lambda_stack_base import LambdaStackBase, _app_environment, _execution_policies
 
 PLACEHOLDER_CODE = """\
 def handler(event, context):
@@ -426,11 +426,7 @@ class ComputeStack(LambdaStackBase):
             self,
             f'ReprocessLambdaExecutionRole{env_name}',
             assumed_by=iam.ServicePrincipal('lambda.amazonaws.com'),
-            managed_policies=[
-                iam.ManagedPolicy.from_aws_managed_policy_name(
-                    'service-role/AWSLambdaBasicExecutionRole'
-                ),
-            ],
+            managed_policies=_execution_policies(self._vpc is not None),
         )
 
         reprocess_defaults = self._get_lambda_defaults('api')
@@ -446,6 +442,10 @@ class ComputeStack(LambdaStackBase):
         if observability_headers:
             reprocess_environment['OTLP_HEADERS'] = json.dumps(observability_headers)
 
+        lambda_kwargs: dict[str, Any] = {}
+        if self._vpc is not None:
+            lambda_kwargs['vpc'] = self._vpc
+
         reprocess_fn = lambda_.Function(
             self,
             f'ReprocessFunction{env_name}',
@@ -457,6 +457,7 @@ class ComputeStack(LambdaStackBase):
             memory_size=reprocess_defaults['memory_mb'],
             timeout=Duration.seconds(reprocess_defaults['timeout_seconds']),
             environment=reprocess_environment,
+            **lambda_kwargs,
         )
 
         self._grant_observability_permissions(reprocess_role)
