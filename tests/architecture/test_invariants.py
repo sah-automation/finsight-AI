@@ -1584,6 +1584,10 @@ _LEGACY_EXCEPTION_FRESHNESS_COMMITS = frozenset(
         '7223be038f107cdd51fd91e5faf002296aa8a541',  # pragma: allowlist secret
         # Merge commit for PR #564 (Phase 2 structured answers + KPI ingestion + source viewer API + table backfill)
         '5127ef04a273d580955332329ceba91a7395e47e',  # pragma: allowlist secret
+        # Squashed Group 2 merge (PR #609): touched test_invariants.py for the
+        # grandfathered exception entries while also being the latest commit on
+        # the excepted source files.
+        '28fdb4b714dc85e205a15a9b4841ef871ac181cb',  # pragma: allowlist secret
     }
 )
 
