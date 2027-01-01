@@ -167,7 +167,7 @@ vector_store:
   pool_size: 10
   max_overflow: 5
   pool_timeout_seconds: 30
-  pool_recycle_seconds: 3600
+  pool_recycle_seconds: 300
   hnsw_ef_search: 100
   hnsw_ef_construction: 200
   hnsw_m: 16
