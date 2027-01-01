@@ -49,6 +49,12 @@ async def _read(
     text_blocks: list[str] = []
     tables: list[object] = []
     locators: list[object] = []
+    ordered_stream: list[dict[str, Any]] = []
+    heading_rule = (
+        reader._resolve_word_heading_rule()
+        if hasattr(reader, '_resolve_word_heading_rule')
+        else None
+    )
     current_heading = ''
     block_index = 0
     table_index = 0
@@ -59,10 +65,28 @@ async def _read(
         if isinstance(block, Paragraph):
             text = str(getattr(block, 'text', '') or '')
             stripped = text.strip()
-            heading = bool(reader._is_heading_paragraph(block)) and bool(stripped)
+            style_level = (
+                reader._heading_level(block) if hasattr(reader, '_heading_level') else None
+            )
+            rule_level = (
+                heading_rule.level_for(stripped, is_bold=reader._is_bold_paragraph(block))
+                if heading_rule is not None and hasattr(reader, '_is_bold_paragraph')
+                else None
+            )
+            heading_level = style_level or rule_level
+            heading = heading_level is not None and bool(stripped)
             if heading:
                 current_heading = stripped
                 text_blocks.append(stripped)
+                ordered_stream.append(
+                    {
+                        'kind': 'heading',
+                        'text': stripped,
+                        'heading_level': heading_level,
+                        'flat_text': stripped,
+                        'page_number': 1,
+                    }
+                )
                 locators.append(
                     {
                         'page': 1,
@@ -86,6 +110,14 @@ async def _read(
 
             if stripped:
                 text_blocks.append(stripped)
+                ordered_stream.append(
+                    {
+                        'kind': 'paragraph',
+                        'text': stripped,
+                        'flat_text': stripped,
+                        'page_number': 1,
+                    }
+                )
                 locators.append(
                     {
                         'page': 1,
@@ -145,11 +177,26 @@ async def _read(
             }
             tables.append(table_obj)
 
+            table_flat_lines: list[str] = []
             for row in rows:
                 if row:
-                    text_blocks.append('\t'.join(str(cell) for cell in row))
+                    line = '\t'.join(str(cell) for cell in row)
+                    text_blocks.append(line)
+                    table_flat_lines.append(line)
             if not rows:
                 text_blocks.append(f'[Table {table_index}]')
+                table_flat_lines.append(f'[Table {table_index}]')
+
+            ordered_stream.append(
+                {
+                    'kind': 'table',
+                    'table_id': f'table-{table_index}',
+                    'row_start': 0,
+                    'row_end': max(0, len(rows) - 1),
+                    'flat_text': '\n'.join(table_flat_lines),
+                    'page_number': 1,
+                }
+            )
 
             locators.append(
                 {
@@ -208,4 +255,5 @@ async def _read(
         page_numbers=page_numbers,
         confidence=confidence,
         locators=locators,
+        ordered_stream=ordered_stream,
     )

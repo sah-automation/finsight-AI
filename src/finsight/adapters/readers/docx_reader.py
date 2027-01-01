@@ -60,6 +60,69 @@ class DocxReader(BaseReader):
         return False
 
     @staticmethod
+    def _heading_level(paragraph: Any) -> int | None:
+        """Map Word styles/outline level to the closed heading levels 1..3."""
+        try:
+            style_name = str(getattr(getattr(paragraph, 'style', None), 'name', '') or '')
+        except Exception:
+            style_name = ''
+        low = style_name.lower()
+        if low in {'title', 'subtitle'}:
+            return 1
+        if low.startswith('heading'):
+            tail = low[len('heading') :].strip()
+            try:
+                return max(1, min(3, int(tail)))
+            except ValueError:
+                return 1
+        outline: int | None = None
+        try:
+            value = getattr(paragraph.paragraph_format, 'outline_level', None)
+            if value is not None:
+                outline = int(value)
+        except Exception:
+            pass
+        if outline is None:
+            try:
+                ppr = getattr(getattr(paragraph, '_p', None), 'pPr', None)
+                if ppr is not None and getattr(ppr, 'outlineLvl', None) is not None:
+                    outline = int(ppr.outlineLvl)
+            except Exception:
+                pass
+        if outline is not None:
+            return max(1, min(3, outline + 1))
+        return None
+
+    @staticmethod
+    def _is_bold_paragraph(paragraph: Any) -> bool:
+        """True when the paragraph's non-empty runs are bold (or its style is)."""
+        try:
+            runs = [
+                run
+                for run in getattr(paragraph, 'runs', []) or []
+                if str(getattr(run, 'text', '') or '').strip()
+            ]
+            if runs:
+                return all(bool(getattr(run, 'bold', False)) for run in runs)
+            style = getattr(paragraph, 'style', None)
+            font = getattr(style, 'font', None)
+            return bool(getattr(font, 'bold', False))
+        except Exception:
+            return False
+
+    def _resolve_word_heading_rule(self) -> Any:
+        """Return the configured Word heading rule; fail loudly if config lacks it."""
+        from finsight.domain.value_objects.word_heading_rule import WordHeadingRule
+
+        config = getattr(self, '_config', None)
+        if config is None:
+            return None
+        rule = WordHeadingRule.from_config(config)
+        if rule is None:
+            raise ValueError('word_heading_rule must be configured for DocxReader')
+        return rule
+
+    @staticmethod
     def _iter_block_items(document: Any) -> list[Any]:
         from docx.table import Table as TableCls
         from docx.text.paragraph import Paragraph as ParagraphCls

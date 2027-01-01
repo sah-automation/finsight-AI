@@ -196,6 +196,11 @@ OVERSIZED_FILE_EXCEPTIONS: dict[str, dict[str, str]] = {
         'owner': 'adapters',
         'removal_condition': 'Extract health check and key helpers when contract tests cover behavior.',
     },
+    'adapters/cache/_answer_cache_operations.py': {
+        'reason': 'Answer cache operations bundles get/set/clear/invalidation with format version switching.',
+        'owner': 'adapters',
+        'removal_condition': 'Extract format version helpers when cache contract tests stabilize.',
+    },
     'application/ingest_document/upload_document.py': {
         'reason': 'Upload orchestration keeps broad constructor resolution.',
         'owner': 'application',
@@ -1551,6 +1556,9 @@ _LEGACY_EXCEPTION_FRESHNESS_COMMITS = frozenset(
         # above. Refs #290.
         'c71bdd86f0f66a0094f7e01e6f91874d0cceaf9c',  # pragma: allowlist secret — feat(obs): add llm_content_capture switch (#274)
         '4d6d279f149aa5d30da0a296d135a6f8221186ce',  # pragma: allowlist secret — feat(ingest): run ingestion end-to-end (#239)
+        # Group 2 ordered-blocks: chore(web) commit touched test_invariants.py for
+        # folder README test, not for adding exception entries.
+        'd4dec88b706bb377052ca1720a62abd5cd04bae6',  # pragma: allowlist secret — chore(web): regenerate OpenAPI types
         # Stage C commits that introduced oversized file exceptions alongside
         # the excepted files. Refs #310.
         '9c2771edab54eed7ec586102f037fd81d9da96df',  # pragma: allowlist secret — feat(vector-store): add vector_store switch with Neon adapter

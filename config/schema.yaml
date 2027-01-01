@@ -29,6 +29,10 @@ switches:
   identity_directory: "development"
   # Token verification: none (dev/test) or cognito_jwt (production/staging).
   token_verification: "none"
+  # Source-viewer ordered blocks (owner: Sonu Gupta; rollback: legacy_flattened).
+  ordered_blocks: "legacy_flattened"
+  # Source-viewer chunk highlight (owner: Sonu Gupta; rollback: off).
+  chunk_highlight: "off"
 
 
 # ============================================================
@@ -348,6 +352,8 @@ documents:
   source_original_link_ttl_seconds: 300
   # Owner: backend/source-viewer. Validation: 1..2000. Rollback: raise to 2000 to disable truncation.
   source_viewer_max_table_rows: 200
+  # Set true only after the ordered-blocks reprocess job is marked complete.
+  ordered_blocks_reprocess_complete: false
   source_viewer_signing_key: "${SOURCE_VIEWER_SIGNING_KEY}"
 
 # ============================================================
@@ -604,3 +610,25 @@ golden_set:
 audit_log:
   page_size_default: 50
   page_size_max: 100
+
+# ============================================================
+# Word bold/numbered heading rule (Group 2 ordered blocks)
+# ============================================================
+word_heading_rule:
+  max_words: 8
+  numbering_pattern: "^(\\d+(?:\\.\\d+)*)\\.?\\s+"
+  bold_only: true
+  no_trailing_full_stop: true
+
+# ============================================================
+# Source viewer ordered-blocks context window (Group 2)
+# ============================================================
+# Owner: backend/source-viewer. All sizes are bounded by min/max; a missing or
+# invalid section refuses to start. Rollback: switches.ordered_blocks=legacy_flattened.
+source_viewer_context_window:
+  min_blocks: 5
+  max_blocks: 200
+  fallback_blocks: 20
+  pdf_same_page_blocks: 30
+  word_section_blocks: 40
+  table_row_window: 10

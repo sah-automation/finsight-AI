@@ -558,6 +558,7 @@ ignore_imports = [
     "finsight.adapters.repositories.postgres_kpi_repository -> finsight.adapters.base",
     "finsight.adapters.repositories.postgres_chart_repository -> finsight.adapters.base",
     "finsight.adapters.repositories.postgres_document_table_repository -> finsight.adapters.base",
+    "finsight.adapters.repositories.postgres_document_ordered_block_repository -> finsight.adapters.base",
     "finsight.adapters.repositories.user_repository -> finsight.adapters.base",
     "finsight.adapters.repositories.postgres_metric_repository -> finsight.adapters.base",
     "finsight.adapters.repositories -> finsight.adapters.base",

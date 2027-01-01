@@ -14,7 +14,7 @@ from aws_cdk import aws_lambda as lambda_
 from constructs import Construct
 
 from stacks.env_config import load_env_config, uses_bedrock
-from stacks.lambda_stack_base import LambdaStackBase, _app_environment
+from stacks.lambda_stack_base import LambdaStackBase, _app_environment, _execution_policies
 
 PLACEHOLDER_CODE = """\
 def handler(event, context):
@@ -101,6 +101,11 @@ class ComputeStack(LambdaStackBase):
         if bedrock_enabled and self.gateway_fn is not None:
             # The gateway owns the Bedrock chat/embedding calls in this path.
             self.grant_bedrock_invoke(self.gateway_fn.role)
+
+        # Reprocess Lambda (consumes reprocessing queue)
+        self.reprocess_fn = self._create_reprocess_function(
+            env_name, lambda_zip, messaging, observability
+        )
 
         # Scoped permissions for Aurora, DynamoDB, S3, queues, and workflows
         self._grant_data_permissions(self.execution_role)
@@ -402,3 +407,73 @@ class ComputeStack(LambdaStackBase):
         )
 
         return gateway_fn
+
+    def _create_reprocess_function(
+        self,
+        env_name: str,
+        lambda_zip: str | None,
+        messaging: object | None,
+        observability: object | None,
+    ) -> lambda_.Function:
+        """Create the reprocess Lambda function triggered by SQS reprocessing queue."""
+        reprocess_code = (
+            lambda_.Code.from_asset(lambda_zip)
+            if lambda_zip
+            else lambda_.Code.from_inline(PLACEHOLDER_CODE)
+        )
+
+        reprocess_role = iam.Role(
+            self,
+            f'ReprocessLambdaExecutionRole{env_name}',
+            assumed_by=iam.ServicePrincipal('lambda.amazonaws.com'),
+            managed_policies=_execution_policies(self._vpc is not None),
+        )
+
+        reprocess_defaults = self._get_lambda_defaults('api')
+        reprocess_environment: dict[str, str] = {
+            'ENVIRONMENT': _app_environment(env_name),
+        }
+
+        observability_headers: dict[str, str] = {}
+        if observability is not None:
+            routing = getattr(observability, 'otlp_routing_headers', None)
+            if callable(routing):
+                observability_headers = routing()
+        if observability_headers:
+            reprocess_environment['OTLP_HEADERS'] = json.dumps(observability_headers)
+
+        lambda_kwargs: dict[str, Any] = {}
+        if self._vpc is not None:
+            lambda_kwargs['vpc'] = self._vpc
+
+        reprocess_fn = lambda_.Function(
+            self,
+            f'ReprocessFunction{env_name}',
+            function_name=f'finsight-{env_name}-reprocess',
+            runtime=lambda_.Runtime.PYTHON_3_12,
+            handler='finsight.entrypoints.reprocess.worker.handler',
+            code=reprocess_code,
+            role=reprocess_role,
+            memory_size=reprocess_defaults['memory_mb'],
+            timeout=Duration.seconds(reprocess_defaults['timeout_seconds']),
+            environment=reprocess_environment,
+            **lambda_kwargs,
+        )
+
+        self._grant_observability_permissions(reprocess_role)
+        self._grant_data_permissions(reprocess_role)
+        self._grant_messaging_permissions(reprocess_role)
+        self.grant_bedrock_invoke(reprocess_role)
+
+        # Add SQS event source mapping for the reprocessing queue
+        if messaging is not None:
+            reprocessing_queue = getattr(messaging, 'reprocessing', None)
+            if reprocessing_queue is not None:
+                reprocess_fn.add_event_source_mapping(
+                    f'ReprocessSqsTrigger{env_name}',
+                    event_source_arn=reprocessing_queue.queue_arn,
+                    batch_size=1,
+                    max_batching_window=Duration.seconds(0),
+                )
+
+        return reprocess_fn

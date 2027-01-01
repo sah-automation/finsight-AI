@@ -65,6 +65,7 @@ from .role_permission_entry import RolePermissionEntry
 from .router_config import RouterConfig
 from .scale_config import ScaleConfig
 from .security_config import SecurityConfig
+from .source_viewer_context_window_config import SourceViewerContextWindowConfig
 from .storage_config import StorageConfig
 from .strict_base_model import StrictBaseModel
 from .switches_config import SwitchesConfig
@@ -144,6 +145,7 @@ __all__ = [
     'RouterConfig',
     'ScaleConfig',
     'SecurityConfig',
+    'SourceViewerContextWindowConfig',
     'StorageConfig',
     'StrictBaseModel',
     'SwitchesConfig',

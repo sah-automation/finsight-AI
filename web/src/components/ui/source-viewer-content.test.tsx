@@ -5,7 +5,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { SourceViewerContent } from '@/components/ui/source-viewer-content';
-import { tableHighlight, textHighlight, v1Fixture, v1Response, v1Table } from '../../../test/support/source-viewer';
+import { tableHighlight, textHighlight, v1Fixture, v1Response, v1Table, tableRefBlock } from '../../../test/support/source-viewer';
 import { applyResolvedRule } from '../../../test/support/css';
 import { findRepoRoot } from '../../../test/support/files';
 
@@ -60,7 +60,7 @@ describe('SourceViewerContent v1 block rendering', () => {
     const data = v1Response({
       blocks: [
         { block_type: 'paragraph', text: 'Intro.', start_char: 0, end_char: 6 },
-        { block_type: 'table', table_id: 'ratios', start_char: null, end_char: null },
+        tableRefBlock('ratios', 6, 6),
         { block_type: 'paragraph', text: 'Closing note.', start_char: 6, end_char: 19 },
       ],
       tables: [table],
@@ -96,7 +96,7 @@ describe('SourceViewerContent v1 block rendering', () => {
       column_types: ['text', 'currency'],
     });
     const data = v1Response({
-      blocks: [{ block_type: 'table', table_id: table.table_id, start_char: null, end_char: null }],
+      blocks: [tableRefBlock(table.table_id, 0, 0)],
       tables: [table],
       highlight: tableHighlight({ region: 'row', row_index: 1, col_index: null }),
     });
@@ -125,7 +125,7 @@ describe('SourceViewerContent v1 block rendering', () => {
       column_types: ['text', 'date', 'number', 'percent'],
     });
     const data = v1Response({
-      blocks: [{ block_type: 'table', table_id: table.table_id, start_char: null, end_char: null }],
+      blocks: [tableRefBlock(table.table_id, 0, 0)],
       tables: [table],
     });
 
@@ -160,7 +160,7 @@ describe('SourceViewerContent v1 block rendering', () => {
       column_types: ['text', 'percent', 'percent'],
     });
     const data = v1Response({
-      blocks: [{ block_type: 'table', table_id: table.table_id, start_char: null, end_char: null }],
+      blocks: [tableRefBlock(table.table_id, 0, 0)],
       tables: [table],
       highlight: tableHighlight({ region: 'row', row_index: 0, col_index: null }),
     });
@@ -193,7 +193,7 @@ describe('SourceViewerContent v1 block rendering', () => {
     render(
       <SourceViewerContent
         data={v1Response({
-          blocks: [{ block_type: 'table', table_id: table.table_id, start_char: null, end_char: null }],
+          blocks: [tableRefBlock(table.table_id, 0, 0)],
           tables: [table],
         })}
       />,
@@ -205,7 +205,7 @@ describe('SourceViewerContent v1 block rendering', () => {
   it('highlights the cited column header', () => {
     const table = v1Table();
     const data = v1Response({
-      blocks: [{ block_type: 'table', table_id: table.table_id, start_char: null, end_char: null }],
+      blocks: [tableRefBlock(table.table_id, 0, 0)],
       tables: [table],
       highlight: tableHighlight({ region: 'header', row_index: null, col_index: 1 }),
     });

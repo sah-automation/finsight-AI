@@ -25,6 +25,10 @@ _INDEX_COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
         ('company_period', '(company_id, period_start, period_end)'),
     ),
     'document_chunks': (('company_document', '(company_id, document_id)'),),
+    'document_ordered_blocks': (
+        ('company_version_order', '(company_id, version_id, block_order)'),
+        ('company_version_chunk', '(company_id, version_id, chunk_id)'),
+    ),
     'metrics': (('company_name_period', '(company_id, name, period_end)'),),
     'answers': (('company_created', '(company_id, created_at)'),),
     'document_versions': (

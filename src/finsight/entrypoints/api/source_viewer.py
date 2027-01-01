@@ -400,6 +400,7 @@ def _result_to_dict(result: Any) -> dict[str, Any]:
         'table',
         'tables',
         'highlight',
+        'highlights',
         'needs_review',
         'newer_version_available',
         'newer_version_id',
@@ -420,7 +421,7 @@ def _result_to_dict(result: Any) -> dict[str, Any]:
     ):
         if hasattr(result, attr):
             value = getattr(result, attr, None)
-            if value is not None or attr in {'text', 'table', 'tables', 'status'}:
+            if value is not None or attr in {'text', 'table', 'tables', 'status', 'highlights'}:
                 output[attr] = value
     if not output:
         try:

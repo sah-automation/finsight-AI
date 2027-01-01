@@ -44,6 +44,7 @@ from .retrieval_config import RetrievalConfig
 from .runtime_model_identity_deriver import derive_runtime_model_identity
 from .scale_config import ScaleConfig
 from .security_config import SecurityConfig
+from .source_viewer_context_window_config import SourceViewerContextWindowConfig
 from .storage_config import StorageConfig
 from .strict_base_model import (
     _MIN_PRODUCTION_TRACE_SAMPLE_RATE,
@@ -54,6 +55,7 @@ from .table_review_config import TableReviewConfig
 from .traffic_config import TrafficConfig
 from .vector_store_config import VectorStoreConfig
 from .web_config import WebConfig
+from .word_heading_rule_config import WordHeadingRuleConfig
 
 
 class Config(StrictBaseModel):
@@ -105,6 +107,10 @@ class Config(StrictBaseModel):
     # Table review vocabulary (header words + ISO codes) used by ingestion
     # and the source viewer. Required: the rule fails loudly without it.
     table_review: TableReviewConfig
+    # Config-driven Word bold/numbered heading rule (no wording in code).
+    word_heading_rule: WordHeadingRuleConfig
+    # Config-driven context window sizes for ordered-block source viewing.
+    source_viewer_context_window: SourceViewerContextWindowConfig
 
     @model_validator(mode='before')
     @classmethod
@@ -155,7 +161,31 @@ class Config(StrictBaseModel):
         self._validate_dashboard_rules()
         self._validate_web_vercel_rules()
         self._validate_golden_set_rules()
+        self._validate_source_viewer_switch_rules()
         return self
+
+    def _validate_source_viewer_switch_rules(self) -> None:
+        switches = getattr(self, 'switches', None)
+        if switches is None:
+            return
+        ordered_blocks = getattr(switches, 'ordered_blocks', 'legacy_flattened')
+        chunk_highlight = getattr(switches, 'chunk_highlight', 'off')
+        documents = getattr(self, 'documents', None)
+        reprocess_complete = (
+            bool(getattr(documents, 'ordered_blocks_reprocess_complete', False))
+            if documents is not None
+            else False
+        )
+        if ordered_blocks == 'ordered_blocks_v1' and not reprocess_complete:
+            raise ValueError(
+                'switches.ordered_blocks=ordered_blocks_v1 requires '
+                'documents.ordered_blocks_reprocess_complete=true '
+                '(ordered-blocks reprocess job marked complete)'
+            )
+        if chunk_highlight == 'on' and ordered_blocks != 'ordered_blocks_v1':
+            raise ValueError(
+                'switches.chunk_highlight=on requires switches.ordered_blocks=ordered_blocks_v1'
+            )
 
     def _validate_traffic_rules(self) -> None:
         traffic = self.traffic

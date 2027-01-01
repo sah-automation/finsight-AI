@@ -189,32 +189,66 @@ function StructuredTable({
   );
 }
 
+type SourceViewerBlock =
+  | { block_type: 'paragraph'; text: string; start_char: number; end_char: number }
+  | { block_type: 'heading'; level: 1 | 2 | 3; text: string; start_char: number; end_char: number }
+  | { block_type: 'table'; table_id: string; start_char: number; end_char: number };
+
+function renderBlock(block: SourceViewerBlock, index: number, tablesById: Map<string, { table: SourceViewerTable; index: number }>, highlight: SourceViewerHighlight | null): ReactNode {
+  if (block.block_type === 'paragraph') {
+    return (
+      <p key={`block-${index}`} className="text-[14px] leading-6 text-secondary whitespace-pre-wrap">
+        {highlightSourceText(block.text, highlight, block.start_char)}
+      </p>
+    );
+  }
+
+  if (block.block_type === 'heading') {
+    const level = block.level;
+    if (level === 1) {
+      return (
+        <h2 key={`block-${index}`} className="text-[14px] leading-5 font-semibold text-primary">
+          {highlightSourceText(block.text, highlight, block.start_char)}
+        </h2>
+      );
+    }
+    if (level === 2) {
+      return (
+        <h3 key={`block-${index}`} className="text-[14px] leading-5 font-semibold text-primary">
+          {highlightSourceText(block.text, highlight, block.start_char)}
+        </h3>
+      );
+    }
+    return (
+      <h4 key={`block-${index}`} className="text-[14px] leading-5 font-semibold text-primary">
+        {highlightSourceText(block.text, highlight, block.start_char)}
+      </h4>
+    );
+  }
+
+  // block_type === 'table'
+  const entry = tablesById.get(block.table_id);
+  if (!entry) return null;
+  return (
+    <StructuredTable
+      key={`table-${block.table_id}-${index}`}
+      title={tableTitle(entry.table, entry.index)}
+      caption={tableCaption(entry.table)}
+      table={entry.table}
+      highlight={matchingTableHighlight(highlight, entry.table.table_id)}
+    />
+  );
+}
+
 export function SourceViewerContent({ data }: { data: SourceViewerResponse }): ReactNode {
   const highlight = data.highlight ?? null;
   const tablesById = new Map(data.tables.map((table, index) => [table.table_id, { table, index }]));
 
   return (
     <div className="space-y-4">
-      {data.blocks.map((block, index) => {
-        if (block.block_type === 'paragraph') {
-          return (
-            <p key={`block-${index}`} className="text-[14px] leading-6 text-secondary whitespace-pre-wrap">
-              {highlightSourceText(block.text, highlight, block.start_char)}
-            </p>
-          );
-        }
-        const entry = tablesById.get(block.table_id);
-        if (!entry) return null;
-        return (
-          <StructuredTable
-            key={`table-${block.table_id}-${index}`}
-            title={tableTitle(entry.table, entry.index)}
-            caption={tableCaption(entry.table)}
-            table={entry.table}
-            highlight={matchingTableHighlight(highlight, entry.table.table_id)}
-          />
-        );
-      })}
+      {data.blocks.map((block, index) =>
+        renderBlock(block as SourceViewerBlock, index, tablesById, highlight)
+      )}
     </div>
   );
 }

@@ -63,6 +63,9 @@ class SaveStep(SaveStepOperations, PipelineStepWorker):
         table_repository: Any = None,
         tables_repository: Any = None,
         table_store: Any = None,
+        document_ordered_block_repository: Any = None,
+        ordered_block_repository: Any = None,
+        ordered_blocks: Any = None,
         chunk_repository: Any = None,
         chunks: Any = None,
         chunk_store: Any = None,
@@ -120,14 +123,8 @@ class SaveStep(SaveStepOperations, PipelineStepWorker):
                 container_obj = candidate
                 break
 
-        alias_dict = lambda names_values: names_values  # noqa: E731
-        del alias_dict
-
         def _pick(mapping: dict[str, Any]) -> Any:
-            for v in mapping.values():
-                if v is not None:
-                    return v
-            return None
+            return next((value for value in mapping.values() if value is not None), None)
 
         doc_repo = _pick(
             {
@@ -145,6 +142,13 @@ class SaveStep(SaveStepOperations, PipelineStepWorker):
                 'table_repository': table_repository,
                 'tables_repository': tables_repository,
                 'table_store': table_store,
+            }
+        )
+        ordered_repo = _pick(
+            {
+                'document_ordered_block_repository': document_ordered_block_repository,
+                'ordered_block_repository': ordered_block_repository,
+                'ordered_blocks': ordered_blocks,
             }
         )
         chunk_repo = _pick(
@@ -236,6 +240,10 @@ class SaveStep(SaveStepOperations, PipelineStepWorker):
                 table_repo = getattr(
                     container_obj, 'document_table_repository', table_repo
                 ) or getattr(container_obj, 'table_repository', table_repo)
+            if ordered_repo is None:
+                ordered_repo = getattr(
+                    container_obj, 'document_ordered_block_repository', ordered_repo
+                )
             if chunk_repo is None:
                 chunk_repo = getattr(container_obj, 'chunk_repository', chunk_repo)
             if vector_store_value is None:
@@ -260,6 +268,7 @@ class SaveStep(SaveStepOperations, PipelineStepWorker):
         super().__init__(
             document_repository=doc_repo,
             document_table_repository=table_repo,
+            document_ordered_block_repository=ordered_repo,
             chunk_repository=chunk_repo,
             vector_store=vector_store_value,
             metric_repository=metric_repo,

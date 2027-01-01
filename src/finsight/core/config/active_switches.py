@@ -56,6 +56,7 @@ _SWITCH_FIELDS: dict[str, tuple[str, ...]] = {
         'version_retention_days',
         'deleted_retention_days',
         'source_viewer_max_table_rows',
+        'ordered_blocks_reprocess_complete',
     ),
     'ingestion': (
         'virus_scan_enabled',
@@ -157,6 +158,12 @@ _SWITCH_FIELDS: dict[str, tuple[str, ...]] = {
         'queue_max_wait_seconds',
     ),
     'metric_normalization': ('enabled',),
+    'word_heading_rule': (
+        'max_words',
+        'numbering_pattern',
+        'bold_only',
+        'no_trailing_full_stop',
+    ),
 }
 
 # Section aliases for dict-shaped configs and alternate field spellings.
@@ -262,6 +269,9 @@ def collect_active_switch_values(config: Any) -> dict[str, Any]:
             if found:
                 values[f'{section}.{field}'] = _jsonable(value)
 
+    # Every trace carries the source-of-order alongside its switch values.
+    if 'ordered_blocks' in values:
+        values['order_source'] = values['ordered_blocks']
     # Preserve the legacy flat names used by earlier app factory wiring.
     if 'question_flow.structured_blocks_enabled' in values:
         values['structured_blocks_enabled'] = values['question_flow.structured_blocks_enabled']

@@ -692,6 +692,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             'job_progress',
             'document_repository',
             'document_table_repository',
+            'document_ordered_block_repository',
             'chunk_repository',
             'vector_write',
             'answer_cache',
@@ -797,6 +798,9 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
     document_table_repository = provided_deps.get(
         'document_table_repository'
     ) or build_document_table_repository(session=session, config=config, **_extra)
+    document_ordered_block_repository = provided_deps.get(
+        'document_ordered_block_repository'
+    ) or build_document_ordered_block_repository(session=session, config=config, **_extra)
     chunk_repository = provided_deps.get('chunk_repository') or build_chunk_repository(
         session=session, config=config, **_extra
     )
@@ -853,6 +857,9 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             'document_repository',
             'chunk_repository',
             'document_table_repository',
+            'document_ordered_block_repository',
+            'ordered_block_repository',
+            'ordered_blocks',
             'document_tables_repository',
             'document_table_repo',
             'table_repository',
@@ -922,6 +929,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         page_router=page_router,
         document_repository=document_repository,
         document_table_repository=document_table_repository,
+        document_ordered_block_repository=document_ordered_block_repository,
         chunk_repository=chunk_repository,
         vector_store=vector_write,
         vector_write=vector_write,
@@ -1097,6 +1105,11 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
             resolve_source_viewer_settings,
             resolve_table_review_policy,
         )
+        from finsight.application.source_viewer.context_window import ContextWindowConfig
+
+        from finsight.application.source_viewer.steps.fetch_content_step import (
+            _FetchContentConfig,
+        )
 
         retention_days, original_link_ttl = resolve_source_viewer_settings(config)
         # Resolve the table window from config only: the application layer fails
@@ -1104,6 +1117,18 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         max_table_rows = resolve_source_viewer_max_table_rows(config)
         # Same rule for ingestion and viewer, resolved once from config.
         review_policy = resolve_table_review_policy(config)
+        # Ordered blocks config
+        ordered_blocks_enabled = (
+            getattr(config.switches, 'ordered_blocks', 'legacy_flattened') == 'ordered_blocks_v1'
+        )
+        context_window_config = ContextWindowConfig(
+            min_blocks=config.source_viewer_context_window.min_blocks,
+            max_blocks=config.source_viewer_context_window.max_blocks,
+            fallback_blocks=config.source_viewer_context_window.fallback_blocks,
+            pdf_same_page_blocks=config.source_viewer_context_window.pdf_same_page_blocks,
+            word_section_blocks=config.source_viewer_context_window.word_section_blocks,
+            table_row_window=config.source_viewer_context_window.table_row_window,
+        )
 
         source_viewer_use_case = SourceViewer(
             authorize_step=AuthorizeStep(permission_policy=config.permissions),
@@ -1113,10 +1138,15 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
                 version_retention_days=retention_days,
             ),
             fetch_content_step=FetchContentStep(
-                chunk_repository=chunk_repository,
-                table_repository=document_table_repository,
-                max_table_rows=max_table_rows,
-                review_policy=review_policy,
+                _FetchContentConfig(
+                    chunk_repository=chunk_repository,
+                    table_repository=document_table_repository,
+                    ordered_block_repository=document_ordered_block_repository,
+                    max_table_rows=max_table_rows,
+                    review_policy=review_policy,
+                    context_window_config=context_window_config,
+                    ordered_blocks_enabled=ordered_blocks_enabled,
+                )
             ),
             fetch_original_step=FetchOriginalStep(
                 object_storage=object_storage,
@@ -1259,6 +1289,7 @@ def _build_container_impl(*args: Any, **kwargs: Any) -> CompositionContainer:
         object_storage=object_storage,
         document_repository=document_repository,
         document_table_repository=document_table_repository,
+        document_ordered_block_repository=document_ordered_block_repository,
         chunk_repository=chunk_repository,
         vector_store=vector_write,
         vector_write=vector_write,
@@ -1922,6 +1953,42 @@ def _build_document_table_repository_impl(*args: Any, **kwargs: Any) -> Any:
         except Exception:  # noqa: S112
             continue
     return None
+
+
+def build_document_ordered_block_repository(*args: Any, **kwargs: Any) -> Any:
+    return _build_document_ordered_block_repository_impl(*args, **kwargs)
+
+
+def _build_document_ordered_block_repository_impl(*args: Any, **kwargs: Any) -> Any:
+    provided = _existing(
+        kwargs,
+        'document_ordered_block_repository',
+        'ordered_block_repository',
+        'ordered_blocks',
+    )
+    if provided is not None:
+        return provided
+    config = resolve_config(*args, **kwargs)
+    session = resolve_session(*args, **kwargs)
+    _extra = {
+        k: v
+        for k, v in kwargs.items()
+        if k not in _SESSION_KEYS
+        and k not in _CONFIG_KEYS
+        and k
+        not in {
+            'document_ordered_block_repository',
+            'ordered_block_repository',
+            'ordered_blocks',
+        }
+    }
+    Cls = _import_adapter(
+        'finsight.adapters.repositories.postgres_document_ordered_block_repository',
+        'PostgresDocumentOrderedBlockRepository',
+    )
+    if Cls is not None:
+        return Cls(session=session, config=config, **_extra)
+    raise RuntimeError('PostgresDocumentOrderedBlockRepository is required')
 
 
 def build_chunk_repository(*args: Any, **kwargs: Any) -> Any:
@@ -3095,6 +3162,9 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
             'document_repository',
             'chunk_repository',
             'document_table_repository',
+            'document_ordered_block_repository',
+            'ordered_block_repository',
+            'ordered_blocks',
             'document_tables_repository',
             'document_table_repo',
             'table_repository',
@@ -3188,6 +3258,16 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
     )
     if document_table_repository is None:
         document_table_repository = build_document_table_repository(
+            config=config, session=session, **_extra0
+        )
+    document_ordered_block_repository = _existing(
+        kwargs,
+        'document_ordered_block_repository',
+        'ordered_block_repository',
+        'ordered_blocks',
+    )
+    if document_ordered_block_repository is None:
+        document_ordered_block_repository = build_document_ordered_block_repository(
             config=config, session=session, **_extra0
         )
     chunk_repository = _existing(kwargs, 'chunk_repository', 'chunks', 'chunk_store')
@@ -3310,6 +3390,7 @@ def _build_step_functions_worker_set_impl(*args: Any, **kwargs: Any) -> Any:
     factory = StepFactory(
         document_repository=document_repository,
         document_table_repository=document_table_repository,
+        document_ordered_block_repository=document_ordered_block_repository,
         chunk_repository=chunk_repository,
         vector_store=vector_store,
         vector_write=vector_write,

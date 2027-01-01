@@ -64,6 +64,13 @@ class DeleteDocument:
         self._chunk_repository = _get_attr(
             kwargs, 'chunk_repository', 'chunks', 'chunk_store', 'chunk_repo', default=None
         )
+        self._document_ordered_block_repository = _get_attr(
+            kwargs,
+            'document_ordered_block_repository',
+            'ordered_block_repository',
+            'ordered_blocks',
+            default=None,
+        )
         self._vector_write = _get_attr(
             kwargs, 'vector_write', 'vector_store_write', 'vector_writer', 'vectors', default=None
         )
@@ -137,6 +144,10 @@ class DeleteDocument:
                 ('document_repo', '_document_repository'),
                 ('chunk_repository', '_chunk_repository'),
                 ('chunks', '_chunk_repository'),
+                (
+                    'document_ordered_block_repository',
+                    '_document_ordered_block_repository',
+                ),
                 ('vector_write', '_vector_write'),
                 ('vector_store', '_vector_write'),
                 ('answer_cache', '_answer_cache'),
@@ -524,6 +535,7 @@ class DeleteDocument:
                     purged_count += 1
                 except Exception:
                     continue
+        await self._purge_ordered_blocks_expired(company_id, retention_days)
         cache_cleared = False
         try:
             await self._clear_cache(company_id)
@@ -746,6 +758,29 @@ class DeleteDocument:
         except (TypeError, ValueError):
             return 30
 
+    def _version_retention_days(self) -> int:
+        if isinstance(self._config, dict):
+            candidate = self._config.get('documents', self._config.get('document'))
+        else:
+            candidate = _get_attr(self._config, 'documents', 'document')
+        value = (
+            candidate.get('version_retention_days')
+            if isinstance(candidate, dict)
+            else _get_attr(candidate, 'version_retention_days')
+        )
+        if value is None:
+            raise ValueError('documents.version_retention_days must be configured')
+        return int(value)
+
+    async def _purge_ordered_blocks_expired(
+        self, company_id: Any, deleted_retention_days: Any
+    ) -> None:
+        repo = self._document_ordered_block_repository
+        if repo is None:
+            return
+        await _await(repo.purge_expired_versions(company_id, self._version_retention_days()))
+        await _await(repo.purge_expired_deleted_documents(company_id, int(deleted_retention_days)))
+
     async def _schedule_purge(self, company_id: Any, document_id: Any, retention_days: Any) -> bool:
         payload = {
             'company_id': str(company_id),
@@ -837,6 +872,11 @@ class DeleteDocument:
                 version_ids.append(str(vid))
         if not version_ids:
             version_ids = [str(version_id)] if version_id is not None else []
+        ordered_repo = self._document_ordered_block_repository
+        if ordered_repo is not None:
+            for vid in version_ids:
+                with contextlib.suppress(Exception):
+                    await _await(ordered_repo.purge_version_blocks(company_id, vid))
         if chunk_repo is not None:
             for vid in version_ids:
                 for method_name in (

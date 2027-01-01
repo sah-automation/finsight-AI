@@ -250,6 +250,8 @@ def _ensure_standard_span_attributes(
         merged['active_switch_values'] = switches
         merged['active_switches'] = switches
         merged['switches'] = switches
+        if 'order_source' in switches:
+            merged['order_source'] = switches['order_source']
     merged.setdefault('duration', merged.get('duration_ms'))
     merged.setdefault('cache_hit', merged.get('cache_hit', False))
     merged.setdefault('retry_count', merged.get('retries', 0))

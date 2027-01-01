@@ -34,5 +34,16 @@
     "region": null,
     "row_index": null,
     "col_index": null
-  }
+  },
+  "highlights": [
+    {
+      "highlight_type": "text",
+      "start_char": 13,
+      "end_char": 22,
+      "table_id": null,
+      "region": null,
+      "row_index": null,
+      "col_index": null
+    }
+  ]
 }

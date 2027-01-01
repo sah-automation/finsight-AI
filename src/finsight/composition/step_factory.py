@@ -16,6 +16,7 @@ class StepFactory:
         *,
         document_repository: Any = None,
         document_table_repository: Any = None,
+        document_ordered_block_repository: Any = None,
         chunk_repository: Any = None,
         vector_store: Any = None,
         vector_write: Any = None,
@@ -42,6 +43,7 @@ class StepFactory:
         self._common = dict(
             document_repository=document_repository,
             document_table_repository=document_table_repository,
+            document_ordered_block_repository=document_ordered_block_repository,
             chunk_repository=chunk_repository,
             vector_store=vector_store,
             vector_write=vector_write,

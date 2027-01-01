@@ -2993,8 +2993,30 @@ export interface components {
             status: "busy";
         };
         /**
+         * SourceViewerHeadingBlock
+         * @description A styled/structured heading in the ordered block stream (levels 1-3).
+         */
+        SourceViewerHeadingBlock: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            block_type: "heading";
+            /**
+             * Level
+             * @enum {integer}
+             */
+            level: 1 | 2 | 3;
+            /** Text */
+            text: string;
+            /** Start Char */
+            start_char: number;
+            /** End Char */
+            end_char: number;
+        };
+        /**
          * SourceViewerHighlight
-         * @description Highlight range: text offsets or a table region.
+         * @description Highlight range: text offsets or a zero-length table region ref.
          */
         SourceViewerHighlight: {
             /**
@@ -3003,9 +3025,9 @@ export interface components {
              */
             highlight_type: "text" | "table";
             /** Start Char */
-            start_char: number | null;
+            start_char: number;
             /** End Char */
-            end_char: number | null;
+            end_char: number;
             /** Table Id */
             table_id: string | null;
             /** Region */
@@ -3112,10 +3134,12 @@ export interface components {
             /** Citation Locator */
             citation_locator: string | null;
             /** Blocks */
-            blocks: (components["schemas"]["SourceViewerParagraphBlock"] | components["schemas"]["SourceViewerTableBlockRef"])[];
+            blocks: (components["schemas"]["SourceViewerHeadingBlock"] | components["schemas"]["SourceViewerParagraphBlock"] | components["schemas"]["SourceViewerTableBlockRef"])[];
             /** Tables */
             tables: components["schemas"]["SourceViewerTable"][];
             highlight: components["schemas"]["SourceViewerHighlight"] | null;
+            /** Highlights */
+            highlights: components["schemas"]["SourceViewerHighlight"][];
         };
         /**
          * SourceViewerServiceUnavailableResponse
@@ -3169,7 +3193,7 @@ export interface components {
         };
         /**
          * SourceViewerTableBlockRef
-         * @description Reference from the ordered block stream to a table in ``tables``.
+         * @description Zero-length reference from the ordered block stream to a table in ``tables``.
          */
         SourceViewerTableBlockRef: {
             /**
@@ -3180,9 +3204,9 @@ export interface components {
             /** Table Id */
             table_id: string;
             /** Start Char */
-            start_char?: number | null;
+            start_char: number;
             /** End Char */
-            end_char?: number | null;
+            end_char: number;
         };
         /**
          * UpdateProfileRequest

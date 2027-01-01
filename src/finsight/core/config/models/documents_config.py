@@ -39,6 +39,9 @@ class DocumentsConfig(StrictBaseModel):
             '(owner: backend/source-viewer; valid 1..2000; rollback: raise to 2000)'
         ),
     )
+    # Set to true only after the ordered-blocks reprocess job is marked complete.
+    # Blocks ordered_blocks_v1 from being enabled on un-reprocessed versions.
+    ordered_blocks_reprocess_complete: bool = False
     source_viewer_signing_key: str = ''
 
     @field_validator('source_viewer_signing_key')

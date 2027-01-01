@@ -27,8 +27,8 @@
     {
       "block_type": "table",
       "table_id": "ratios",
-      "start_char": null,
-      "end_char": null
+      "start_char": 22,
+      "end_char": 22
     }
   ],
   "tables": [
@@ -68,11 +68,22 @@
   ],
   "highlight": {
     "highlight_type": "table",
-    "start_char": null,
-    "end_char": null,
+    "start_char": 22,
+    "end_char": 22,
     "table_id": "ratios",
     "region": "header",
     "row_index": null,
     "col_index": 1
-  }
+  },
+  "highlights": [
+    {
+      "highlight_type": "table",
+      "start_char": 22,
+      "end_char": 22,
+      "table_id": "ratios",
+      "region": "header",
+      "row_index": null,
+      "col_index": 1
+    }
+  ]
 }

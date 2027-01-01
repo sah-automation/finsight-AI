@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SourceViewer } from '@/components/ui/source-viewer';
 import { fetchSourceViewer } from '@/lib/api/events';
-import { v1Response, v1Table } from '../support/source-viewer';
+import { v1Response, v1Table, tableRefBlock } from '../support/source-viewer';
 
 import { expectNoSeriousViolations } from './harness';
 
@@ -39,7 +39,7 @@ describe('source viewer accessibility (vitest-axe)', () => {
         needs_review: true,
         newer_version_available: true,
         newer_version_id: 'v3',
-        blocks: [{ block_type: 'table', table_id: 'table-1', start_char: null, end_char: null }],
+        blocks: [tableRefBlock('table-1', 0, 0)],
         tables: [v1Table()],
       }),
     );
@@ -55,7 +55,7 @@ describe('source viewer accessibility (vitest-axe)', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Needs review. Some numbers couldn’t be read with confidence.')).toBeInTheDocument();
+      expect(screen.getByText("Needs review. Some numbers couldn\u2019t be read with confidence.")).toBeInTheDocument();
     });
 
     expect(screen.getByRole('button', { name: 'Close' })).toHaveClass('shrink-0');
