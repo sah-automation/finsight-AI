@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 
 import { SourceViewer } from '@/components/ui/source-viewer';
 import {
+  ApiSessionExpiredError,
   ApiSourceViewerError,
   fetchSourceViewer,
   fetchOriginalDocument,
@@ -226,6 +227,18 @@ describe('SourceViewer', () => {
     });
   });
 
+  it('shows session-expiry handling on expired source-viewer responses', async () => {
+    vi.mocked(fetchSourceViewer).mockRejectedValue(new ApiSessionExpiredError());
+
+    renderOpenViewer();
+
+    await waitFor(() => {
+      expect(screen.getByText('Your session ended. Please sign in again.')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Source temporarily unavailable. Please try again.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
   it('closes on Escape key', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
     const onClose = vi.fn();
@@ -401,6 +414,24 @@ describe('SourceViewer', () => {
 
     expect(fetchOriginalDocument).toHaveBeenCalled();
     expect(openSpy).toHaveBeenCalledWith('', '_blank');
+    openSpy.mockRestore();
+  });
+
+  it('shows session-expiry message when original-document opening fails with expired session', async () => {
+    const openSpy = mockWindowOpen({ close: vi.fn(), location: { href: '' } });
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+    vi.mocked(fetchOriginalDocument).mockRejectedValue(new ApiSessionExpiredError());
+
+    renderOpenViewer();
+    await waitForLoaded();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open full document' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Your session ended. Please sign in again.')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Source temporarily unavailable. Please try again.')).not.toBeInTheDocument();
+    expect(fetchOriginalDocument).toHaveBeenCalledTimes(1);
     openSpy.mockRestore();
   });
 
@@ -642,6 +673,7 @@ describe('SourceViewer', () => {
     });
     expect(fetchSourceViewer).toHaveBeenLastCalledWith(
       expect.objectContaining({ document_id: 'doc-1', citation_id: 'cite-2' }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
 

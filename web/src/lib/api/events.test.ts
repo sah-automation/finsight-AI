@@ -208,22 +208,54 @@ describe('fetchSourceViewer', () => {
     );
   });
 
-  it('throws ApiSourceViewerError for 429 busy and 503 unavailable', async () => {
-    const busy = vi.fn(async () => new Response(JSON.stringify({ status: 'busy' }), { status: 429 }));
-    await expect(fetchSourceViewer(CITATION, { fetchImpl: busy as unknown as typeof fetch })).rejects.toMatchObject({
-      name: 'ApiSourceViewerError',
-      kind: 'busy',
-    });
+  it('throws ApiSourceViewerError for 429 busy and 503 unavailable after bounded retries', async () => {
+    vi.useFakeTimers();
+    try {
+      const busy = vi.fn(async () => new Response(JSON.stringify({ status: 'busy' }), { status: 429 }));
+      const busyPromise = expect(fetchSourceViewer(CITATION, { fetchImpl: busy as unknown as typeof fetch })).rejects.toMatchObject({
+        name: 'ApiSourceViewerError',
+        kind: 'busy',
+      });
+      await vi.runAllTimersAsync();
+      await busyPromise;
+      expect(busy).toHaveBeenCalledTimes(3);
 
-    const unavailable = vi.fn(async () =>
-      new Response(JSON.stringify({ status: 'unavailable' }), { status: 503 }),
+      const unavailable = vi.fn(async () =>
+        new Response(JSON.stringify({ status: 'unavailable' }), { status: 503 }),
+      );
+      const unavailablePromise = fetchSourceViewer(CITATION, { fetchImpl: unavailable as unknown as typeof fetch });
+      const unavailableAssertion = expect(unavailablePromise).rejects.toMatchObject({ kind: 'unavailable' });
+      await vi.runAllTimersAsync();
+      await unavailableAssertion;
+      expect(unavailable).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retries transient source-viewer failures and succeeds when a later attempt works', async () => {
+    vi.useFakeTimers();
+    try {
+      const payload = { status: 'available', schema_version: 1, document_id: 'doc-1', document_title: 'Memo', document_version: 'v1', version_number: 1, page_number: null, page_count: null, sheet_name: null, category: null, period: null, document_status: 'final', needs_review: false, newer_version_available: false, newer_version_id: null, original_available: false, citation_locator: null, blocks: [], tables: [], highlight: null };
+      const fetchImpl = vi
+        .fn()
+        .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'unavailable' }), { status: 503 }))
+        .mockResolvedValueOnce(new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      const resultPromise = fetchSourceViewer(CITATION, { fetchImpl: fetchImpl as unknown as typeof fetch });
+      await vi.runAllTimersAsync();
+      await expect(resultPromise).resolves.toEqual(payload);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not retry non-transient source-viewer failures', async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 500 }));
+    await expect(fetchSourceViewer(CITATION, { fetchImpl: fetchImpl as unknown as typeof fetch })).rejects.toBeInstanceOf(
+      ApiUnavailableError,
     );
-    await expect(
-      fetchSourceViewer(CITATION, { fetchImpl: unavailable as unknown as typeof fetch }),
-    ).rejects.toBeInstanceOf(ApiSourceViewerError);
-    await expect(
-      fetchSourceViewer(CITATION, { fetchImpl: unavailable as unknown as typeof fetch }),
-    ).rejects.toMatchObject({ kind: 'unavailable' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   it('throws ApiUnavailableError on other failures', async () => {
