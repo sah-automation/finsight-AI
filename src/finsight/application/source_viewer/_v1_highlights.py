@@ -38,11 +38,6 @@ def _context_highlight(context: Any) -> dict[str, Any]:
     return highlight if isinstance(highlight, dict) else {}
 
 
-def _chunk_header(context: Any) -> str:
-    chunk_obj = getattr(context, 'chunk_obj', None)
-    return normalize_source_text(_get_attr(chunk_obj, 'context_header', 'contextHeader'))
-
-
 def _chunk_body_offset(context: Any, raw_text: str) -> int | None:
     """Return the raw UTF-16 offset where the chunk body starts.
 
@@ -50,55 +45,13 @@ def _chunk_body_offset(context: Any, raw_text: str) -> int | None:
     context header). When a header exists but does not match the displayed text,
     return ``None`` so body-relative spans are not applied to header text.
     """
-    header = _chunk_header(context)
+    chunk_obj = getattr(context, 'chunk_obj', None)
+    header = normalize_source_text(_get_attr(chunk_obj, 'context_header', 'contextHeader'))
     if not header:
         return 0
     if not normalize_source_text(raw_text).startswith(header):
         return None
     return raw_offset_for_normalized(utf16_len(header), raw_text)
-
-
-def _cited_chunk_matches_locator(context: Any) -> bool:
-    """Guard against attributing a highlight to a different chunk or type."""
-    chunk_obj = getattr(context, 'chunk_obj', None)
-    locator = _locator(context)
-    if chunk_obj is None or _text(locator.get('t')).lower() in _NON_TEXT_TYPES:
-        return False
-    if _text(getattr(context, 'content_type', '')) == 'table':
-        return False
-    locator_chunk = _text(locator.get('c') or locator.get('chunk_id'))
-    chunk_id = _text(_get_attr(chunk_obj, 'chunk_id', 'chunk', 'id'))
-    return not (locator_chunk and chunk_id and locator_chunk != chunk_id)
-
-
-def build_cited_chunk_highlight(context: Any, display_text: str) -> dict[str, Any] | None:
-    """Mark the body of the single verified cited chunk in the displayed text.
-
-    Used when a signed chunk locator carries no explicit span (the default Ask
-    citation). The chunk body is deterministic from the resolved chunk object
-    and its verified context header; no arbitrary sub-span is guessed.
-    """
-    if not _cited_chunk_matches_locator(context) or not display_text:
-        return None
-    header = _chunk_header(context)
-    start = utf16_len(header) if header and display_text.startswith(header) else 0
-    end = utf16_len(display_text)
-    if start >= end or not display_text[start:end].strip():
-        return None
-    return _text_highlight_dict(start, end)
-
-
-def claims_cited_highlight(context: Any) -> bool:
-    """Return True when the citation claims a specific span or table region."""
-    locator = _locator(context)
-    existing = _context_highlight(context)
-    return (
-        existing.get('highlight_type') == 'table'
-        or existing.get('start_char') is not None
-        or existing.get('end_char') is not None
-        or locator.get('s') is not None
-        or locator.get('e') is not None
-    )
 
 
 def _text_highlight(
@@ -213,8 +166,6 @@ def build_highlight(
 
 
 __all__ = [
-    'build_cited_chunk_highlight',
     'build_highlight',
-    'claims_cited_highlight',
     'with_table_ref_offsets',
 ]

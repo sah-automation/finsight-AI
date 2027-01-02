@@ -14,6 +14,8 @@ switches:
   llm_content_capture_enabled: true
   identity_directory: "development"
   token_verification: "none"
+  # Keep the off path exercised by the default test config.
+  chunk_highlight: "off"
 
 models:
   region: "us-east-1"

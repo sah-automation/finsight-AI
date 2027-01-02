@@ -23,7 +23,8 @@ switches:
   # Source-viewer ordered blocks (owner: Sonu Gupta; rollback: legacy_flattened).
   ordered_blocks: "legacy_flattened"
   # Source-viewer chunk highlight (owner: Sonu Gupta; rollback: off).
-  chunk_highlight: "off"
+  # Enables precise answer-derived yellow highlights on legacy_flattened chunks.
+  chunk_highlight: "on"
 
 models:
   region: "${AWS_REGION}"

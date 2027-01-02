@@ -26,8 +26,8 @@ class SwitchesConfig(StrictBaseModel):
     # Source-viewer block order: legacy_flattened (safe default) or ordered_blocks_v1
     # (requires the ordered-blocks reprocess job marked complete). Owner: Sonu Gupta.
     ordered_blocks: Literal['legacy_flattened', 'ordered_blocks_v1'] = 'legacy_flattened'
-    # Source-viewer chunk highlight: off (safe default) or on (requires ordered_blocks_v1).
-    # Owner: Sonu Gupta. Rollback: set back to off and deploy.
+    # Source-viewer chunk highlight: off (no highlight) or on (precise answer-derived
+    # spans on either ordered_blocks path). Owner: Sonu Gupta. Rollback: off + deploy.
     chunk_highlight: Literal['off', 'on'] = 'off'
     # Legacy switches for compatibility
     reranker_enabled: bool = True

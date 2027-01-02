@@ -8,7 +8,6 @@ from dataclasses import replace
 from pathlib import Path
 
 from finsight.domain.services.chunk_highlight_service import ChunkHighlightService
-from finsight.domain.value_objects.chunk_highlight_span import ChunkHighlightSpan
 from finsight.domain.value_objects.citation import Citation
 
 SERVICE_PATH = (
@@ -80,7 +79,7 @@ class TestChunkHighlightService:
             parent_body[span.start_char : span.end_char] == 'Steel rods are priced per ton in USD.'
         )
 
-    def test_no_matching_sentence_highlights_whole_cited_chunk(self) -> None:
+    def test_no_matching_sentence_has_no_fabricated_span(self) -> None:
         body = 'Payment is net 30 days.'
         answer = 'Total revenue reached 2.4 million.'
         spans = self.service.compute(
@@ -88,7 +87,22 @@ class TestChunkHighlightService:
             citations=[_citation('chunk-1')],
             candidates=[_candidate('chunk-1', body)],
         )
-        assert spans['chunk-1'] == ChunkHighlightSpan('chunk-1', 0, len(body))
+        assert spans == {}
+
+    def test_paraphrased_answer_marks_the_relevant_sentence_not_a_common_phrase(self) -> None:
+        body = (
+            'Steel rods 10mm are priced at 120.00 USD per unit. '
+            'Minimum order quantity is 100 units. '
+            'Payment is net 30 days after delivery.'
+        )
+        answer = 'The minimum order for Steel rods 10mm is 100 units.'
+        spans = self.service.compute(
+            answer=answer,
+            citations=[_citation('chunk-1')],
+            candidates=[_candidate('chunk-1', body)],
+        )
+        span = spans['chunk-1']
+        assert body[span.start_char : span.end_char] == 'Minimum order quantity is 100 units.'
 
     def test_multiple_citations_use_their_own_first_matching_sentence(self) -> None:
         first = 'Steel rods are priced per ton.'

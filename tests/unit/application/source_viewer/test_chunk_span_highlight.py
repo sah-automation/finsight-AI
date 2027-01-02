@@ -27,22 +27,15 @@ def _ask_style_locator(**claims: Any) -> str:
     )
 
 
-def test_default_chunk_citation_marks_the_cited_chunk_in_yellow() -> None:
+def test_default_chunk_citation_never_fabricates_whole_chunk_highlight() -> None:
     body = 'Steel rods are priced per ton.'
     data = _run(
         _viewer(chunk_text=body),
         citation_locator=_ask_style_locator(),
     )
     assert SourceViewerResponse.model_validate(data)
-    assert data['highlight'] == {
-        'highlight_type': 'text',
-        'start_char': 0,
-        'end_char': len(body),
-        'table_id': None,
-        'region': None,
-        'row_index': None,
-        'col_index': None,
-    }
+    assert data['highlight'] is None
+    assert data['highlights'] == []
     assert data['blocks'][0]['text'] == body
 
 
@@ -123,7 +116,7 @@ def test_utf16_offsets_in_chunk_span_and_default_highlight() -> None:
     assert body[data['highlight']['start_char'] : data['highlight']['end_char']] == substring
 
     plain = _run(_viewer(chunk_text=body), citation_locator=_ask_style_locator())
-    assert plain['highlight']['end_char'] == len(body.encode('utf-16-le')) // 2
+    assert plain['highlight'] is None
 
 
 def test_table_citation_with_row_index_highlights_the_cited_row() -> None:

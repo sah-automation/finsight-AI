@@ -5,12 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ._step_helpers import _text
-from ._v1_highlights import (
-    _locator,
-    build_cited_chunk_highlight,
-    build_highlight,
-    claims_cited_highlight,
-)
+from ._v1_highlights import _locator, build_highlight
 from ._v1_highlights import (
     with_table_ref_offsets as _with_table_ref_offsets,
 )
@@ -172,15 +167,10 @@ def build_blocks(
 
 
 def _resolve_highlight(
-    context: Any,
     highlight: dict[str, Any] | None,
     blocks: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
-    """Fall back to the cited chunk body only when no explicit span exists."""
-    if highlight is None and not claims_cited_highlight(context):
-        paragraph = next((b for b in blocks if b['block_type'] == 'paragraph'), None)
-        if paragraph is not None:
-            highlight = build_cited_chunk_highlight(context, paragraph['text'])
+    """Keep only explicit derived highlights; never fabricate a whole-body mark."""
     return _with_table_ref_offsets(highlight, blocks)
 
 
@@ -211,7 +201,7 @@ def build_v1_content(
             derived_highlight and derived_highlight.get('highlight_type') == 'text'
         ),
     )
-    highlight = _resolve_highlight(context, derived_highlight, blocks)
+    highlight = _resolve_highlight(derived_highlight, blocks)
     highlights = [highlight] if highlight is not None else []
     return blocks, tables, highlight, highlights
 
