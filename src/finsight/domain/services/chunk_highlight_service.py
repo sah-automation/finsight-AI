@@ -277,6 +277,11 @@ class ChunkHighlightService:
         return None
 
 
+def tokenize(text: str) -> list[tuple[str, int, int, float]]:
+    """Return weighted tokens for a text segment using the shared scoring weights."""
+    return _tokens(text)
+
+
 def answer_sentence_tokens(answer: str) -> list[list[tuple[str, int, int, float]]]:
     """Return weighted tokens per answer sentence."""
     return [_tokens(part) for part in _sentences(answer)]
@@ -296,4 +301,13 @@ def score_segment(
     )
 
 
-__all__ = ['ChunkHighlightService', 'answer_sentence_tokens', 'score_segment']
+__all__ = [
+    '_LONG_WORD_WEIGHT',
+    '_MIN_COVERAGE',
+    '_MIN_MATCH_WEIGHT',
+    '_NUMERIC_WEIGHT',
+    'ChunkHighlightService',
+    'answer_sentence_tokens',
+    'score_segment',
+    'tokenize',
+]

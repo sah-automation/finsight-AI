@@ -141,6 +141,11 @@ OVERSIZED_FILE_EXCEPTIONS: dict[str, dict[str, str]] = {
         'owner': 'entrypoints',
         'removal_condition': 'Split the helpers by concern in a follow-up to #187.',
     },
+    'domain/services/chunk_highlight_service.py': {
+        'reason': 'Shared token scoring for chunk and table citation highlights.',
+        'owner': 'domain',
+        'removal_condition': 'Split table-specific helpers into table_highlight_service when they diverge.',
+    },
     'entrypoints/api/ask.py': {
         'reason': 'Collapsed ask router retains legacy normalization helpers after the provider migration.',
         'owner': 'entrypoints',
@@ -484,6 +489,11 @@ OVERSIZED_PRIVATE_FUNCTION_EXCEPTIONS: dict[str, dict[str, str]] = {
         'reason': 'Private helper exceeds the 60-line ratchet; pending refactor.',
         'owner': 'adapters',
         'removal_condition': 'Split the helper once a focused seam is extracted.',
+    },
+    'application/ask_question/ask_question.py::_apply_table_highlights': {
+        'reason': 'Table citation reminting with async table-port fetch and fail-loudly logging.',
+        'owner': 'application',
+        'removal_condition': 'Extract shared remint loop when chunk and table paths converge.',
     },
     'adapters/readers/_docx_read.py::_read': {
         'reason': 'Private helper exceeds the 60-line ratchet; pending refactor.',

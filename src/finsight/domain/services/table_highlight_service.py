@@ -8,13 +8,17 @@ viewer never invents a highlight.
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
-from .chunk_highlight_service import _NUMERIC_WEIGHT, answer_sentence_tokens, score_segment
-from .chunk_highlight_service import _tokens as tokenize
+from .chunk_highlight_service import (
+    _LONG_WORD_WEIGHT,
+    _NUMERIC_WEIGHT,
+    answer_sentence_tokens,
+    score_segment,
+    tokenize,
+)
 
 _Token = tuple[str, int, int, float]
 
@@ -34,12 +38,23 @@ def _cell_text(value: Any) -> str:
 def _normalize_table(
     headers: Sequence[Any], rows: Sequence[Any]
 ) -> tuple[list[str], list[list[str]]]:
+    """Normalize headers and rows to lists of strings.
+
+    If headers are empty but rows exist, synthesize column headers like the viewer.
+    """
     labels = [_cell_text(header) for header in headers]
     normalized: list[list[str]] = []
     width = len(labels)
     for row in rows:
         if isinstance(row, Mapping):
-            cells = [_cell_text(row.get(label)) for label in labels]
+            if labels:
+                cells = [_cell_text(row.get(label)) for label in labels]
+            else:
+                # No headers yet; use row's keys as headers if it's the first row.
+                if not normalized and row:
+                    labels = [str(key) for key in row]
+                    width = len(labels)
+                cells = [_cell_text(row.get(label)) for label in labels]
         elif isinstance(row, (list, tuple)):
             cells = [_cell_text(cell) for cell in row]
             if width:
@@ -50,6 +65,10 @@ def _normalize_table(
                     if sum(bool(cell.strip()) for cell in cells) == 1:
                         continue
                     cells.extend([''] * (width - len(cells)))
+            elif not width and cells:
+                # First row defines width when no headers.
+                width = len(cells)
+                labels = [f'Column {i + 1}' for i in range(width)]
         else:
             continue
         normalized.append(cells)
@@ -71,51 +90,59 @@ def _best_score(sentences: Sequence[Sequence[_Token]], tokens: Sequence[_Token])
 
 
 def _is_cell_answer(sentences: Sequence[Sequence[_Token]], cell_tokens: Sequence[_Token]) -> bool:
-    """Only numeric answers that match one cell in full get cell granularity."""
-    answer_tokens = [
-        token[0] for sentence in sentences for token in sentence if token[3] >= _NUMERIC_WEIGHT
-    ]
-    weighted = [token[0] for sentence in sentences for token in sentence if token[3] > 0]
-    if not answer_tokens or len(answer_tokens) != len(weighted):
+    """Return True if the answer uniquely maps to this cell (numeric or distinctive)."""
+    # Collect all answer tokens with their weights.
+    answer_weighted: dict[str, float] = {}
+    for sentence in sentences:
+        for token, _, _, weight in sentence:
+            if weight > 0:
+                answer_weighted[token] = answer_weighted.get(token, 0.0) + weight
+    if not answer_weighted:
         return False
-    answer_counts = Counter(answer_tokens)
-    cell_counts = Counter(token for token, _, _, weight in cell_tokens if weight >= _NUMERIC_WEIGHT)
-    return all(cell_counts.get(token, 0) >= count for token, count in answer_counts.items())
+
+    # Check if all significant answer tokens appear in this cell.
+    cell_tokens_weighted: dict[str, float] = {}
+    for token, _, _, weight in cell_tokens:
+        if weight > 0:
+            cell_tokens_weighted[token] = cell_tokens_weighted.get(token, 0.0) + weight
+
+    # Every answer token with weight >= 1 must be present in the cell.
+    for token, weight in answer_weighted.items():
+        if weight >= _LONG_WORD_WEIGHT and token not in cell_tokens_weighted:
+            return False
+
+    # Cell must not have extra numeric tokens not in answer.
+    for token, weight in cell_tokens_weighted.items():
+        if weight >= _NUMERIC_WEIGHT and token not in answer_weighted:
+            return False
+
+    return True
 
 
-def _rank_rows(
+def _find_best_cell(
     sentences: Sequence[Sequence[_Token]], normalized: Sequence[Sequence[str]]
-) -> tuple[int, list[list[_Token]]] | None:
-    scored: list[tuple[int, float, list[list[_Token]]]] = []
+) -> tuple[int, int, float] | None:
+    """Find the highest-scoring cell across all rows. Returns (row, col, score).
+
+    Returns None if there's a tie for the highest score (fail-loudly).
+    """
+    best: tuple[int, int, float] | None = None
+    tie = False
     for row_index, cells in enumerate(normalized):
-        cell_tokens = [tokenize(cell) for cell in cells]
-        row_tokens = [token for tokens in cell_tokens for token in tokens]
-        candidates = [
-            _best_score(sentences, row_tokens),
-            *(_best_score(sentences, t) for t in cell_tokens),
-        ]
-        scores = [score for score in candidates if score is not None]
-        if scores:
-            scored.append((row_index, max(scores), cell_tokens))
-    if not scored:
+        for col_index, cell in enumerate(cells):
+            cell_toks = tokenize(cell)
+            if not cell_toks:
+                continue
+            score = _best_score(sentences, cell_toks)
+            if score is not None:
+                if best is None or score > best[2]:
+                    best = (row_index, col_index, score)
+                    tie = False
+                elif score == best[2]:
+                    tie = True
+    if tie or best is None:
         return None
-    scored.sort(key=lambda item: (-item[1], item[0]))
-    if len(scored) > 1 and scored[0][1] == scored[1][1]:
-        return None
-    return scored[0][0], scored[0][2]
-
-
-def _cell_column(
-    sentences: Sequence[Sequence[_Token]], cell_tokens: Sequence[Sequence[_Token]]
-) -> int | None:
-    confident = [
-        (col, tokens)
-        for col, tokens in enumerate(cell_tokens)
-        if _best_score(sentences, tokens) is not None
-    ]
-    if len(confident) == 1 and _is_cell_answer(sentences, confident[0][1]):
-        return confident[0][0]
-    return None
+    return best
 
 
 class TableHighlightService:
@@ -128,16 +155,24 @@ class TableHighlightService:
         headers: Sequence[Any],
         rows: Sequence[Any],
     ) -> tuple[int, int | None] | None:
-        """Return ``(row_index, col_index_or_none)`` only for a confident match."""
-        labels, normalized = _normalize_table(headers, rows)
+        """Return ``(row_index, col_index_or_none)`` only for a confident match.
+
+        Finds the single best-matching cell; its row = row_index, column = col_index.
+        If the answer uniquely maps to that cell, return both indices; otherwise return row only.
+        """
+        _labels, normalized = _normalize_table(headers, rows)
         sentences = answer_sentence_tokens(answer)
-        if not labels or not normalized or not sentences:
+        if not normalized or not sentences:
             return None
-        ranked = _rank_rows(sentences, normalized)
-        if ranked is None:
+        best = _find_best_cell(sentences, normalized)
+        if best is None:
             return None
-        row_index, cell_tokens = ranked
-        return row_index, _cell_column(sentences, cell_tokens)
+        row_index, col_index, _score = best
+        # Verify the cell still meets minimum thresholds to avoid false positives.
+        cell_tokens = tokenize(normalized[row_index][col_index])
+        if _is_cell_answer(sentences, cell_tokens):
+            return row_index, col_index
+        return row_index, None
 
 
 __all__ = ['TableHighlightService']

@@ -579,7 +579,9 @@ class AskQuestion:
         # Apply chunk and table highlight locations when the switch is enabled
         if bool(getattr(self._config.switches, 'chunk_highlight', 'off') == 'on'):
             citations = self._apply_chunk_highlights(text, citations, filtered_candidates)
-            citations = self._apply_table_highlights(text, citations, filtered_candidates)
+            citations = await self._apply_table_highlights(
+                text, citations, filtered_candidates, company_id
+            )
 
         # Output gate validation
         if blocks:
@@ -942,11 +944,6 @@ class AskQuestion:
         if secret is None:
             return citations
 
-        try:
-            from finsight.core.security.citation_locator import mint_citation_locator as _mint
-        except Exception:
-            return citations
-
         updated: list[Any] = []
         for cit in citations:
             chunk_id = getattr(cit, 'chunk_id', None)
@@ -958,25 +955,26 @@ class AskQuestion:
             if span is None:
                 updated.append(cit)
                 continue
-            try:
-                locator = _mint(
-                    secret,
-                    document_id=getattr(cit, 'document_id', None),
-                    document_version=getattr(cit, 'document_version', None),
-                    chunk_id=chunk_id,
-                    type='chunk_span',
-                    page_number=getattr(cit, 'page_number', None),
-                    char_start=span.start_char,
-                    char_end=span.end_char,
-                )
-            except Exception:
+            locator = self._remint_locator(
+                secret=secret,
+                citation=cit,
+                ref_id=chunk_id,
+                ref_type='chunk_span',
+                char_start=span.start_char,
+                char_end=span.end_char,
+            )
+            if locator is None:
                 updated.append(cit)
                 continue
             updated.append(replace(cit, citation_locator=locator))
         return updated
 
-    def _apply_table_highlights(
-        self, answer: str, citations: list[Any], candidates: list[Any]
+    async def _apply_table_highlights(
+        self,
+        answer: str,
+        citations: list[Any],
+        candidates: list[Any],
+        company_id: CompanyId,
     ) -> list[Any]:
         """Remint table citation locators with a confident row/cell index."""
         from dataclasses import replace
@@ -984,13 +982,37 @@ class AskQuestion:
         secret = self._signing_key
         if secret is None:
             return citations
+
+        # First, try to get tables from candidates (inline data from search).
         tables = self._index_candidate_tables(candidates)
+
+        # If no tables in candidates, fetch from document table port.
+        if not tables and self._table_port is not None:
+            table_ids = [
+                str(getattr(cit, 'table_id', ''))
+                for cit in citations
+                if getattr(cit, 'table_id', None) is not None
+            ]
+            if table_ids:
+                document_tables = await self._table_port.list_tables_for_citation(
+                    company_id, table_ids
+                )
+                for dt in document_tables:
+                    tables[str(dt.table_id)] = {
+                        'headers': dt.headers,
+                        'rows': dt.rows,
+                    }
+
         if not tables:
             return citations
+
         updated: list[Any] = []
         for cit in citations:
             table_id = getattr(cit, 'table_id', None)
-            table = tables.get(str(table_id)) if table_id is not None else None
+            if table_id is None:
+                updated.append(cit)
+                continue
+            table = tables.get(str(table_id))
             match = (
                 self._table_highlight.compute(
                     answer=answer,
@@ -1004,24 +1026,52 @@ class AskQuestion:
                 updated.append(cit)
                 continue
             row_index, col_index = match
-            try:
-                from finsight.core.security.citation_locator import mint_citation_locator as _mint
-
-                locator = _mint(
-                    secret,
-                    document_id=getattr(cit, 'document_id', None),
-                    document_version=getattr(cit, 'document_version', None),
-                    chunk_id=str(table_id),
-                    type='table',
-                    page_number=getattr(cit, 'page_number', None),
-                    char_start=row_index,
-                    char_end=col_index,
-                )
-            except Exception:
+            locator = self._remint_locator(
+                secret=secret,
+                citation=cit,
+                ref_id=str(table_id),
+                ref_type='table',
+                char_start=row_index,
+                char_end=col_index,
+            )
+            if locator is None:
                 updated.append(cit)
                 continue
             updated.append(replace(cit, citation_locator=locator))
         return updated
+
+    def _remint_locator(
+        self,
+        *,
+        secret: str,
+        citation: Any,
+        ref_id: str,
+        ref_type: str,
+        char_start: int | None,
+        char_end: int | None,
+    ) -> str | None:
+        """Remint a citation locator with new character offsets."""
+        try:
+            from finsight.core.security.citation_locator import mint_citation_locator as _mint
+
+            locator: str | None = _mint(
+                secret,
+                document_id=getattr(citation, 'document_id', None),
+                document_version=getattr(citation, 'document_version', None),
+                chunk_id=ref_id,
+                type=ref_type,
+                page_number=getattr(citation, 'page_number', None),
+                char_start=char_start,
+                char_end=char_end,
+            )
+            return locator
+        except Exception as exc:
+            _LOGGER.warning(
+                'Failed to mint citation locator',
+                exc_info=exc,
+                extra={'trace_id': get_trace_id()},
+            )
+            return None
 
     def _index_candidate_tables(self, candidates: Sequence[Any]) -> dict[str, dict[str, Any]]:
         """Index headers and rows embedded in candidates by their table id."""
