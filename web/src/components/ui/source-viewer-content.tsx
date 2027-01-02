@@ -110,6 +110,12 @@ export function formatSourceTable(
   const isHeaderCited =
     tableHighlight?.region === 'header' &&
     (tableHighlight.col_index === null || tableHighlight.col_index === undefined);
+  const citedCellIndex =
+    tableHighlight?.region === 'row' &&
+    tableHighlight.col_index !== null &&
+    tableHighlight.col_index !== undefined
+      ? tableHighlight.col_index
+      : null;
   const fullSpan = headers.length || Math.max(1, ...rows.map((row) => row.length));
 
   return (
@@ -136,14 +142,17 @@ export function formatSourceTable(
         )}
         <tbody>
           {rows.map((row, rowIndex) => {
-            const citedRow = tableHighlight?.region === 'row' && tableHighlight.row_index === rowIndex;
+            const citedRow =
+              tableHighlight?.region === 'row' &&
+              tableHighlight.row_index === rowIndex &&
+              citedCellIndex === null;
             return (
               <tr key={rowIndex} className={citedRow ? 'hl' : undefined}>
                 {row.map((cell, cellIndex) => (
                   <td
                     key={cellIndex}
                     colSpan={row.length === 1 ? fullSpan : undefined}
-                    className={`h-[40px] px-3 border-b border-line whitespace-nowrap text-primary ${columnClass(columnTypes[cellIndex])}`}
+                    className={`h-[40px] px-3 border-b border-line whitespace-nowrap text-primary ${columnClass(columnTypes[cellIndex])} ${citedCellIndex === cellIndex && tableHighlight?.row_index === rowIndex ? 'hl' : ''}`}
                   >
                     {cell}
                   </td>

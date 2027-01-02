@@ -45,6 +45,22 @@ def utf16_offset_map(raw: str) -> list[int | None]:
     return offsets
 
 
+def raw_offset_for_normalized(offset: int, raw_text: str) -> int | None:
+    """Return the largest raw UTF-16 boundary mapping to ``offset``.
+
+    ``\\r\\n`` collapses to one ``\\n``, so two raw boundaries map to the same
+    normalized offset. Choosing the largest skips the whole line ending.
+    ``None`` means the normalized offset is not a raw boundary.
+    """
+    if offset < 0:
+        return None
+    offsets = utf16_offset_map(raw_text)
+    for raw_position in range(len(offsets) - 1, -1, -1):
+        if offsets[raw_position] == offset:
+            return raw_position
+    return None
+
+
 def remap_text_offsets(start: int, end: int, raw_text: str) -> tuple[int, int] | None:
     """Remap raw UTF-16 offsets to normalized UTF-16 offsets."""
     offsets = utf16_offset_map(raw_text)

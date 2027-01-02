@@ -119,6 +119,7 @@ def _locator(company_id: str, version_id: str, chunk_id: str, **claims: Any) -> 
 def _viewer(
     *,
     chunk_text: Any = 'Revenue was 10m',
+    context_header: str | None = None,
     chunks: list[dict[str, Any]] | None = None,
     tables: list[dict[str, Any]] | None = None,
     max_table_rows: int | None = None,
@@ -144,6 +145,7 @@ def _viewer(
                 'version_id': 'v1',
                 'page_number': 1,
                 'text': chunk_text,
+                'context_header': context_header or '',
                 'is_active': True,
                 'needs_review': False,
             }

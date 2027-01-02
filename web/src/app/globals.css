@@ -880,8 +880,9 @@
   font-weight: 500;
   font-size: 12px;
 }
-/* Cited table rows in the source viewer. */
-.fig tr.hl td {
+/* Cited table rows and cells in the source viewer. */
+.fig tr.hl td,
+.fig td.hl {
   background: var(--highlight);
   font-weight: 500;
 }
