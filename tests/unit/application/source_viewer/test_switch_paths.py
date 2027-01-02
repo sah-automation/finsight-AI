@@ -378,11 +378,11 @@ class TestOrderedBlocksV1Path:
 
 
 class TestChunkHighlightSwitch:
-    """Tests for chunk_highlight=on requiring ordered_blocks_v1."""
+    """Tests for chunk_highlight on both ordered_blocks paths."""
 
     @pytest.mark.asyncio
-    async def test_chunk_highlight_on_with_legacy_blocks_fails_validation(self) -> None:
-        """Config validation should reject chunk_highlight=on with legacy blocks."""
+    async def test_chunk_highlight_on_with_legacy_blocks_passes_validation(self) -> None:
+        """Precise spans work on legacy_flattened chunks without a backfill."""
 
         class MockSwitches:
             ordered_blocks = 'legacy_flattened'
@@ -392,12 +392,7 @@ class TestChunkHighlightSwitch:
             switches = MockSwitches()
             documents = None
 
-        # This should fail validation
-        with pytest.raises(
-            ValueError,
-            match=r'switches\.chunk_highlight=on requires switches\.ordered_blocks=ordered_blocks_v1',
-        ):
-            Config._validate_source_viewer_switch_rules(MockConfig())
+        Config._validate_source_viewer_switch_rules(MockConfig())
 
     @pytest.mark.asyncio
     async def test_chunk_highlight_on_with_ordered_blocks_v1_passes_validation(self) -> None:

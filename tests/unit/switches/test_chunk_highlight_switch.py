@@ -1,8 +1,7 @@
 """Switch test for source_viewer.chunk_highlight.
 
-Owner: Sonu Gupta. Rollback: set ``chunk_highlight: off`` and deploy; the
-source viewer returns its previously stored highlight. Cannot be ``on`` while
-``ordered_blocks`` is ``legacy_flattened``.
+Owner: Sonu Gupta. Rollback: set ``chunk_highlight: off`` and deploy; Ask
+stops minting body-relative ``chunk_span`` locators and no highlight is shown.
 """
 
 from __future__ import annotations

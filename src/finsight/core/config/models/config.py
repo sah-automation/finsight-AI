@@ -169,7 +169,6 @@ class Config(StrictBaseModel):
         if switches is None:
             return
         ordered_blocks = getattr(switches, 'ordered_blocks', 'legacy_flattened')
-        chunk_highlight = getattr(switches, 'chunk_highlight', 'off')
         documents = getattr(self, 'documents', None)
         reprocess_complete = (
             bool(getattr(documents, 'ordered_blocks_reprocess_complete', False))
@@ -181,10 +180,6 @@ class Config(StrictBaseModel):
                 'switches.ordered_blocks=ordered_blocks_v1 requires '
                 'documents.ordered_blocks_reprocess_complete=true '
                 '(ordered-blocks reprocess job marked complete)'
-            )
-        if chunk_highlight == 'on' and ordered_blocks != 'ordered_blocks_v1':
-            raise ValueError(
-                'switches.chunk_highlight=on requires switches.ordered_blocks=ordered_blocks_v1'
             )
 
     def _validate_traffic_rules(self) -> None:
