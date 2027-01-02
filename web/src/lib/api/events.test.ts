@@ -1,15 +1,22 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { api } from '@/lib/api/client';
 import {
   ApiSessionExpiredError,
   ApiSourceViewerError,
   ApiUnavailableError,
+  fetchOriginalDocument,
   fetchSourceViewer,
   parseSseFrame,
   readSseStream,
   streamAskQuestion,
   type AskEvent,
 } from '@/lib/api/events';
+
+vi.mock('@/lib/api/client', () => ({
+  API_BASE_PATH: '/api/backend',
+  api: { GET: vi.fn() },
+}));
 
 describe('parseSseFrame', () => {
   it('maps verified-sentence events to typed shapes', () => {
@@ -299,5 +306,148 @@ describe('fetchSourceViewer', () => {
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
     expect(result).toEqual(payload);
+  });
+});
+
+
+describe('fetchSourceViewer via generated API client', () => {
+  const CITATION = { document_id: 'doc-1', citation_id: 'cite-1' };
+  const getMock = vi.mocked(api.GET);
+  const clientResult = (status: number, data?: unknown) => ({
+    data,
+    error: status >= 400 ? { status: 'error' } : undefined,
+    response: new Response(null, { status }),
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('maps 401 to session expiry without retrying', async () => {
+    getMock.mockResolvedValue(clientResult(401) as Awaited<ReturnType<typeof api.GET>>);
+
+    await expect(fetchSourceViewer(CITATION)).rejects.toBeInstanceOf(ApiSessionExpiredError);
+    expect(getMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('maps 403/404/410 to not_available without retrying', async () => {
+    for (const status of [403, 404, 410]) {
+      getMock.mockResolvedValue(clientResult(status) as Awaited<ReturnType<typeof api.GET>>);
+      await expect(fetchSourceViewer(CITATION)).resolves.toEqual({ status: 'not_available' });
+      expect(getMock).toHaveBeenCalledTimes(1);
+      getMock.mockClear();
+    }
+  });
+
+  it.each([
+    [429, 'busy'],
+    [503, 'unavailable'],
+  ] as const)('retries transient %i responses up to three attempts then throws %s', async (status, kind) => {
+    vi.useFakeTimers();
+    try {
+      getMock.mockResolvedValue(clientResult(status) as Awaited<ReturnType<typeof api.GET>>);
+      const assertion = expect(fetchSourceViewer(CITATION)).rejects.toMatchObject({
+        name: 'ApiSourceViewerError',
+        kind,
+      });
+      await vi.runAllTimersAsync();
+      await assertion;
+      expect(getMock).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('recovers when a transient failure is followed by success', async () => {
+    vi.useFakeTimers();
+    try {
+      const payload = {
+        status: 'available',
+        schema_version: 1,
+        document_id: 'doc-1',
+        document_title: 'Memo',
+        document_version: 'v1',
+        version_number: 1,
+        page_number: null,
+        page_count: null,
+        sheet_name: null,
+        category: null,
+        period: null,
+        document_status: 'final',
+        needs_review: false,
+        newer_version_available: false,
+        newer_version_id: null,
+        original_available: false,
+        citation_locator: null,
+        blocks: [],
+        tables: [],
+        highlight: null,
+      };
+      getMock
+        .mockResolvedValueOnce(clientResult(503) as Awaited<ReturnType<typeof api.GET>>)
+        .mockResolvedValueOnce(clientResult(200, payload) as Awaited<ReturnType<typeof api.GET>>);
+      const promise = fetchSourceViewer(CITATION);
+      await vi.runAllTimersAsync();
+      await expect(promise).resolves.toEqual(payload);
+      expect(getMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not retry non-transient failures', async () => {
+    getMock.mockResolvedValue(clientResult(500) as Awaited<ReturnType<typeof api.GET>>);
+    await expect(fetchSourceViewer(CITATION)).rejects.toBeInstanceOf(ApiUnavailableError);
+    expect(getMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('fetchOriginalDocument', () => {
+  const CITATION = { document_id: 'doc-1', citation_id: 'cite-1' };
+  const getMock = vi.mocked(api.GET);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    [401, ApiSessionExpiredError],
+    [429, ApiSourceViewerError],
+    [503, ApiSourceViewerError],
+    [500, ApiUnavailableError],
+  ] as const)('maps %i to the distinct error type without retrying', async (status, errorType) => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status }));
+    await expect(
+      fetchOriginalDocument(CITATION, { fetchImpl: fetchImpl as unknown as typeof fetch }),
+    ).rejects.toBeInstanceOf(errorType);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [429, 'busy'],
+    [503, 'unavailable'],
+  ] as const)('classifies %i as %s', async (status, kind) => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status }));
+    await expect(
+      fetchOriginalDocument(CITATION, { fetchImpl: fetchImpl as unknown as typeof fetch }),
+    ).rejects.toMatchObject({ kind });
+  });
+
+  it('maps generated-client errors distinctly without retrying', async () => {
+    for (const [status, errorType] of [
+      [401, ApiSessionExpiredError],
+      [429, ApiSourceViewerError],
+      [503, ApiSourceViewerError],
+      [500, ApiUnavailableError],
+    ] as const) {
+      getMock.mockResolvedValue({
+        data: undefined,
+        error: { status: 'error' },
+        response: new Response(null, { status }),
+      } as Awaited<ReturnType<typeof api.GET>>);
+      await expect(fetchOriginalDocument(CITATION)).rejects.toBeInstanceOf(errorType);
+      expect(getMock).toHaveBeenCalledTimes(1);
+      getMock.mockClear();
+    }
   });
 });

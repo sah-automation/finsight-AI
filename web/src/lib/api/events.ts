@@ -462,33 +462,24 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-async function fetchSourceViewerWithRetry(
-  fetchImpl: typeof fetch,
-  url: string,
+async function withSourceViewerRetry<T>(
+  runAttempt: (attempt: number) => Promise<T>,
+  isTransient: (result: T) => boolean,
   signal?: AbortSignal,
-): Promise<Response> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt < SOURCE_VIEWER_MAX_ATTEMPTS; attempt += 1) {
-    try {
-      const response = await fetchImpl(url, {
-        method: 'GET',
-        credentials: 'same-origin',
-        cache: 'no-store',
-        headers: { Accept: 'application/json' },
-        signal,
-      });
-      if (!SOURCE_VIEWER_TRANSIENT_STATUSES.has(response.status) || attempt === SOURCE_VIEWER_MAX_ATTEMPTS - 1) {
-        return response;
-      }
-    } catch (error) {
-      if (isAbortError(error) || attempt === SOURCE_VIEWER_MAX_ATTEMPTS - 1) {
-        throw error;
-      }
-      lastError = error;
+  attempt = 0,
+): Promise<T> {
+  try {
+    const result = await runAttempt(attempt);
+    if (!isTransient(result) || attempt >= SOURCE_VIEWER_MAX_ATTEMPTS - 1) {
+      return result;
     }
-    await delay(SOURCE_VIEWER_RETRY_DELAY_MS * (attempt + 1), signal);
+  } catch (error) {
+    if (isAbortError(error) || attempt >= SOURCE_VIEWER_MAX_ATTEMPTS - 1) {
+      throw error;
+    }
   }
-  throw lastError instanceof Error ? lastError : new ApiUnavailableError();
+  await delay(SOURCE_VIEWER_RETRY_DELAY_MS * (attempt + 1), signal);
+  return withSourceViewerRetry(runAttempt, isTransient, signal, attempt + 1);
 }
 
 /**
@@ -503,9 +494,19 @@ export async function fetchSourceViewer(
   // If fetchImpl is provided (for testing), use direct fetch
   if (options?.fetchImpl) {
     const fetchImpl = options.fetchImpl;
-    const response = await fetchSourceViewerWithRetry(
-      fetchImpl,
-      `${API_BASE_PATH}/documents/${encodeURIComponent(citation.document_id)}/citations/${encodeURIComponent(citation.citation_id)}/source`,
+    const response = await withSourceViewerRetry(
+      () =>
+        fetchImpl(
+          `${API_BASE_PATH}/documents/${encodeURIComponent(citation.document_id)}/citations/${encodeURIComponent(citation.citation_id)}/source`,
+          {
+            method: 'GET',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { Accept: 'application/json' },
+            signal: options?.signal,
+          },
+        ),
+      (response) => SOURCE_VIEWER_TRANSIENT_STATUSES.has(response.status),
       options?.signal,
     );
 
@@ -529,54 +530,37 @@ export async function fetchSourceViewer(
   // Otherwise use the generated API client. Retry only safe GETs for transient
   // 429/503 responses and transient network failures; 401s and non-transient
   // failures are surfaced immediately.
-  for (let attempt = 0; attempt < SOURCE_VIEWER_MAX_ATTEMPTS; attempt += 1) {
-    try {
-      const { data, error, response } = await api.GET(
-        '/documents/{document_id}/citations/{citation_id}/source',
-        {
-          params: {
-            path: {
-              document_id: citation.document_id,
-              citation_id: citation.citation_id,
-            },
+  const { data, error, response } = await withSourceViewerRetry(
+    () =>
+      api.GET('/documents/{document_id}/citations/{citation_id}/source', {
+        params: {
+          path: {
+            document_id: citation.document_id,
+            citation_id: citation.citation_id,
           },
-          signal: options?.signal,
         },
-      );
+        signal: options?.signal,
+      }),
+    ({ response }) => Boolean(sourceViewerErrorForStatus(response.status)),
+    options?.signal,
+  );
 
-      if (response.status === 401) {
-        throw new ApiSessionExpiredError();
-      }
-      if (error || !response.ok) {
-        // Cross-company, unauthorized, and unavailable citations must never expose
-        // another company's content; surface them as not available instead.
-        if (CITATION_UNAVAILABLE_STATUSES.has(response.status)) {
-          return { status: 'not_available' };
-        }
-        if (error && typeof error === 'object' && 'status' in error && error.status === 'not_available') {
-          return { status: 'not_available' };
-        }
-        const transient = sourceViewerErrorForStatus(response.status);
-        if (transient && attempt < SOURCE_VIEWER_MAX_ATTEMPTS - 1) {
-          await delay(SOURCE_VIEWER_RETRY_DELAY_MS * (attempt + 1), options?.signal);
-          continue;
-        }
-        throw transient ?? new ApiUnavailableError();
-      }
-
-      return data;
-    } catch (error) {
-      if (error instanceof ApiSessionExpiredError || error instanceof ApiSourceViewerError) {
-        throw error;
-      }
-      if (isAbortError(error) || attempt === SOURCE_VIEWER_MAX_ATTEMPTS - 1) {
-        throw error instanceof Error ? error : new ApiUnavailableError();
-      }
-      await delay(SOURCE_VIEWER_RETRY_DELAY_MS * (attempt + 1), options?.signal);
+  if (response.status === 401) {
+    throw new ApiSessionExpiredError();
+  }
+  if (error || !response.ok) {
+    // Cross-company, unauthorized, and unavailable citations must never expose
+    // another company's content; surface them as not available instead.
+    if (CITATION_UNAVAILABLE_STATUSES.has(response.status)) {
+      return { status: 'not_available' };
     }
+    if (error && typeof error === 'object' && 'status' in error && error.status === 'not_available') {
+      return { status: 'not_available' };
+    }
+    throw sourceViewerErrorForStatus(response.status) ?? new ApiUnavailableError();
   }
 
-  throw new ApiUnavailableError();
+  return data;
 }
 
 /**
@@ -606,7 +590,7 @@ export async function fetchOriginalDocument(
       throw new ApiSessionExpiredError();
     }
     if (!response.ok) {
-      throw new ApiUnavailableError();
+      throw sourceViewerErrorForStatus(response.status) ?? new ApiUnavailableError();
     }
 
     return response.json() as Promise<SourceViewerOriginalResponse>;
@@ -630,7 +614,7 @@ export async function fetchOriginalDocument(
     throw new ApiSessionExpiredError();
   }
   if (error || !response.ok) {
-    throw new ApiUnavailableError();
+    throw sourceViewerErrorForStatus(response.status) ?? new ApiUnavailableError();
   }
 
   return data as SourceViewerOriginalResponse;

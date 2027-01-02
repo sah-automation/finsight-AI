@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import { InlineNotice } from '@/components/ui/inline-notice';
@@ -50,8 +51,22 @@ type SourceViewerState = 'loading' | 'error' | 'success' | 'not_available';
 type SourceViewerErrorKind = 'busy' | 'unavailable' | 'session_expired' | 'generic';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EXPIRED_SIGN_IN_PATH = '/sign-in?reason=expired';
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function messageForErrorKind(kind: SourceViewerErrorKind): string {
+  switch (kind) {
+    case 'busy':
+      return messages.results.busy;
+    case 'unavailable':
+      return messages.results.temporarilyUnavailable;
+    case 'session_expired':
+      return messages.session.ended;
+    default:
+      return messages.sourceViewer.error;
+  }
+}
 
 export function SourceViewer({
   citation,
@@ -69,6 +84,12 @@ export function SourceViewer({
   className,
   layout = 'overlay',
 }: SourceViewerProps) {
+  const router = useRouter();
+  const routerRef = useRef(router);
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
+
   const [state, setState] = useState<SourceViewerState>('loading');
   const [data, setData] = useState<SourceViewerResponse | null>(null);
   const [errorKind, setErrorKind] = useState<SourceViewerErrorKind | null>(null);
@@ -177,6 +198,7 @@ export function SourceViewer({
         if (error instanceof DOMException && error.name === 'AbortError') return;
         setData(null);
         if (error instanceof ApiSessionExpiredError) {
+          routerRef.current.replace(EXPIRED_SIGN_IN_PATH);
           setErrorKind('session_expired');
         } else {
           setErrorKind(error instanceof ApiSourceViewerError ? error.kind : 'generic');
@@ -234,7 +256,10 @@ export function SourceViewer({
     } catch (error) {
       popup.close();
       if (error instanceof ApiSessionExpiredError) {
+        routerRef.current.replace(EXPIRED_SIGN_IN_PATH);
         setOriginalError('session_expired');
+      } else if (error instanceof ApiSourceViewerError) {
+        setOriginalError(error.kind);
       } else {
         setOriginalError('generic');
       }
@@ -351,14 +376,7 @@ export function SourceViewer({
 
   const sourceCounter =
     total > 1 ? messages.sourceViewer.sourceOf(activeIndex + 1, total) : '';
-  const errorMessage =
-    errorKind === 'busy'
-      ? messages.results.busy
-      : errorKind === 'unavailable'
-        ? messages.results.temporarilyUnavailable
-        : errorKind === 'session_expired'
-          ? messages.session.ended
-          : messages.sourceViewer.error;
+  const errorMessage = messageForErrorKind(errorKind ?? 'generic');
 
   if (!isOpen) return null;
 
@@ -486,9 +504,9 @@ export function SourceViewer({
             )}
 
             {originalError && (
-              <InlineNotice tone="error">
+              <InlineNotice tone={originalError === 'session_expired' ? 'info' : 'error'}>
                 <span className="text-sm text-primary">
-                  {originalError === 'session_expired' ? messages.session.ended : messages.sourceViewer.error}
+                  {messageForErrorKind(originalError)}
                 </span>
               </InlineNotice>
             )}
