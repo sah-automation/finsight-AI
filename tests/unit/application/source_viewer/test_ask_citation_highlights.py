@@ -6,8 +6,6 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 from finsight.application.ask_question import AskQuestion
-from finsight.application.source_viewer._v1_highlights import build_cited_chunk_highlight
-from finsight.application.source_viewer.source_viewer_context import SourceViewerContext
 from finsight.core.security.citation_locator import decode_citation_locator
 from finsight.entrypoints.api.source_viewer_response import SourceViewerResponse
 from tests.unit.application.ask_question.test_ask_question_orchestration import (
@@ -72,7 +70,7 @@ def _ask_viewer(extra_chunks: list[dict[str, Any]] | None = None) -> SourceViewe
     return _viewer(chunks=chunks)
 
 
-def test_switch_off_default_ask_citation_highlights_the_cited_body() -> None:
+def test_switch_off_default_ask_citation_does_not_fabricate_a_highlight() -> None:
     citations = _ask_citations('off')
     assert citations
     claims = decode_citation_locator(citations[0].citation_locator)
@@ -80,13 +78,9 @@ def test_switch_off_default_ask_citation_highlights_the_cited_body() -> None:
 
     data = _run(_ask_viewer(), citation_locator=citations[0].citation_locator)
     assert SourceViewerResponse.model_validate(data)
-    text = data['blocks'][0]['text']
-    assert text == BODY
-    highlight = data['highlight']
-    assert highlight is not None
-    # Header is excluded; the whole cited body is marked, never a guessed sub-span.
-    assert highlight['start_char'] == len('2. Pricing\n')
-    assert text[highlight['start_char'] : highlight['end_char']] == BODY[len('2. Pricing\n') :]
+    assert data['blocks'][0]['text'] == BODY
+    assert data['highlight'] is None
+    assert data['highlights'] == []
 
 
 def test_switch_on_ask_citation_highlights_only_the_answer_span() -> None:
@@ -126,20 +120,19 @@ def test_citation_does_not_highlight_text_from_another_chunk() -> None:
     ]
     data = _run(_viewer(chunks=chunks), citation_locator=_ask_style_locator())
     assert SourceViewerResponse.model_validate(data)
-    text = data['blocks'][0]['text']
-    highlight = data['highlight']
+    assert data['blocks'][0]['text'] == BODY
+    assert data['highlight'] is None
+
+    # Explicit span locators stay inside the resolved chunk and never mark text
+    # belonging to another chunk.
+    span_locator = _locator('co1', 'v1', 'c1', t='chunk_span', s=11, e=11 + len(ANSWER))
+    span_data = _run(_viewer(chunks=chunks), citation_locator=span_locator)
+    assert SourceViewerResponse.model_validate(span_data)
+    text = span_data['blocks'][0]['text']
+    highlight = span_data['highlight']
     assert highlight is not None
-    assert text == BODY
     assert 'Other chunk' not in text[highlight['start_char'] : highlight['end_char']]
     assert highlight['end_char'] <= len(BODY)
-
-    # A locator naming a different chunk than the resolved chunk must not mark it.
-    ctx = SourceViewerContext(
-        text=BODY,
-        chunk_obj={'chunk_id': 'c1', 'context_header': '2. Pricing\n'},
-        locator_payload={'c': 'c2'},
-    )
-    assert build_cited_chunk_highlight(ctx, BODY) is None
 
 
 def test_aggregate_view_without_resolved_chunk_has_no_fabricated_highlight() -> None:

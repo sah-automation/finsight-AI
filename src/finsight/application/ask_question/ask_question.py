@@ -814,17 +814,6 @@ class AskQuestion:
         from dataclasses import replace
 
         secret = self._signing_key
-        chunk_highlight_on = bool(getattr(self._config.switches, 'chunk_highlight', 'off') == 'on')
-
-        # Compute chunk highlight spans when the switch is on
-        highlight_spans: dict[str, tuple[int, int]] = {}
-        if chunk_highlight_on and hasattr(self, '_chunk_highlight'):
-            try:
-                # Get the answer text from the last LLM result (stored in the flow)
-                # For now, we'll compute it lazily when minting locators
-                pass
-            except Exception:
-                pass
 
         def _mint_locator(cit: Any) -> Any:
             if secret is None:
@@ -843,10 +832,13 @@ class AskQuestion:
                 if getattr(cit, 'document_version', None) is None:
                     return None
 
-                # Check if we have a chunk highlight span for this chunk
-                span = highlight_spans.get(chunk_id or '') if chunk_id else None
-                if span is not None and chunk_highlight_on and chunk_id:
-                    ref_type = 'chunk_span'
+                # Table locators use s/e for row/column indices, not char offsets.
+                if ref_type == 'table':
+                    char_start = None
+                    char_end = None
+                else:
+                    char_start = getattr(cit, 'start_char', None)
+                    char_end = getattr(cit, 'end_char', None)
 
                 return _mint(
                     secret,
@@ -855,17 +847,11 @@ class AskQuestion:
                     chunk_id=ref_id,
                     type=ref_type,
                     page_number=getattr(cit, 'page_number', None),
-                    char_start=span[0] if span else getattr(cit, 'start_char', None),
-                    char_end=span[1] if span else getattr(cit, 'end_char', None),
+                    char_start=char_start,
+                    char_end=char_end,
                 )
             except Exception:
                 return None
-
-        # When chunk_highlight is on, we need the answer text to compute spans
-        # We'll compute spans after we have the answer, but we need to restructure
-        # The flow builds citations before getting the answer, so we need a different approach
-        # For now, just build citations with existing logic, spans will be added in a follow-up
-        # step that has access to the answer text
 
         result: list[Any] = []
         for item in (candidates or [])[:5]:

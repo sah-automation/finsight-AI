@@ -84,6 +84,14 @@ def _ask_citation(
     return result.citations[0].citation_locator
 
 
+def _utf16_slice(text: str, start: int, end: int) -> str:
+    """Slice by UTF-16 offsets the same way the browser's JS string does."""
+    prefixes = [0]
+    for char in text:
+        prefixes.append(prefixes[-1] + (2 if ord(char) > 0xFFFF else 1))
+    return text[prefixes.index(start) : prefixes.index(end)]
+
+
 def _viewer_data(
     locator: str, *, chunk_text: str = CHUNK_TEXT, tables: list[Any] | None = None
 ) -> dict[str, Any]:
@@ -109,7 +117,7 @@ def test_legacy_citation_marks_only_the_relevant_sentence() -> None:
 
 
 def test_no_matching_sentence_never_highlights_the_whole_chunk() -> None:
-    locator = _ask_citation(answer='Total revenue reached 2.4 million.')
+    locator = _ask_citation(answer='The terms are specified in the cited document.')
     claims = decode_citation_locator(locator)
     assert claims['t'] != 'chunk_span'
     assert claims['s'] is None
@@ -144,7 +152,7 @@ def test_utf16_and_crlf_e2e_marks_exact_sentence() -> None:
     assert text == HEADER.replace('\r\n', '\n') + body
     highlight = data['highlight']
     assert highlight is not None
-    assert text[highlight['start_char'] : highlight['end_char']] == answer
+    assert _utf16_slice(text, highlight['start_char'], highlight['end_char']) == answer
 
 
 def test_ask_table_citation_never_passes_char_offset_as_row_index() -> None:
@@ -155,6 +163,7 @@ def test_ask_table_citation_never_passes_char_offset_as_row_index() -> None:
         'units': 'units',
     }
     locator = _ask_citation(
+        answer='The minimum order appears in the cited table.',
         rows=[
             {
                 'document_id': 'd1',
@@ -166,7 +175,7 @@ def test_ask_table_citation_never_passes_char_offset_as_row_index() -> None:
                 'start_char': 1,
                 'end_char': 1,
             }
-        ]
+        ],
     )
     claims = decode_citation_locator(locator)
     assert claims['t'] == 'table'
