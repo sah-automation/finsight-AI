@@ -147,7 +147,7 @@ def _segments(body: str) -> list[tuple[str, int, int]]:
 
 
 def _score(
-    answer_weights: Counter[str],
+    answer_weights: Mapping[str, float],
     segment_tokens: list[tuple[str, int, int, float]],
     answer_has_number: bool,
 ) -> float | None:
@@ -277,4 +277,37 @@ class ChunkHighlightService:
         return None
 
 
-__all__ = ['ChunkHighlightService']
+def tokenize(text: str) -> list[tuple[str, int, int, float]]:
+    """Return weighted tokens for a text segment using the shared scoring weights."""
+    return _tokens(text)
+
+
+def answer_sentence_tokens(answer: str) -> list[list[tuple[str, int, int, float]]]:
+    """Return weighted tokens per answer sentence."""
+    return [_tokens(part) for part in _sentences(answer)]
+
+
+def score_segment(
+    answer_tokens: Sequence[tuple[str, int, int, float]],
+    segment_tokens: Sequence[tuple[str, int, int, float]],
+) -> float | None:
+    """Score a segment against weighted answer tokens, or None if too weak."""
+    weights: dict[str, float] = {}
+    for token, _, _, weight in answer_tokens:
+        if weight > 0:
+            weights[token] = weights.get(token, 0.0) + weight
+    return _score(
+        weights, list(segment_tokens), any(w >= _NUMERIC_WEIGHT for w in weights.values())
+    )
+
+
+__all__ = [
+    '_LONG_WORD_WEIGHT',
+    '_MIN_COVERAGE',
+    '_MIN_MATCH_WEIGHT',
+    '_NUMERIC_WEIGHT',
+    'ChunkHighlightService',
+    'answer_sentence_tokens',
+    'score_segment',
+    'tokenize',
+]

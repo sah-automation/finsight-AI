@@ -194,3 +194,142 @@ def test_switch_off_never_fabricates_whole_chunk_highlight() -> None:
     assert SourceViewerResponse.model_validate(data)
     assert data['highlight'] is None
     assert data['highlights'] == []
+
+
+PRICING_TABLE: dict[str, Any] = {
+    'table_id': 't1',
+    'headers': ['Item', 'Unit price', 'Minimum order'],
+    'rows': [
+        ['Steel rods 10mm', '120.00', '100'],
+        ['Steel rods 12mm', '140.00', '250'],
+        ['Steel plates', '95.00', '50'],
+    ],
+    'units': 'units',
+}
+
+
+def _ask_table_citation(
+    *,
+    answer: str,
+    table: dict[str, Any] | None = None,
+    highlight: str = 'on',
+) -> str:
+    chosen = table if table is not None else PRICING_TABLE
+    table_data = chosen.get('payload') or chosen
+    headers = table_data.get('headers', [])
+    rows = table_data.get('rows', [])
+
+    def _line(row: Any) -> str:
+        cells = [row.get(header) for header in headers] if isinstance(row, dict) else row
+        return ' | '.join(str(cell) for cell in cells)
+
+    flattened = '\n'.join(_line(line) for line in [headers, *rows])
+    return _ask_citation(
+        answer=answer,
+        rows=[
+            {
+                'document_id': 'd1',
+                'document_version': 'v1',
+                'table_id': chosen['table_id'],
+                'page_number': 1,
+                'score': 0.9,
+                'text': flattened,
+                'headers': chosen.get('headers', []),
+                'rows': chosen.get('rows', []),
+                'payload': chosen.get('payload'),
+            }
+        ],
+        highlight=highlight,
+    )
+
+
+def _table_viewer_data(locator: str, table: dict[str, Any] | None = None) -> dict[str, Any]:
+    return _viewer_data(
+        locator, chunk_text='', tables=[table if table is not None else PRICING_TABLE]
+    )
+
+
+def test_table_citation_highlights_the_cited_row_for_minimum_order_question() -> None:
+    locator = _ask_table_citation(answer='The minimum order for Steel rods 10mm is 100 units.')
+    claims = decode_citation_locator(locator)
+    assert claims['t'] == 'table'
+    assert claims['s'] == 0
+    assert claims['e'] is None
+    data = _table_viewer_data(locator)
+    assert SourceViewerResponse.model_validate(data)
+    table_block = next(block for block in data['blocks'] if block['block_type'] == 'table')
+    assert data['highlight'] == {
+        'highlight_type': 'table',
+        'start_char': table_block['start_char'],
+        'end_char': table_block['end_char'],
+        'table_id': 't1',
+        'region': 'row',
+        'row_index': 0,
+        'col_index': None,
+    }
+
+
+def test_table_citation_highlights_the_single_numeric_answer_cell() -> None:
+    locator = _ask_table_citation(answer='100')
+    claims = decode_citation_locator(locator)
+    assert claims['t'] == 'table'
+    assert claims['s'] == 0
+    assert claims['e'] == 2
+    data = _table_viewer_data(locator)
+    assert SourceViewerResponse.model_validate(data)
+    assert data['highlight'] is not None
+    assert data['highlight']['region'] == 'row'
+    assert data['highlight']['row_index'] == 0
+    assert data['highlight']['col_index'] == 2
+
+
+def test_table_citation_with_unmatched_answer_never_highlights_a_row() -> None:
+    locator = _ask_table_citation(answer='The terms are specified in the cited document.')
+    claims = decode_citation_locator(locator)
+    assert claims['t'] == 'table'
+    assert claims['s'] is None
+    assert claims['e'] is None
+    data = _table_viewer_data(locator)
+    assert SourceViewerResponse.model_validate(data)
+    assert data['highlight'] is None
+
+
+def test_table_citation_matches_nested_payload_and_dict_rows_for_ocr_tables() -> None:
+    table = {
+        'table_id': 'ocr-1',
+        'payload': {
+            'headers': ['Material', 'Minimum order'],
+            'rows': [
+                {'Material': 'Steel rods 10mm', 'Minimum order': 100},
+                {'Material': 'Copper wire', 'Minimum order': 500},
+            ],
+        },
+    }
+    locator = _ask_table_citation(
+        table=table, answer='The minimum order for Steel rods 10mm is 100 units.'
+    )
+    claims = decode_citation_locator(locator)
+    assert claims['t'] == 'table'
+    assert claims['s'] == 0
+    viewer_table = {
+        'table_id': 'ocr-1',
+        'headers': ['Material', 'Minimum order'],
+        'rows': [['Steel rods 10mm', '100'], ['Copper wire', '500']],
+        'units': 'units',
+    }
+    data = _table_viewer_data(locator, viewer_table)
+    assert SourceViewerResponse.model_validate(data)
+    assert data['highlight'] is not None
+    assert data['highlight']['row_index'] == 0
+    assert data['highlight']['col_index'] is None
+
+
+def test_table_citation_switch_off_never_mints_row_or_cell_index() -> None:
+    locator = _ask_table_citation(answer='100', highlight='off')
+    claims = decode_citation_locator(locator)
+    assert claims['t'] == 'table'
+    assert claims['s'] is None
+    assert claims['e'] is None
+    data = _table_viewer_data(locator)
+    assert SourceViewerResponse.model_validate(data)
+    assert data['highlight'] is None
