@@ -407,7 +407,7 @@ export function SourceViewer({
             )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <Button type="button" variant="ghost" className="h-8 w-8 p-0 shrink-0" onClick={onClose} aria-label={messages.actions.close}>
+            <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label={messages.actions.close}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
                 <path d="M18 6 6 18M6 6l12 12" />
               </svg>

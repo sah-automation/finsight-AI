@@ -236,6 +236,58 @@ describe('SourceViewer', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('renders a visible close icon button and closes on click', async () => {
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+    const onClose = vi.fn();
+    renderOpenViewer({ onClose });
+    await waitForLoaded();
+
+    const closeButton = screen.getByRole('button', { name: 'Close' });
+    const icon = closeButton.querySelector('svg');
+
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    expect(icon?.getAttribute('width')).not.toBe('0');
+    expect(icon?.getAttribute('height')).not.toBe('0');
+
+    // Icon-only control must not inherit default text-button padding/size
+    // classes that collapse the icon (issue #612), while keeping an adequate
+    // touch target.
+    expect(closeButton.className).toMatch(/\bmin-h-11\b/);
+    expect(closeButton.className).toMatch(/\bmin-w-11\b/);
+    expect(closeButton.className).toMatch(/\bp-0\b/);
+    expect(closeButton.className).not.toMatch(/\bpx-4\b/);
+    expect(closeButton.className).not.toMatch(/\btext-sm\b/);
+
+    await userEvent.click(closeButton);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the close icon visible in loading, unavailable, and error states', async () => {
+    vi.mocked(fetchSourceViewer).mockImplementation(() => new Promise<never>(() => {}));
+    const { rerender } = renderOpenViewer();
+    let closeButton = await screen.findByRole('button', { name: 'Close' });
+    expect(closeButton.querySelector('svg')?.getAttribute('width')).not.toBe('0');
+
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_NOT_AVAILABLE_RESPONSE);
+    rerender(<SourceViewer citation={{ ...MOCK_CITATION, citation_id: 'cite-na' }} isOpen={true} onClose={vi.fn()} />);
+    closeButton = await screen.findByRole('button', { name: 'Close' });
+    expect(closeButton.querySelector('svg')?.getAttribute('width')).not.toBe('0');
+    await waitFor(() => {
+      expect(screen.getByText('This source is not available.')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: 'Close' }).querySelector('svg')).not.toBeNull();
+
+    vi.mocked(fetchSourceViewer).mockRejectedValue(new Error('temporary failure'));
+    rerender(<SourceViewer citation={{ ...MOCK_CITATION, citation_id: 'cite-err' }} isOpen={true} onClose={vi.fn()} />);
+    closeButton = await screen.findByRole('button', { name: 'Close' });
+    expect(closeButton.querySelector('svg')?.getAttribute('width')).not.toBe('0');
+    await waitFor(() => {
+      expect(screen.getByText('Source temporarily unavailable. Please try again.')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: 'Close' }).querySelector('svg')).not.toBeNull();
+  });
+
   it('navigates with J/K keys', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
     const onNext = vi.fn();
