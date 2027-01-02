@@ -257,10 +257,11 @@ def test_table_citation_highlights_the_cited_row_for_minimum_order_question() ->
     assert claims['e'] is None
     data = _table_viewer_data(locator)
     assert SourceViewerResponse.model_validate(data)
+    table_block = next(block for block in data['blocks'] if block['block_type'] == 'table')
     assert data['highlight'] == {
         'highlight_type': 'table',
-        'start_char': data['blocks'][0]['start_char'],
-        'end_char': data['blocks'][0]['end_char'],
+        'start_char': table_block['start_char'],
+        'end_char': table_block['end_char'],
         'table_id': 't1',
         'region': 'row',
         'row_index': 0,

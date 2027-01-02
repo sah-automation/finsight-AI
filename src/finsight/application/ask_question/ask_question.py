@@ -6,7 +6,7 @@ from __future__ import annotations
 import inspect
 import logging
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from finsight.application._step_span import run_traced_step
 from finsight.application.ask_question.citation_relevance_floor import CitationRelevanceFloor
@@ -38,10 +38,14 @@ from finsight.domain.services.input_gate_result import InputGateResult
 from finsight.domain.services.model_router import ModelRouter
 from finsight.domain.services.output_gate import OutputGate, verify_blocks
 from finsight.domain.services.output_gate import extract_numbers as _extract_numbers
+from finsight.domain.services.table_highlight_service import TableHighlightService
 from finsight.domain.value_objects.citation import Citation as _CitationVO
 
 from ._structured_prompt import STRUCTURED_SYSTEM_PROMPT, block_summaries, context_messages
 from .models import UnavailableResult
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -92,6 +96,7 @@ class AskQuestion:
         '_reranker',
         '_search',
         '_signing_key',
+        '_table_highlight',
         '_table_port',
         '_tracing',
         '_waiting',
@@ -140,6 +145,7 @@ class AskQuestion:
         self._citation_floor = CitationRelevanceFloor(config=config)
         self._output_verifier = OutputGate(config=config)
         self._chunk_highlight = ChunkHighlightService()
+        self._table_highlight = TableHighlightService()
 
         self.parallel_steps = bool(config.switches.parallel_steps)
 
@@ -570,9 +576,10 @@ class AskQuestion:
                 reason='no_citations', company_id=company_id, question=question
             )
 
-        # Apply chunk highlight spans when the switch is enabled
+        # Apply chunk and table highlight locations when the switch is enabled
         if bool(getattr(self._config.switches, 'chunk_highlight', 'off') == 'on'):
             citations = self._apply_chunk_highlights(text, citations, filtered_candidates)
+            citations = self._apply_table_highlights(text, citations, filtered_candidates)
 
         # Output gate validation
         if blocks:
@@ -967,6 +974,89 @@ class AskQuestion:
                 continue
             updated.append(replace(cit, citation_locator=locator))
         return updated
+
+    def _apply_table_highlights(
+        self, answer: str, citations: list[Any], candidates: list[Any]
+    ) -> list[Any]:
+        """Remint table citation locators with a confident row/cell index."""
+        from dataclasses import replace
+
+        secret = self._signing_key
+        if secret is None:
+            return citations
+        tables = self._index_candidate_tables(candidates)
+        if not tables:
+            return citations
+        updated: list[Any] = []
+        for cit in citations:
+            table_id = getattr(cit, 'table_id', None)
+            table = tables.get(str(table_id)) if table_id is not None else None
+            match = (
+                self._table_highlight.compute(
+                    answer=answer,
+                    headers=table.get('headers', []),
+                    rows=table.get('rows', []),
+                )
+                if table is not None
+                else None
+            )
+            if match is None:
+                updated.append(cit)
+                continue
+            row_index, col_index = match
+            try:
+                from finsight.core.security.citation_locator import mint_citation_locator as _mint
+
+                locator = _mint(
+                    secret,
+                    document_id=getattr(cit, 'document_id', None),
+                    document_version=getattr(cit, 'document_version', None),
+                    chunk_id=str(table_id),
+                    type='table',
+                    page_number=getattr(cit, 'page_number', None),
+                    char_start=row_index,
+                    char_end=col_index,
+                )
+            except Exception:
+                updated.append(cit)
+                continue
+            updated.append(replace(cit, citation_locator=locator))
+        return updated
+
+    def _index_candidate_tables(self, candidates: Sequence[Any]) -> dict[str, dict[str, Any]]:
+        """Index headers and rows embedded in candidates by their table id."""
+        tables: dict[str, dict[str, Any]] = {}
+        for candidate in candidates or []:
+            table_id = _first(candidate, 'table_id', 'table')
+            metadata = _first(candidate, 'metadata')
+            if table_id is None and metadata is not None:
+                table_id = _first(metadata, 'table_id', 'table')
+            if table_id is None:
+                continue
+            table = self._candidate_table_data(candidate) or self._candidate_table_data(metadata)
+            if table is not None:
+                tables[str(table_id)] = table
+        return tables
+
+    @staticmethod
+    def _candidate_table_data(source: Any) -> dict[str, Any] | None:
+        if source is None:
+            return None
+        for container in (
+            source,
+            _first(source, 'payload', 'data', 'structured', 'json', 'table_data'),
+        ):
+            if container is None:
+                continue
+            headers = _first(container, 'headers', 'header', 'columns')
+            rows = _first(container, 'rows')
+            if (
+                (headers or rows)
+                and isinstance(headers, (list, tuple))
+                and isinstance(rows, (list, tuple))
+            ):
+                return {'headers': headers, 'rows': rows}
+        return None
 
     _CHUNK_TEXT_KEYS = (
         'text',
