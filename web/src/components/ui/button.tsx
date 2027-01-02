@@ -3,7 +3,7 @@ import type { ComponentProps } from 'react';
 import { cn } from '@/lib/cn';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive';
-type ButtonSize = 'default' | 'sm';
+type ButtonSize = 'default' | 'sm' | 'icon';
 
 export interface ButtonProps extends ComponentProps<'button'> {
   variant?: ButtonVariant;
@@ -20,13 +20,15 @@ const variantClasses: Record<ButtonVariant, string> = {
 /**
  * UI_STANDARDS §11 sizes (desktop / 900px and down): Button 36 / 44,
  * Small button 32 / 40 (13px text, 12px side padding), matching the
- * prototype's `.btn` and `.btn.sm`. The sizes are mutually exclusive class
- * sets because `cn` joins rather than merges: appending both heights would
- * leave the winner to stylesheet order.
+ * prototype's `.btn` and `.btn.sm`. Icon-only buttons use a square hit area
+ * with no text padding so the icon is not collapsed by default button sizing.
+ * The sizes are mutually exclusive class sets because `cn` joins rather than
+ * merges: appending both heights would leave the winner to stylesheet order.
  */
 const sizeClasses: Record<ButtonSize, string> = {
   default: 'min-h-11 px-4 text-sm shell:min-h-9',
   sm: 'min-h-10 px-3 text-[13px] shell:min-h-8',
+  icon: 'min-h-11 min-w-11 shrink-0 p-0 shell:min-h-9 shell:min-w-9',
 };
 
 export function Button({
