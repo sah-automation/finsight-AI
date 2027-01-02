@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import { InlineNotice } from '@/components/ui/inline-notice';
@@ -16,6 +17,7 @@ import {
 } from '@/components/ui/source-viewer-content';
 import { messages, sourceViewerNeedsReviewMessage } from '@/lib/messages';
 import {
+  ApiSessionExpiredError,
   ApiSourceViewerError,
   fetchOriginalDocument,
   fetchSourceViewer,
@@ -46,11 +48,25 @@ export interface SourceViewerProps {
 }
 
 type SourceViewerState = 'loading' | 'error' | 'success' | 'not_available';
-type SourceViewerErrorKind = 'busy' | 'unavailable' | 'generic';
+type SourceViewerErrorKind = 'busy' | 'unavailable' | 'session_expired' | 'generic';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EXPIRED_SIGN_IN_PATH = '/sign-in?reason=expired';
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function messageForErrorKind(kind: SourceViewerErrorKind): string {
+  switch (kind) {
+    case 'busy':
+      return messages.results.busy;
+    case 'unavailable':
+      return messages.results.temporarilyUnavailable;
+    case 'session_expired':
+      return messages.session.ended;
+    default:
+      return messages.sourceViewer.error;
+  }
+}
 
 export function SourceViewer({
   citation,
@@ -68,11 +84,17 @@ export function SourceViewer({
   className,
   layout = 'overlay',
 }: SourceViewerProps) {
+  const router = useRouter();
+  const routerRef = useRef(router);
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
+
   const [state, setState] = useState<SourceViewerState>('loading');
   const [data, setData] = useState<SourceViewerResponse | null>(null);
   const [errorKind, setErrorKind] = useState<SourceViewerErrorKind | null>(null);
   const [originalLoading, setOriginalLoading] = useState(false);
-  const [originalError, setOriginalError] = useState(false);
+  const [originalError, setOriginalError] = useState<SourceViewerErrorKind | null>(null);
   const [copied, setCopied] = useState(false);
   const [reported, setReported] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
@@ -151,15 +173,17 @@ export function SourceViewer({
   useEffect(() => {
     if (!isOpen) return;
 
+    const controller = new AbortController();
     let cancelled = false;
     scrollDoneRef.current = false;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Setting initial loading state on mount
     setState('loading');
     setData(null);
+    setErrorKind(null);
 
     async function load() {
       try {
-        const response = await fetchSourceViewer(activeCitationRef.current);
+        const response = await fetchSourceViewer(activeCitationRef.current, { signal: controller.signal });
         if (cancelled) return;
         setErrorKind(null);
         if (response.status === 'not_available') {
@@ -171,8 +195,14 @@ export function SourceViewer({
         }
       } catch (error) {
         if (cancelled) return;
+        if (error instanceof DOMException && error.name === 'AbortError') return;
         setData(null);
-        setErrorKind(error instanceof ApiSourceViewerError ? error.kind : 'generic');
+        if (error instanceof ApiSessionExpiredError) {
+          routerRef.current.replace(EXPIRED_SIGN_IN_PATH);
+          setErrorKind('session_expired');
+        } else {
+          setErrorKind(error instanceof ApiSourceViewerError ? error.kind : 'generic');
+        }
         setState('error');
       }
     }
@@ -180,6 +210,7 @@ export function SourceViewer({
     load();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [isOpen, activeDocumentId, activeCitationId, retryCount]);
 
@@ -201,12 +232,12 @@ export function SourceViewer({
   const handleOpenOriginal = useCallback(async () => {
     if (!originalAvailable) return;
     setOriginalLoading(true);
-    setOriginalError(false);
+    setOriginalError(null);
     // Open the window synchronously in the click handler so Safari does not block it,
     // then navigate to the original link once the API returns it.
     const popup = window.open('', '_blank');
     if (!popup) {
-      setOriginalError(true);
+      setOriginalError('generic');
       setOriginalLoading(false);
       return;
     }
@@ -220,11 +251,18 @@ export function SourceViewer({
         popup.location.href = response.original_link;
       } else {
         popup.close();
-        setOriginalError(true);
+        setOriginalError('generic');
       }
-    } catch {
+    } catch (error) {
       popup.close();
-      setOriginalError(true);
+      if (error instanceof ApiSessionExpiredError) {
+        routerRef.current.replace(EXPIRED_SIGN_IN_PATH);
+        setOriginalError('session_expired');
+      } else if (error instanceof ApiSourceViewerError) {
+        setOriginalError(error.kind);
+      } else {
+        setOriginalError('generic');
+      }
     } finally {
       setOriginalLoading(false);
     }
@@ -338,12 +376,7 @@ export function SourceViewer({
 
   const sourceCounter =
     total > 1 ? messages.sourceViewer.sourceOf(activeIndex + 1, total) : '';
-  const errorMessage =
-    errorKind === 'busy'
-      ? messages.results.busy
-      : errorKind === 'unavailable'
-        ? messages.results.temporarilyUnavailable
-        : messages.sourceViewer.error;
+  const errorMessage = messageForErrorKind(errorKind ?? 'generic');
 
   if (!isOpen) return null;
 
@@ -471,8 +504,10 @@ export function SourceViewer({
             )}
 
             {originalError && (
-              <InlineNotice tone="error">
-                <span className="text-sm text-primary">{messages.sourceViewer.error}</span>
+              <InlineNotice tone={originalError === 'session_expired' ? 'info' : 'error'}>
+                <span className="text-sm text-primary">
+                  {messageForErrorKind(originalError)}
+                </span>
               </InlineNotice>
             )}
           </div>
@@ -498,13 +533,15 @@ export function SourceViewer({
             </div>
           ) : isError ? (
             <div className="text-center py-8">
-              <InlineNotice tone="error">
+              <InlineNotice tone={errorKind === 'session_expired' ? 'info' : 'error'}>
                 <span>{errorMessage}</span>
-                <div className="mt-2">
-                  <Button type="button" variant="secondary" onClick={() => { setRetryCount((n) => n + 1); }}>
-                    {messages.actions.tryAgain}
-                  </Button>
-                </div>
+                {errorKind !== 'session_expired' ? (
+                  <div className="mt-2">
+                    <Button type="button" variant="secondary" onClick={() => { setRetryCount((n) => n + 1); }}>
+                      {messages.actions.tryAgain}
+                    </Button>
+                  </div>
+                ) : null}
               </InlineNotice>
             </div>
           ) : data ? (

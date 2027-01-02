@@ -16,11 +16,23 @@ const USER = {
 } as CurrentUser;
 const PERMISSIONS = ['read', 'dashboard_view', 'kpi_view'];
 
-vi.mock('@/lib/api/events', () => ({
-  streamAskQuestion: vi.fn(),
-  fetchSourceViewer: vi.fn(),
-  reportWrongSource: vi.fn(),
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
+  }),
 }));
+
+vi.mock('@/lib/api/events', async () => {
+  const actual = await vi.importActual('@/lib/api/events');
+  return {
+    ...actual,
+    streamAskQuestion: vi.fn(),
+    fetchSourceViewer: vi.fn(),
+    reportWrongSource: vi.fn(),
+  };
+});
 
 const MOCKED_STREAM = vi.mocked(streamAskQuestion);
 const MOCKED_SOURCE = vi.mocked(fetchSourceViewer);
@@ -380,6 +392,7 @@ describe('AskScreen', () => {
     expect(screen.queryByText('4,820.5')).toBeNull();
     expect(MOCKED_SOURCE).toHaveBeenCalledWith(
       expect.objectContaining({ citation_id: 'c2' }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
 
@@ -400,6 +413,7 @@ describe('AskScreen', () => {
 
     expect(MOCKED_SOURCE).toHaveBeenCalledWith(
       expect.objectContaining({ citation_id: 'c2' }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(screen.getByRole('heading', { name: 'Q3 Cost Breakdown' })).toBeInTheDocument();
   });

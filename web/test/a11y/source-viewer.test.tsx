@@ -7,6 +7,14 @@ import { v1Response, v1Table, tableRefBlock } from '../support/source-viewer';
 
 import { expectNoSeriousViolations } from './harness';
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+
 vi.mock('@/lib/api/events', async () => {
   const actual = await vi.importActual('@/lib/api/events');
   return {

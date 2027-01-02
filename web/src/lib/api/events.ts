@@ -430,11 +430,56 @@ export async function streamAskQuestion(
 }
 
 const CITATION_UNAVAILABLE_STATUSES = new Set([403, 404, 410]);
+const SOURCE_VIEWER_TRANSIENT_STATUSES = new Set([429, 503]);
+const SOURCE_VIEWER_MAX_ATTEMPTS = 3;
+const SOURCE_VIEWER_RETRY_DELAY_MS = 250;
 
 function sourceViewerErrorForStatus(status: number): ApiSourceViewerError | null {
   if (status === 429) return new ApiSourceViewerError('busy');
   if (status === 503) return new ApiSourceViewerError('unavailable');
   return null;
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError';
+}
+
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      reject(new DOMException('The operation was aborted.', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function withSourceViewerRetry<T>(
+  runAttempt: (attempt: number) => Promise<T>,
+  isTransient: (result: T) => boolean,
+  signal?: AbortSignal,
+  attempt = 0,
+): Promise<T> {
+  try {
+    const result = await runAttempt(attempt);
+    if (!isTransient(result) || attempt >= SOURCE_VIEWER_MAX_ATTEMPTS - 1) {
+      return result;
+    }
+  } catch (error) {
+    if (isAbortError(error) || attempt >= SOURCE_VIEWER_MAX_ATTEMPTS - 1) {
+      throw error;
+    }
+  }
+  await delay(SOURCE_VIEWER_RETRY_DELAY_MS * (attempt + 1), signal);
+  return withSourceViewerRetry(runAttempt, isTransient, signal, attempt + 1);
 }
 
 /**
@@ -449,15 +494,20 @@ export async function fetchSourceViewer(
   // If fetchImpl is provided (for testing), use direct fetch
   if (options?.fetchImpl) {
     const fetchImpl = options.fetchImpl;
-    const response = await fetchImpl(
-      `${API_BASE_PATH}/documents/${encodeURIComponent(citation.document_id)}/citations/${encodeURIComponent(citation.citation_id)}/source`,
-      {
-        method: 'GET',
-        credentials: 'same-origin',
-        cache: 'no-store',
-        headers: { Accept: 'application/json' },
-        signal: options?.signal,
-      },
+    const response = await withSourceViewerRetry(
+      () =>
+        fetchImpl(
+          `${API_BASE_PATH}/documents/${encodeURIComponent(citation.document_id)}/citations/${encodeURIComponent(citation.citation_id)}/source`,
+          {
+            method: 'GET',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { Accept: 'application/json' },
+            signal: options?.signal,
+          },
+        ),
+      (response) => SOURCE_VIEWER_TRANSIENT_STATUSES.has(response.status),
+      options?.signal,
     );
 
     if (response.status === 401) {
@@ -477,18 +527,22 @@ export async function fetchSourceViewer(
     return body as SourceViewerResponse;
   }
 
-  // Otherwise use the generated API client
-  const { data, error, response } = await api.GET(
-    '/documents/{document_id}/citations/{citation_id}/source',
-    {
-      params: {
-        path: {
-          document_id: citation.document_id,
-          citation_id: citation.citation_id,
+  // Otherwise use the generated API client. Retry only safe GETs for transient
+  // 429/503 responses and transient network failures; 401s and non-transient
+  // failures are surfaced immediately.
+  const { data, error, response } = await withSourceViewerRetry(
+    () =>
+      api.GET('/documents/{document_id}/citations/{citation_id}/source', {
+        params: {
+          path: {
+            document_id: citation.document_id,
+            citation_id: citation.citation_id,
+          },
         },
-      },
-      signal: options?.signal,
-    },
+        signal: options?.signal,
+      }),
+    ({ response }) => Boolean(sourceViewerErrorForStatus(response.status)),
+    options?.signal,
   );
 
   if (response.status === 401) {
@@ -536,7 +590,7 @@ export async function fetchOriginalDocument(
       throw new ApiSessionExpiredError();
     }
     if (!response.ok) {
-      throw new ApiUnavailableError();
+      throw sourceViewerErrorForStatus(response.status) ?? new ApiUnavailableError();
     }
 
     return response.json() as Promise<SourceViewerOriginalResponse>;
@@ -560,7 +614,7 @@ export async function fetchOriginalDocument(
     throw new ApiSessionExpiredError();
   }
   if (error || !response.ok) {
-    throw new ApiUnavailableError();
+    throw sourceViewerErrorForStatus(response.status) ?? new ApiUnavailableError();
   }
 
   return data as SourceViewerOriginalResponse;

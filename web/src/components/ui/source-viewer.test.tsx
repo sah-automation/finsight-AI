@@ -6,7 +6,9 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 
 import { SourceViewer } from '@/components/ui/source-viewer';
+import { messages } from '@/lib/messages';
 import {
+  ApiSessionExpiredError,
   ApiSourceViewerError,
   fetchSourceViewer,
   fetchOriginalDocument,
@@ -23,10 +25,12 @@ import {
 } from '../../../test/support/source-viewer';
 import { findRepoRoot } from '../../../test/support/files';
 
+const { replaceMock } = vi.hoisted(() => ({ replaceMock: vi.fn() }));
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     push: vi.fn(),
-    replace: vi.fn(),
+    replace: replaceMock,
     refresh: vi.fn(),
   }),
   usePathname: () => '/ask',
@@ -226,6 +230,19 @@ describe('SourceViewer', () => {
     });
   });
 
+  it('shows session-expiry handling on expired source-viewer responses', async () => {
+    vi.mocked(fetchSourceViewer).mockRejectedValue(new ApiSessionExpiredError());
+
+    renderOpenViewer();
+
+    await waitFor(() => {
+      expect(replaceMock).toHaveBeenCalledWith('/sign-in?reason=expired');
+    });
+    expect(screen.getByText('Your session ended. Please sign in again.')).toBeInTheDocument();
+    expect(screen.queryByText('Source temporarily unavailable. Please try again.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
   it('closes on Escape key', async () => {
     vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
     const onClose = vi.fn();
@@ -401,6 +418,47 @@ describe('SourceViewer', () => {
 
     expect(fetchOriginalDocument).toHaveBeenCalled();
     expect(openSpy).toHaveBeenCalledWith('', '_blank');
+    openSpy.mockRestore();
+  });
+
+  it('shows session-expiry message when original-document opening fails with expired session', async () => {
+    const openSpy = mockWindowOpen({ close: vi.fn(), location: { href: '' } });
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+    vi.mocked(fetchOriginalDocument).mockRejectedValue(new ApiSessionExpiredError());
+
+    renderOpenViewer();
+    await waitForLoaded();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open full document' }));
+
+    await waitFor(() => {
+      expect(replaceMock).toHaveBeenCalledWith('/sign-in?reason=expired');
+    });
+    expect(screen.getByText('Your session ended. Please sign in again.')).toBeInTheDocument();
+    expect(screen.queryByText('Source temporarily unavailable. Please try again.')).not.toBeInTheDocument();
+    expect(fetchOriginalDocument).toHaveBeenCalledTimes(1);
+    openSpy.mockRestore();
+  });
+
+  it.each([
+    ['busy', messages.results.busy],
+    ['unavailable', messages.results.temporarilyUnavailable],
+  ] as const)('shows the %s message when original-document opening fails with that status', async (kind, message) => {
+    const close = vi.fn();
+    const openSpy = mockWindowOpen({ close, location: { href: '' } });
+    vi.mocked(fetchSourceViewer).mockResolvedValue(MOCK_SOURCE_RESPONSE);
+    vi.mocked(fetchOriginalDocument).mockRejectedValue(new ApiSourceViewerError(kind));
+
+    renderOpenViewer();
+    await waitForLoaded();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open full document' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(message)).toBeInTheDocument();
+    });
+    expect(close).toHaveBeenCalled();
+    expect(fetchOriginalDocument).toHaveBeenCalledTimes(1);
     openSpy.mockRestore();
   });
 
@@ -642,7 +700,38 @@ describe('SourceViewer', () => {
     });
     expect(fetchSourceViewer).toHaveBeenLastCalledWith(
       expect.objectContaining({ document_id: 'doc-1', citation_id: 'cite-2' }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
+  });
+
+  it('ignores a slow response from a previous citation after switching', async () => {
+    let resolveOld!: (value: typeof MOCK_SOURCE_RESPONSE) => void;
+    const oldPromise = new Promise<typeof MOCK_SOURCE_RESPONSE>((resolve) => {
+      resolveOld = resolve;
+    });
+    vi.mocked(fetchSourceViewer)
+      .mockImplementationOnce(() => oldPromise)
+      .mockResolvedValueOnce(v1Response({ document_title: 'New Document' }));
+
+    const { rerender } = renderOpenViewer();
+    rerender(
+      <SourceViewer
+        citation={{ ...MOCK_CITATION, citation_id: 'cite-2' }}
+        isOpen={true}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('New Document')).toBeInTheDocument();
+    });
+
+    await act(async () => {
+      resolveOld(MOCK_SOURCE_RESPONSE);
+    });
+
+    expect(screen.queryByText('Test Document')).not.toBeInTheDocument();
+    expect(screen.getByText('New Document')).toBeInTheDocument();
   });
 
   it('closes the popup and shows an error notice if opening the original document fails', async () => {
