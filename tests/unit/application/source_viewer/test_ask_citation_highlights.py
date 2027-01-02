@@ -78,11 +78,11 @@ def test_switch_off_default_ask_citation_highlights_the_cited_body() -> None:
     claims = decode_citation_locator(citations[0].citation_locator)
     assert claims['t'] == 'chunk'
 
-    d = _run(_ask_viewer(), citation_locator=citations[0].citation_locator)
-    assert SourceViewerResponse.model_validate(d)
-    text = d['blocks'][0]['text']
+    data = _run(_ask_viewer(), citation_locator=citations[0].citation_locator)
+    assert SourceViewerResponse.model_validate(data)
+    text = data['blocks'][0]['text']
     assert text == BODY
-    highlight = d['highlight']
+    highlight = data['highlight']
     assert highlight is not None
     # Header is excluded; the whole cited body is marked, never a guessed sub-span.
     assert highlight['start_char'] == len('2. Pricing\n')
@@ -95,10 +95,10 @@ def test_switch_on_ask_citation_highlights_only_the_answer_span() -> None:
     claims = decode_citation_locator(citations[0].citation_locator)
     assert claims['t'] == 'chunk_span'
 
-    d = _run(_ask_viewer(), citation_locator=citations[0].citation_locator)
-    assert SourceViewerResponse.model_validate(d)
-    text = d['blocks'][0]['text']
-    highlight = d['highlight']
+    data = _run(_ask_viewer(), citation_locator=citations[0].citation_locator)
+    assert SourceViewerResponse.model_validate(data)
+    text = data['blocks'][0]['text']
+    highlight = data['highlight']
     assert highlight is not None
     assert text[highlight['start_char'] : highlight['end_char']] == ANSWER
 
@@ -124,10 +124,10 @@ def test_citation_does_not_highlight_text_from_another_chunk() -> None:
         },
         other,
     ]
-    d = _run(_viewer(chunks=chunks), citation_locator=_ask_style_locator())
-    assert SourceViewerResponse.model_validate(d)
-    text = d['blocks'][0]['text']
-    highlight = d['highlight']
+    data = _run(_viewer(chunks=chunks), citation_locator=_ask_style_locator())
+    assert SourceViewerResponse.model_validate(data)
+    text = data['blocks'][0]['text']
+    highlight = data['highlight']
     assert highlight is not None
     assert text == BODY
     assert 'Other chunk' not in text[highlight['start_char'] : highlight['end_char']]
@@ -139,15 +139,15 @@ def test_citation_does_not_highlight_text_from_another_chunk() -> None:
         chunk_obj={'chunk_id': 'c1', 'context_header': '2. Pricing\n'},
         locator_payload={'c': 'c2'},
     )
-    assert build_cited_chunk_highlight(ctx, {'c': 'c2'}, BODY) is None
+    assert build_cited_chunk_highlight(ctx, BODY) is None
 
 
 def test_aggregate_view_without_resolved_chunk_has_no_fabricated_highlight() -> None:
     # No chunk_id in the locator -> run_aggregate concatenates chunks; no single
     # chunk can be attributed, so no highlight is invented.
-    d = _run(_ask_viewer(), citation_locator=_locator('co1', 'v1', None))
-    assert d['highlight'] is None
-    assert d['highlights'] == []
+    data = _run(_ask_viewer(), citation_locator=_locator('co1', 'v1', None))
+    assert data['highlight'] is None
+    assert data['highlights'] == []
 
 
 def test_table_row_and_cell_highlights_stay_tight() -> None:
@@ -159,9 +159,9 @@ def test_table_row_and_cell_highlights_stay_tight() -> None:
         'column_types': ['text', 'percent'],
     }
     row_locator = _locator('co1', 'v1', 'ratios', t='table', c='ratios', s=1)
-    d_row = _run(_viewer(chunk_text='', tables=[table]), citation_locator=row_locator)
-    ref = next(b for b in d_row['blocks'] if b['block_type'] == 'table')
-    assert d_row['highlight'] == {
+    row_data = _run(_viewer(chunk_text='', tables=[table]), citation_locator=row_locator)
+    ref = next(block for block in row_data['blocks'] if block['block_type'] == 'table')
+    assert row_data['highlight'] == {
         'highlight_type': 'table',
         'start_char': ref['start_char'],
         'end_char': ref['end_char'],
@@ -172,14 +172,14 @@ def test_table_row_and_cell_highlights_stay_tight() -> None:
     }
 
     cell_locator = _locator('co1', 'v1', 'ratios', t='table', c='ratios', s=1, e=0)
-    d_cell = _run(_viewer(chunk_text='', tables=[table]), citation_locator=cell_locator)
-    assert d_cell['highlight']['region'] == 'row'
-    assert d_cell['highlight']['row_index'] == 1
-    assert d_cell['highlight']['col_index'] == 0
+    cell_data = _run(_viewer(chunk_text='', tables=[table]), citation_locator=cell_locator)
+    assert cell_data['highlight']['region'] == 'row'
+    assert cell_data['highlight']['row_index'] == 1
+    assert cell_data['highlight']['col_index'] == 0
 
     out_of_range = _locator('co1', 'v1', 'ratios', t='table', c='ratios', s=9)
-    d_none = _run(_viewer(chunk_text='', tables=[table]), citation_locator=out_of_range)
-    assert d_none['highlight'] is None
+    missing_data = _run(_viewer(chunk_text='', tables=[table]), citation_locator=out_of_range)
+    assert missing_data['highlight'] is None
 
 
 def test_utf16_emoji_and_crlf_header_offsets_remain_consistent() -> None:
@@ -188,12 +188,12 @@ def test_utf16_emoji_and_crlf_header_offsets_remain_consistent() -> None:
     body_utf16 = len(body.encode('utf-16-le')) // 2
     prefix = len('🔩 Δμ '.encode('utf-16-le')) // 2
     locator = _locator('co1', 'v1', 'c1', t='chunk_span', s=prefix, e=body_utf16)
-    d = _run(
+    data = _run(
         _viewer(chunk_text=header + body, context_header=header),
         citation_locator=locator,
     )
-    text = d['blocks'][0]['text']
+    text = data['blocks'][0]['text']
     assert text == '2. Pricing\n' + body
-    highlight = d['highlight']
+    highlight = data['highlight']
     assert highlight is not None
     assert text[highlight['start_char'] : highlight['end_char']] == body[prefix:]

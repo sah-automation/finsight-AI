@@ -9,7 +9,7 @@ from ._v1_highlights import (
     _locator,
     build_cited_chunk_highlight,
     build_highlight,
-    has_explicit_highlight,
+    claims_cited_highlight,
 )
 from ._v1_highlights import (
     with_table_ref_offsets as _with_table_ref_offsets,
@@ -177,10 +177,10 @@ def _resolve_highlight(
     blocks: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
     """Fall back to the cited chunk body only when no explicit span exists."""
-    if highlight is None and not has_explicit_highlight(context, _locator(context)):
+    if highlight is None and not claims_cited_highlight(context):
         paragraph = next((b for b in blocks if b['block_type'] == 'paragraph'), None)
         if paragraph is not None:
-            highlight = build_cited_chunk_highlight(context, _locator(context), paragraph['text'])
+            highlight = build_cited_chunk_highlight(context, paragraph['text'])
     return _with_table_ref_offsets(highlight, blocks)
 
 
@@ -203,13 +203,15 @@ def build_v1_content(
         page_number=page_number,
         page_count=page_count,
     )
-    explicit = build_highlight(context, raw_text, text, tables)
+    derived_highlight = build_highlight(context, raw_text, text, tables)
     blocks = build_blocks(
         text,
         tables,
-        has_text_highlight=bool(explicit and explicit.get('highlight_type') == 'text'),
+        has_text_highlight=bool(
+            derived_highlight and derived_highlight.get('highlight_type') == 'text'
+        ),
     )
-    highlight = _resolve_highlight(context, explicit, blocks)
+    highlight = _resolve_highlight(context, derived_highlight, blocks)
     highlights = [highlight] if highlight is not None else []
     return blocks, tables, highlight, highlights
 
