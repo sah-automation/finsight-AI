@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { SourceViewerContent } from '@/components/ui/source-viewer-content';
 import { tableHighlight, textHighlight, v1Fixture, v1Response, v1Table, tableRefBlock } from '../../../test/support/source-viewer';
-import { applyResolvedRule } from '../../../test/support/css';
+import { applyResolvedRule, parseRules, customProperties } from '../../../test/support/css';
 import { findRepoRoot } from '../../../test/support/files';
 
 describe('SourceViewerContent v1 block rendering', () => {
@@ -215,5 +215,64 @@ describe('SourceViewerContent v1 block rendering', () => {
     expect(screen.getByRole('columnheader', { name: 'Column B' })).toHaveClass('hl');
     expect(screen.getByRole('columnheader', { name: 'Column A' })).not.toHaveClass('hl');
     expect(document.querySelector('tr.hl')).toBeNull();
+  });
+
+  it('marks only the cited cell in yellow when a table locator names a cell', () => {
+    const table = v1Table({
+      table_id: 'ratios',
+      headers: ['Metric', 'FY2025'],
+      rows: [['Gross margin', '42.5%'], ['Net margin', '12.0%']],
+      column_types: ['text', 'percent'],
+    });
+    const data = v1Response({
+      blocks: [tableRefBlock(table.table_id, 0, 0)],
+      tables: [table],
+      highlight: tableHighlight({
+        table_id: table.table_id,
+        region: 'row',
+        row_index: 1,
+        col_index: 0,
+      }),
+    });
+
+    render(<SourceViewerContent data={data} />);
+
+    const citedCell = screen.getByRole('cell', { name: 'Net margin' });
+    expect(citedCell).toHaveClass('hl');
+    expect(citedCell.closest('tr')).not.toHaveClass('hl');
+    expect(screen.getByRole('cell', { name: '12.0%' })).not.toHaveClass('hl');
+
+    const css = readFileSync(join(findRepoRoot(), 'web', 'src', 'app', 'globals.css'), 'utf8');
+    const restore = applyResolvedRule(css, '.fig td.hl');
+    expect(restore, 'globals.css must style .fig td.hl').toBeTypeOf('function');
+    try {
+      expect(getComputedStyle(citedCell).backgroundColor).toBe('rgb(255, 243, 163)');
+      expect(getComputedStyle(screen.getByRole('cell', { name: '12.0%' })).backgroundColor).toBe(
+        'rgba(0, 0, 0, 0)',
+      );
+    } finally {
+      restore?.();
+    }
+  });
+
+  it('renders cited text in a yellow mark backed by the highlight token', () => {
+    const data = v1Response({
+      blocks: [{ block_type: 'paragraph', text: 'Steel rods are priced per ton.', start_char: 0, end_char: 30 }],
+      tables: [],
+      highlight: textHighlight(0, 30),
+    });
+
+    render(<SourceViewerContent data={data} />);
+
+    const mark = screen.getByText('Steel rods are priced per ton.');
+    expect(mark.tagName).toBe('MARK');
+    expect(mark).toHaveClass('bg-highlight');
+
+    const css = readFileSync(join(findRepoRoot(), 'web', 'src', 'app', 'globals.css'), 'utf8');
+    const rules = parseRules(css);
+    const tokens = customProperties(rules, (selector) => selector.includes(':root'));
+    const themeTokens = customProperties(rules, (selector) => selector.includes('@theme inline'));
+    expect(tokens.get('--highlight')).toBe('#fff3a3');
+    expect(themeTokens.get('--color-highlight')).toBe('var(--highlight)');
   });
 });

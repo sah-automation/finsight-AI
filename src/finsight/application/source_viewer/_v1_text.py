@@ -64,7 +64,7 @@ def raw_offset_for_normalized(offset: int, raw_text: str) -> int | None:
 def remap_text_offsets(start: int, end: int, raw_text: str) -> tuple[int, int] | None:
     """Remap raw UTF-16 offsets to normalized UTF-16 offsets."""
     offsets = utf16_offset_map(raw_text)
-    if start < 0 or end <= start or end > len(offsets) - 1:
+    if start < 0 or end <= start or end >= len(offsets):
         return None
     normalized_start = offsets[start]
     normalized_end = offsets[end]
