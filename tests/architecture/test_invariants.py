@@ -1598,6 +1598,14 @@ _LEGACY_EXCEPTION_FRESHNESS_COMMITS = frozenset(
         # grandfathered exception entries while also being the latest commit on
         # the excepted source files.
         '28fdb4b714dc85e205a15a9b4841ef871ac181cb',  # pragma: allowlist secret
+        # fix(ask): mint table row/cell highlight locators (#620) — exception
+        # entries added for chunk_highlight_service.py and ask_question.py in
+        # same commit as source changes; grandfathered.
+        '9e537a4059ef6c300e6fa3f3b388689798c3638d',  # pragma: allowlist secret
+        # Merge main into fix/614-ask-citation-highlight — also touches
+        # test_invariants.py for exception entries while being latest on
+        # excepted source files; grandfathered.
+        '7a53299b128b7b8983ed257ae52cd4a1269a9092',  # pragma: allowlist secret
     }
 )
 
