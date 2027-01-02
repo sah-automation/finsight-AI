@@ -31,12 +31,15 @@ class TestChunkHighlightSwitch:
         assert collect_active_switch_values(config)['chunk_highlight'] == 'on'
 
     @pytest.mark.switch
-    def test_chunk_highlight_fails_with_legacy_flattened_off(self) -> None:
-        """Chunk highlight cannot be on while ordered blocks are disabled."""
+    def test_chunk_highlight_on_with_legacy_flattened(self) -> None:
+        """Chunk highlight works on legacy flattened chunks without a backfill."""
         data = _base_config()
+        data['switches']['ordered_blocks'] = 'legacy_flattened'
         data['switches']['chunk_highlight'] = 'on'
-        with pytest.raises(ValidationError, match='ordered_blocks'):
-            _make(data)
+        config = _make(data)
+        assert config.switches.chunk_highlight == 'on'
+        assert config.switches.ordered_blocks == 'legacy_flattened'
+        assert collect_active_switch_values(config)['chunk_highlight'] == 'on'
 
     @pytest.mark.switch
     def test_chunk_highlight_off(self) -> None:
